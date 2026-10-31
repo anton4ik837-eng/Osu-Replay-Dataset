@@ -211,16 +211,15 @@ def coach(event, matched=None):
             weaknesses.append({"area": "Большая ошибка попадания по времени", "evidence": f"Медиана абсолютного hit offset: {median_abs:.1f} мс."})
         if map_aware.get("aim_error_px"):
             aim = map_aware["aim_error_px"]
-            if aim["p90"] > 0:
-                strengths.append({"area": "Измерение точности движения курсора", "evidence": f"Получено {aim['samples']} измерений расстояния курсора до цели; медиана {aim['median']:.1f} px, P90 {aim['p90']:.1f} px. Это описательная метрика, не универсальная оценка aim."})
-        for run in map_aware.get("stream_runs", []):
+            advice.append(f"Ошибка курсора относительно центра цели: медиана {aim['median']:.1f} px, P90 {aim['p90']:.1f} px по {aim['samples']} попаданиям. Сравни с размером круга (CS) и отдельно проверь крупные прыжки.")
+        for run in (map_aware.get("stream_runs", []) if map_aware.get("mode") == "standard" else []):
             if run["offset_stddev_ms"] >= 55:
                 weaknesses.append({"area": "Стабильность стрима", "evidence": f"Стрим {run['start_ms']/1000:.1f}–{run['end_ms']/1000:.1f} с: {run['notes']} нот, SD offset {run['offset_stddev_ms']:.1f} мс, drift {run['drift_ms']:+.1f} мс."})
                 advice.append(f"Перепроверь стрим {run['start_ms']/1000:.1f}–{run['end_ms']/1000:.1f} с отдельно: сравни вход, середину и последние ноты.")
-        sections = map_aware.get("sections_8s", [])
-        if len(sections) >= 3:
-            best = min(sections, key=lambda item: item["mean_abs_offset_ms"])
-            worst = max(sections, key=lambda item: item["mean_abs_offset_ms"])
+        map_sections = map_aware.get("sections_8s", [])
+        if len(map_sections) >= 3:
+            best = min(map_sections, key=lambda item: item["mean_abs_offset_ms"])
+            worst = max(map_sections, key=lambda item: item["mean_abs_offset_ms"])
             if worst["mean_abs_offset_ms"] >= best["mean_abs_offset_ms"] * 1.7 and worst["mean_abs_offset_ms"] - best["mean_abs_offset_ms"] >= 15:
                 weaknesses.append({"area": "Участок с ухудшением тайминга", "evidence": f"{worst['start_ms']/1000:.0f}–{worst['end_ms']/1000:.0f} с: средняя |offset| {worst['mean_abs_offset_ms']:.1f} мс; лучший участок {best['start_ms']/1000:.0f}–{best['end_ms']/1000:.0f} с: {best['mean_abs_offset_ms']:.1f} мс."})
                 advice.append(f"Разбери участок {worst['start_ms']/1000:.0f}–{worst['end_ms']/1000:.0f} с в сравнении с лучшим участком этой же карты.")
