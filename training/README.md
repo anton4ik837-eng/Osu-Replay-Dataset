@@ -83,6 +83,16 @@ The model learns a binary good/weak segment classifier from numeric replay-windo
 
 Generic tutorial videos that do not analyse a replay in this dataset are useful as human reference material, but they cannot label a particular replay segment. Use only videos you own or whose creators explicitly permit model-training use. Store short paraphrases, not full transcripts or copied video excerpts. Raw video/audio files must not be committed to this repository.
 
+## Exact replay-to-beatmap join
+
+The dataset now follows the same strict matching rule as Replay Lab: read the beatmap MD5 from the .osr header, inspect the .osu files in the matching .osz, and accept only the raw .osu whose MD5 exactly matches. The workflow uses osu! OAuth client-credentials to look up the beatmapset, downloads the archive temporarily, and writes parsed numeric beatmap data to `processed/beatmaps/<md5>.json`. It does not commit the original .osu, .osz, or audio.
+
+You can also place locally obtained `.osu` or `.osz` files in `beatmaps/source/`; the joiner checks these first and works without API credentials for exact local matches:
+
+    python tools/join_replay_beatmaps.py --data-root . --map-dir beatmaps/source
+
+The join is deliberately checksum-exact. A different difficulty, even from the same set, is not silently substituted. Standard-to-Mania conversion is not yet applied in the dataset pipeline; Mania replays whose original checksum points to a Standard map are reported separately rather than assigned guessed columns.
+
 ## Official beatmap checksum lookup
 
 The replay parser extracts a beatmap MD5 for each replay. To resolve these hashes to official beatmap metadata, register an osu! OAuth application using the official [osu! API v2 documentation](https://osu.ppy.sh/docs/), then add repository Actions secrets named `OSU_CLIENT_ID` and `OSU_CLIENT_SECRET`. Never commit or paste the secret values into source files or chat.
