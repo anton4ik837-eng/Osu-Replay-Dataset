@@ -1,0 +1,51 @@
+name: Replay beatmap recheck
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Retry unresolved replay-to-beatmap MD5 matches twice per hour.
+    - cron: "*/30 * * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: replay-beatmap-recheck
+  cancel-in-progress: false
+
+jobs:
+  recheck:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout dataset
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Recheck unresolved replay beatmaps
+        env:
+          OSU_CLIENT_ID: ${{ secrets.OSU_CLIENT_ID }}
+          OSU_CLIENT_SECRET: ${{ secrets.OSU_CLIENT_SECRET }}
+        run: |
+          python -m py_compile tools/join_replay_beatmaps.py tools/analyze_replay_map_matches.py
+          python tools/join_replay_beatmaps.py --data-root . --map-dir beatmaps/source
+          python tools/analyze_replay_map_matches.py --data-root .
+
+      - name: Commit newly matched beatmaps
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git pull --rebase --autostash origin main
+          git add processed/beatmaps/ processed/matched/
+          if ! git diff --cached --quiet; then
+            git commit -m "Recheck unresolved replay beatmaps"
+            git push
+          else
+            echo "No new exact beatmap matches."
+          fi
