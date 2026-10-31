@@ -267,7 +267,7 @@ def main():
     elif missing:
         print("NOTICE: osu! OAuth secrets are not configured; will use the same checksum-download proxy as Replay Lab.")
 
-    joined = already = not_found = failed = 0
+    joined = already = not_found = failed = download_failed = 0
     for checksum, replay_rows in checksums.items():
         output = output_dir / (checksum + ".json")
         if output.exists():
@@ -293,8 +293,8 @@ def main():
                     raise RuntimeError("downloaded .osz contains no .osu with exact replay MD5")
                 time.sleep(max(0.0, args.delay))
             except Exception as error:
-                failed += 1
-                print("FAIL", checksum, str(error)[:240])
+                download_failed += 1
+                print("DOWNLOAD_FAILED", checksum, str(error)[:240])
                 continue
         if source is None:
             not_found += 1
@@ -315,7 +315,8 @@ def main():
             print("FAIL_PARSE", checksum, str(error)[:240])
 
     summary = {"unique_replay_checksums": len(checksums), "joined": joined, "already_present": already,
-               "not_found": not_found, "failed": failed, "local_maps": len(local)}
+               "not_found": not_found, "download_failed": download_failed, "parse_failed": failed,
+               "local_maps": len(local)}
     print(json.dumps(summary, indent=2))
     if failed:
         raise SystemExit(1)
