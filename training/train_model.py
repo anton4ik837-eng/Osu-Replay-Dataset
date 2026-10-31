@@ -106,6 +106,8 @@ def main():
         actual=Y["test"][mask,j]*4+1;guess=testpred[mask,j]*4+1;base=float(np.median(Y["train"][M["train"][:,j]>0,j]*4+1))
         report[t]={"count":int(mask.sum()),"mae":round(float(np.mean(abs(guess-actual))),4),"baseline_mae":round(float(np.mean(abs(actual-base))),4)}
         if report[t]["mae"]>=report[t]["baseline_mae"]:print(f"WARNING: {t} did not beat baseline.",file=sys.stderr)
+    if not all(report[t]["mae"] is not None and report[t]["mae"] < report[t]["baseline_mae"] for t in TARGETS):
+        raise ValueError("Test metrics did not beat the train-median baseline for every target; no model artifact exported.")
     payload={"model_name":"Replay Lab multi-task MLP","model_version":"1.0.0","trained":True,
       "architecture":{"input_size":len(names),"hidden":a.hidden,"outputs":len(TARGETS),"activation":"tanh/sigmoid"},
       "feature_names":names,"normalization":{"median_imputation":med,"mean":mu.tolist(),"scale":sd.tolist()},
