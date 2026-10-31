@@ -139,7 +139,10 @@ def parse_osu(raw, filename):
         try:
             x, y, at, kind = int(p[0]), int(p[1]), int(p[2]), int(p[3])
             item = {"time": at, "x": x, "y": y}
-            if kind & 1:
+            if mode == 3 and kind & 128:
+                item["type"] = "hold"
+                item["end_time"] = int((p[5] or str(at)).split(":")[0])
+            elif kind & 1:
                 item["type"] = "circle"
                 item["end_time"] = at
             elif kind & 2:
