@@ -1,6 +1,6 @@
 # Feature schema v1
 
-Пример JSON для одного replay ID:
+Each processed replay is stored as processed/features/<replay_id>.json:
 
 ```json
 {
@@ -10,16 +10,44 @@
   "parser_version": "0.1.0",
   "features": {
     "object_count": 0,
-    "hit_count": 0,
+    "matched_count": 0,
     "miss_count": 0,
-    "median_offset_ms": null,
+    "median_abs_offset_ms": null,
+    "mean_offset_ms": null,
     "offset_stddev_ms": null,
     "early_ratio": null,
     "late_ratio": null,
-    "unstable_section_count": 0,
+    "dense_pair_count": 0,
+    "dense_jitter_ms": null,
+    "unmatched_press_ratio": null,
+    "hold_count": 0,
+    "release_miss_ratio": null,
+    "stream_count": 0,
+    "stream_note_count": 0,
+    "stream_offset_stddev_ms": null,
+    "burst_count": 0,
+    "burst_offset_stddev_ms": null,
+    "mean_aim_error_px": null,
+    "p95_aim_error_px": null,
+    "high_density_hit_rate": null,
+    "low_density_hit_rate": null,
+    "approach_rate": null,
+    "overall_difficulty": null,
+    "circle_size": null,
     "bpm_estimate": null
   }
 }
 ```
 
-Не записывай nickname, user ID, профиль, IP или точное время игры. Неизвестное значение — null, а не 0. Все поля должны быть воспроизводимы из доступных данных.
+Rules:
+- All feature values must be finite numbers or null. Unknown is null, never zero.
+- Counts and ratios must be computed from the parsed replay/map, not guessed from score alone.
+- Timing features use matched object-to-press offsets in milliseconds.
+- Dense/stream/burst metrics must document their exact interval thresholds in parser documentation and keep them versioned.
+- Aim error requires matching replay cursor positions to map object coordinates. If that information is unavailable, use null.
+- Density-conditioned hit rates require the beatmap. Do not claim to measure reading skill from timing alone.
+- Difficulty fields come from the matching beatmap. If the beatmap cannot be verified, use null.
+- Keep nickname, user ID, profile URL, IP, exact play timestamp, and other personal identifiers out of feature files.
+- A parser change that alters feature meaning must increment parser_version and be documented.
+
+The trainer uses the union of numeric feature keys found in the dataset. Missing values are imputed from training-split medians only; validation/test data never influences normalisation.
