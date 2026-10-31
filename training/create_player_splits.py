@@ -39,11 +39,14 @@ def load_player_groups(root: Path):
 
 
 def assign_groups(groups, seed=42):
-    # The HMAC values are used only in memory for deterministic ordering and are
-    # never written to split files or reports.
+    # HMAC values are used only in memory for deterministic ordering.
+    # They are never written to split files or reports.
     ordered = sorted(
         groups.items(),
-        key=lambda item: (-len(item[1]), hashlib.sha256(f"{seed}:{item[0]}".encode()).hexdigest()),
+        key=lambda item: (
+            -len(item[1]),
+            hashlib.sha256(f"{seed}:{item[0]}".encode()).hexdigest(),
+        ),
     )
     names = ("train", "validation", "test")
     assigned = {name: [] for name in names}
@@ -51,13 +54,16 @@ def assign_groups(groups, seed=42):
     total = sum(len(ids) for ids in groups.values())
     targets = {name: total * RATIOS[name] for name in names}
 
-    # Seed each split with one whole player before balancing remaining groups.
-    for name, (group, ids) in zip(names, ordered[:3]):
+    # Give each split one whole player before balancing remaining players.
+    for name, (_, ids) in zip(names, ordered[:3]):
         assigned[name].extend(ids)
         counts[name] += len(ids)
 
-    for group, ids in ordered[3:]:
-        name = max(names, key=lambda n: (targets[n] - counts[n]) / max(targets[n], 1.0))
+    for _, ids in ordered[3:]:
+        name = max(
+            names,
+            key=lambda key: (targets[key] - counts[key]) / max(targets[key], 1.0),
+        )
         assigned[name].extend(ids)
         counts[name] += len(ids)
 
@@ -66,20 +72,20 @@ def assign_groups(groups, seed=42):
     return assigned
 
 
-def write_splits(root: Path, splits):
+def write_splits(root: Path, splits, groups):
     folder = root / "splits"
     folder.mkdir(parents=True, exist_ok=True)
     for name, ids in splits.items():
-        (folder / f"{name}.txt").write_text("\n".join(ids) + "\n", encoding="utf-8")
+        (folder / f"{name}.txt").write_text(
+            "\n".join(ids) + "\n", encoding="utf-8"
+        )
     return {
-        name: {"replays": len(ids), "players": sum(
-            1 for group_ids in _group_values if set(group_ids).intersection(ids)
-        )}
+        name: {
+            "replays": len(ids),
+            "players": sum(bool(set(player_ids).intersection(ids)) for player_ids in groups.values()),
+        }
         for name, ids in splits.items()
     }
-
-
-_group_values = []
 
 
 def main():
@@ -91,18 +97,16 @@ def main():
     groups = load_player_groups(root)
     splits = assign_groups(groups, args.seed)
 
-    # Assert that each player is represented in exactly one split.
-    owner = {}
-    for split, ids in splits.items():
-        for replay_id in ids:
-            owner[replay_id] = split
-    for group_ids in groups.values():
-        if len({owner[rid] for rid in group_ids}) != 1:
+    owner = {
+        replay_id: split
+        for split, replay_ids in splits.items()
+        for replay_id in replay_ids
+    }
+    for player_ids in groups.values():
+        if len({owner[replay_id] for replay_id in player_ids}) != 1:
             raise ValueError("Player leakage detected.")
 
-    global _group_values
-    _group_values = list(groups.values())
-    report = write_splits(root, splits)
+    report = write_splits(root, splits, groups)
     print(json.dumps({
         "split_counts": report,
         "total_players": len(groups),
