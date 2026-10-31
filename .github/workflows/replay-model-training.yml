@@ -72,8 +72,40 @@ jobs:
             echo "No new or changed replay event files."
           fi
 
+  join-beatmaps:
+    needs: [extract-replay-events]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate exact map join and object matcher
+        run: python -m py_compile tools/join_replay_beatmaps.py tools/analyze_replay_map_matches.py
+      - name: Join .osr files to exact .osu difficulties
+        env:
+          OSU_CLIENT_ID: ${{ secrets.OSU_CLIENT_ID }}
+          OSU_CLIENT_SECRET: ${{ secrets.OSU_CLIENT_SECRET }}
+        run: |
+          python tools/join_replay_beatmaps.py --data-root . --map-dir beatmaps/source
+          python tools/analyze_replay_map_matches.py --data-root .
+      - name: Commit parsed beatmap and object-match data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git pull --rebase --autostash origin main
+          git add processed/beatmaps/ processed/matched/
+          if ! git diff --cached --quiet; then
+            git commit -m "Join replays to exact beatmap data"
+            git push
+          else
+            echo "No new exact beatmap joins."
+          fi
+
   pretrain-encoder:
-    needs: [validate, extract-replay-events]
+    needs: [validate, extract-replay-events, join-beatmaps]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
