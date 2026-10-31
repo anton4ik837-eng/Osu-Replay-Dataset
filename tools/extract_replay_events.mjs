@@ -1,0 +1,112 @@
+#!/usr/bin/env node
+/**
+ * Extract privacy-minimised replay frame events.
+ *
+ * This stage intentionally does NOT create skill labels or claim hit offsets:
+ * those require the matching beatmap. Player names, replay hashes, score IDs,
+ * and other ScoreInfo fields are never written to the output.
+ */
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { ScoreDecoder } from 'osu-parsers';
+
+const ROOT = process.cwd();
+const INPUTS = [
+  { dir: path.join(ROOT, 'replays', 'standard'), prefix: 'std_', mode: 'standard', byte: 0 },
+  { dir: path.join(ROOT, 'replays', 'mania'), prefix: 'mania_', mode: 'mania', byte: 3 },
+];
+const OUTPUT = path.join(ROOT, 'processed', 'events');
+const PARSER_VERSION = 'osu-parsers-4.1.7-events-v1';
+
+function finite(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function readButtonState(frame) {
+  const state = frame?.buttonState;
+  if (!state || typeof state !== 'object') return null;
+  const result = {};
+  for (const key of ['mouseLeft', 'mouseRight', 'mouseLeft1', 'mouseLeft2', 'mouseRight1', 'mouseRight2', 'smoke']) {
+    try {
+      if (typeof frame[key] === 'boolean') result[key] = frame[key];
+      else if (typeof state[key] === 'boolean') result[key] = state[key];
+    } catch {}
+  }
+  return Object.keys(result).length ? result : null;
+}
+
+async function main() {
+  await fs.mkdir(OUTPUT, { recursive: true });
+  const decoder = new ScoreDecoder();
+  let processed = 0, skipped = 0, failed = 0;
+
+  for (const group of INPUTS) {
+    let names = [];
+    try { names = (await fs.readdir(group.dir)).filter(name => name.toLowerCase().endsWith('.osr')).sort(); }
+    catch { continue; }
+
+    for (const name of names) {
+      const id = name.slice(0, -4);
+      if (!new RegExp('^' + group.prefix + '\\d{6}$').test(id)) {
+        console.error('SKIP invalid replay filename:', name);
+        skipped++;
+        continue;
+      }
+      const outputPath = path.join(OUTPUT, id + '.json');
+      try {
+        const bytes = await fs.readFile(path.join(group.dir, name));
+        if (bytes.length < 2 || bytes[0] !== group.byte) throw new Error('mode byte does not match folder');
+        const score = await decoder.decodeFromPath(path.join(group.dir, name), true);
+        const replay = score?.replay;
+        if (!replay || !Array.isArray(replay.frames) || replay.frames.length === 0) {
+          throw new Error('parser returned no replay frames');
+        }
+        if (Number.isFinite(replay.mode) && replay.mode !== group.byte) {
+          throw new Error('parsed replay mode does not match folder');
+        }
+
+        const frames = replay.frames.map((frame, index) => {
+          const position = frame?.position;
+          return {
+            index,
+            time: finite(frame?.startTime),
+            interval: finite(frame?.interval),
+            x: finite(position?.x ?? frame?.mouseX),
+            y: finite(position?.y ?? frame?.mouseY),
+            buttons: readButtonState(frame),
+          };
+        });
+        if (frames.some(frame => frame.time === null)) throw new Error('frame timestamps are missing or invalid');
+
+        const payload = {
+          schema_version: 1,
+          replay_id: id,
+          mode: group.mode,
+          parser_version: PARSER_VERSION,
+          frame_count: frames.length,
+          duration_ms: finite(replay.length) ?? Math.max(...frames.map(frame => frame.time)),
+          frames,
+          limitations: [
+            'No beatmap was joined; hit offsets and map-dependent skill features are not inferred.',
+            'Raw replay files may contain identifying metadata; this derived file omits player names and replay hashes.',
+          ],
+        };
+        await fs.writeFile(outputPath, JSON.stringify(payload) + '\\n', { flag: 'w' });
+        console.log('OK', id, 'frames=' + frames.length);
+        processed++;
+      } catch (error) {
+        console.error('FAIL', id + ':', error?.message || String(error));
+        failed++;
+      }
+    }
+  }
+
+  console.log(JSON.stringify({ processed, skipped, failed, parser_version: PARSER_VERSION }));
+  if (failed) process.exitCode = 1;
+}
+
+main().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
