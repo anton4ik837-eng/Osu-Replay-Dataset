@@ -29,8 +29,19 @@ def request(url, token=None, data=None, binary=False):
         headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(url, data=body, headers=headers,
                                  method="POST" if body is not None else "GET")
-    with urllib.request.urlopen(req, timeout=45) as response:
-        return response.read() if binary else json.loads(response.read().decode("utf-8"))
+    for attempt in range(5):
+        try:
+            with urllib.request.urlopen(req, timeout=45) as response:
+                return response.read() if binary else json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (429, 500, 502, 503, 504) or attempt == 4:
+                raise
+            retry_after = exc.headers.get("Retry-After")
+            try:
+                wait = float(retry_after) if retry_after else 2 ** attempt
+            except ValueError:
+                wait = 2 ** attempt
+            time.sleep(min(60.0, max(1.0, wait)))
 
 
 def get_token(client_id, client_secret):
