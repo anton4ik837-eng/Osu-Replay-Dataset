@@ -1,6 +1,11 @@
 name: Gemini replay label proposals
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "tools/gemini_label_proposals.py"
+      - ".github/workflows/gemini-label-proposals.yml"
   workflow_dispatch:
     inputs:
       batch_size:
