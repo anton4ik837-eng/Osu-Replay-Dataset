@@ -93,7 +93,99 @@ def score_summary(event):
     }
 
 
-def coach(event):
+def percentile(values, p):
+    if not values:
+        return None
+    ordered = sorted(values)
+    position = (len(ordered) - 1) * p
+    lo, hi = math.floor(position), math.ceil(position)
+    return ordered[lo] if lo == hi else ordered[lo] * (hi - position) + ordered[hi] * (position - lo)
+
+
+def map_aware_summary(matched):
+    if not isinstance(matched, dict) or matched.get("schema_version") != 1:
+        return None
+    rows = matched.get("rows") or []
+    valid = [row for row in rows if not row.get("miss") and finite(row.get("offset_ms"))]
+    if not valid:
+        return {
+            "mode": matched.get("mode"), "matched_count": 0,
+            "object_count": matched.get("object_count"), "note": "No object-to-input pairs were matched."
+        }
+    offsets = [float(row["offset_ms"]) for row in valid]
+    absolute = [abs(value) for value in offsets]
+    early = sum(value < 0 for value in offsets)
+    late = sum(value > 0 for value in offsets)
+    result = {
+        "mode": matched.get("mode"), "object_count": matched.get("object_count"),
+        "matched_count": len(valid), "miss_count": matched.get("miss_count"),
+        "unmatched_press_count": matched.get("unmatched_press_count"),
+        "median_abs_offset_ms": round(statistics.median(absolute), 2),
+        "p90_abs_offset_ms": round(percentile(absolute, .90), 2),
+        "mean_signed_offset_ms": round(statistics.fmean(offsets), 2),
+        "offset_stddev_ms": round(statistics.pstdev(offsets), 2),
+        "early_count": early, "late_count": late,
+        "early_ratio": round(early / len(offsets), 4),
+        "late_ratio": round(late / len(offsets), 4),
+    }
+    aim = [float(row["aim_error_px"]) for row in valid if finite(row.get("aim_error_px"))]
+    if aim:
+        result["aim_error_px"] = {
+            "median": round(statistics.median(aim), 2),
+            "p90": round(percentile(aim, .90), 2),
+            "mean": round(statistics.fmean(aim), 2),
+            "samples": len(aim),
+        }
+
+    ordered = sorted(valid, key=lambda row: row["time"])
+    stream_runs, burst_runs, current = [], [], []
+    for row in ordered:
+        if not current:
+            current = [row]
+            continue
+        gap = float(row["time"]) - float(current[-1]["time"])
+        if 75 <= gap <= 250:
+            current.append(row)
+        else:
+            if len(current) >= 4:
+                stream_runs.append(current)
+            elif 2 <= len(current) <= 3:
+                burst_runs.append(current)
+            current = [row]
+    if len(current) >= 4:
+        stream_runs.append(current)
+    elif 2 <= len(current) <= 3:
+        burst_runs.append(current)
+
+    def run_stats(runs):
+        output = []
+        for run in runs:
+            values = [float(row["offset_ms"]) for row in run]
+            output.append({
+                "start_ms": run[0]["time"], "end_ms": run[-1]["time"],
+                "notes": len(run), "mean_abs_offset_ms": round(statistics.fmean(abs(v) for v in values), 2),
+                "offset_stddev_ms": round(statistics.pstdev(values), 2),
+                "drift_ms": round(values[-1] - values[0], 2),
+            })
+        return output
+
+    result["stream_runs"] = run_stats(stream_runs)
+    result["burst_runs"] = run_stats(burst_runs)
+    sections = {}
+    for row in valid:
+        bucket = int(float(row["time"]) // 8000)
+        sections.setdefault(bucket, []).append(row)
+    result["sections_8s"] = [
+        {"start_ms": bucket * 8000, "end_ms": (bucket + 1) * 8000,
+         "objects": len(items),
+         "mean_abs_offset_ms": round(statistics.fmean(abs(float(row["offset_ms"])) for row in items), 2),
+         "offset_stddev_ms": round(statistics.pstdev(float(row["offset_ms"]) for row in items), 2)}
+        for bucket, items in sorted(sections.items()) if len(items) >= 5
+    ]
+    return result
+
+
+def coach(event, matched=None):
     frames = event.get("frames") or []
     if not frames:
         raise ValueError("No replay frames found.")
@@ -106,6 +198,32 @@ def coach(event):
     score = score_summary(event)
     strengths, weaknesses, advice = [], [], []
     cv = overall["cv"]
+    map_aware = map_aware_summary(matched)
+    if map_aware and map_aware.get("matched_count", 0) >= 8:
+        timing_std = map_aware.get("offset_stddev_ms")
+        median_abs = map_aware.get("median_abs_offset_ms")
+        if timing_std is not None and timing_std <= 25:
+            strengths.append({"area": "Стабильность hit offset", "evidence": f"Стандартное отклонение offset: {timing_std:.1f} мс на {map_aware['matched_count']} сопоставленных объектах."})
+        elif timing_std is not None and timing_std >= 55:
+            weaknesses.append({"area": "Нестабильность hit offset", "evidence": f"Стандартное отклонение offset: {timing_std:.1f} мс; сравни участки карты и одинаковые ритмические рисунки."})
+            advice.append("Раздели ошибки тайминга на постоянный сдвиг и колебания: сначала проверь знак и величину среднего offset, затем сравни одинаковые паттерны.")
+        if median_abs is not None and median_abs >= 45:
+            weaknesses.append({"area": "Большая ошибка попадания по времени", "evidence": f"Медиана абсолютного hit offset: {median_abs:.1f} мс."})
+        if map_aware.get("aim_error_px"):
+            aim = map_aware["aim_error_px"]
+            if aim["p90"] > 0:
+                strengths.append({"area": "Измерение точности движения курсора", "evidence": f"Получено {aim['samples']} измерений расстояния курсора до цели; медиана {aim['median']:.1f} px, P90 {aim['p90']:.1f} px. Это описательная метрика, не универсальная оценка aim."})
+        for run in map_aware.get("stream_runs", []):
+            if run["offset_stddev_ms"] >= 55:
+                weaknesses.append({"area": "Стабильность стрима", "evidence": f"Стрим {run['start_ms']/1000:.1f}–{run['end_ms']/1000:.1f} с: {run['notes']} нот, SD offset {run['offset_stddev_ms']:.1f} мс, drift {run['drift_ms']:+.1f} мс."})
+                advice.append(f"Перепроверь стрим {run['start_ms']/1000:.1f}–{run['end_ms']/1000:.1f} с отдельно: сравни вход, середину и последние ноты.")
+        sections = map_aware.get("sections_8s", [])
+        if len(sections) >= 3:
+            best = min(sections, key=lambda item: item["mean_abs_offset_ms"])
+            worst = max(sections, key=lambda item: item["mean_abs_offset_ms"])
+            if worst["mean_abs_offset_ms"] >= best["mean_abs_offset_ms"] * 1.7 and worst["mean_abs_offset_ms"] - best["mean_abs_offset_ms"] >= 15:
+                weaknesses.append({"area": "Участок с ухудшением тайминга", "evidence": f"{worst['start_ms']/1000:.0f}–{worst['end_ms']/1000:.0f} с: средняя |offset| {worst['mean_abs_offset_ms']:.1f} мс; лучший участок {best['start_ms']/1000:.0f}–{best['end_ms']/1000:.0f} с: {best['mean_abs_offset_ms']:.1f} мс."})
+                advice.append(f"Разбери участок {worst['start_ms']/1000:.0f}–{worst['end_ms']/1000:.0f} с в сравнении с лучшим участком этой же карты.")
 
     if len(times) >= 12 and cv is not None:
         if cv <= .25:
@@ -194,6 +312,7 @@ def coach(event):
             "duration_ms": round(float(duration)),
         },
         "sections": sections,
+        "map_aware": map_aware,
         "what_works": strengths,
         "what_needs_work": weaknesses,
         "recommendations": advice,
@@ -209,11 +328,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--event-file", required=True, type=Path)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--matched-file", type=Path, help="Optional object-level match JSON. Auto-detected next to processed/events.")
     args = parser.parse_args()
     event = json.loads(args.event_file.read_text(encoding="utf-8"))
     if event.get("replay_id") != args.event_file.stem:
         raise ValueError("Replay ID does not match event filename.")
-    report = coach(event)
+    matched_path = args.matched_file
+    if matched_path is None:
+        data_root = args.event_file.resolve().parents[2]
+        candidate = data_root / "processed" / "matched" / (args.event_file.stem + ".json")
+        if candidate.exists():
+            matched_path = candidate
+    matched = json.loads(matched_path.read_text(encoding="utf-8")) if matched_path and matched_path.exists() else None
+    report = coach(event, matched)
     rendered = json.dumps(report, ensure_ascii=False, indent=2)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
