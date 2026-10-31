@@ -14,11 +14,11 @@ class ReplayCollectorTests(unittest.TestCase):
             path = Path(tmp) / "consent.json"
             path.write_text(json.dumps({"players": [
                 {"user_id": 10, "consent": True, "consent_date": "2026-10-01",
-                 "consent_scope": "replay_download_and_ml_training", "modes": ["osu", "mania", "taiko"]},
+                 "consent_scope": "replay_download_private_storage_and_ml_training", "modes": ["osu", "mania", "taiko"]},
                 {"user_id": 11, "consent": False, "consent_date": "2026-10-01",
-                 "consent_scope": "replay_download_and_ml_training"},
+                 "consent_scope": "replay_download_private_storage_and_ml_training"},
                 {"user_id": 0, "consent": True, "consent_date": "2026-10-01",
-                 "consent_scope": "replay_download_and_ml_training"},
+                 "consent_scope": "replay_download_private_storage_and_ml_training"},
             ]}))
             rows = collector.load_consent(path)
             self.assertEqual(rows, [{"user_id": 10, "modes": ["osu", "mania"]}])
