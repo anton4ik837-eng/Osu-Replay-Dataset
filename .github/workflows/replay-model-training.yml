@@ -88,6 +88,15 @@ jobs:
         run: python training/analyze_replay.py --data-root . --build-index
       - name: Smoke-test evidence-based replay coach
         run: python training/coach_replay.py --event-file processed/events/std_000001.json
+      - name: Run coach across every indexed replay
+        run: |
+          count=0
+          for event in processed/events/*.json; do
+            python training/coach_replay.py --event-file "$event" --output "/tmp/coach-$(basename "$event")"
+            count=$((count + 1))
+          done
+          echo "Coach reports generated: $count"
+          test "$count" -eq 37
       - name: Smoke-test recorded score evaluation
         run: python training/evaluate_replay.py --event-file processed/events/std_000001.json
       - name: Smoke-test neural replay inference
