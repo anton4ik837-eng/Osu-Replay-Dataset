@@ -1,4 +1,5 @@
 name: Replay model training checks
+# Event extraction is serialized to prevent concurrent pushes to main.
 
 on:
   push:
