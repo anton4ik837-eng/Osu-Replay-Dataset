@@ -367,6 +367,8 @@ def predict_report(event, match, beatmap, model):
         estimates={}
         for j,name in enumerate(TARGETS):
             if name not in active: continue
+            if event.get("mode")=="standard" and name.startswith("hold_release_"): continue
+            if event.get("mode")=="mania" and name=="aim_error_radius_ratio": continue
             lo,hi=model["target_ranges"][name]
             estimates[name]=round(float(np.clip(z[0,j],0,1))*(hi-lo)+lo,3)
         measured=target_vector(local_rows,radius)
