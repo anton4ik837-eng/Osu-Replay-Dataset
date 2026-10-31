@@ -112,8 +112,8 @@ def build_packet(matched, beatmap):
         packet["pattern_runs"]["stream_like" if len(run) >= 4 else "burst_like"].append(item)
     # Keep prompt size bounded and avoid sending raw frame streams.
     for key in packet["pattern_runs"]:
-        packet["pattern_runs"][key] = packet["pattern_runs"][key][:80]
-    packet["sections_8s"] = packet["sections_8s"][:100]
+        packet["pattern_runs"][key] = packet["pattern_runs"][key][:40]
+    packet["sections_8s"] = packet["sections_8s"][:50]
     return packet
 
 
@@ -153,9 +153,9 @@ Evidence packet:
         headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
         method="POST",
     )
-    for attempt in range(3):
+    for attempt in range(4):
         try:
-            with urllib.request.urlopen(request, timeout=90) as response:
+            with urllib.request.urlopen(request, timeout=240) as response:
                 data = json.loads(response.read().decode())
             text = data["candidates"][0]["content"]["parts"][0]["text"]
             result = json.loads(text)
@@ -163,10 +163,15 @@ Evidence packet:
             return result
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode(errors="replace")[:500]
-            if exc.code in (429, 500, 502, 503, 504) and attempt < 2:
-                time.sleep(2 ** (attempt + 1))
+            if exc.code in (429, 500, 502, 503, 504) and attempt < 3:
+                time.sleep(min(30, 2 ** (attempt + 1)))
                 continue
             raise RuntimeError(f"Gemini {role} request failed ({exc.code}): {detail}") from exc
+        except (TimeoutError, urllib.error.URLError) as exc:
+            if attempt < 3:
+                time.sleep(min(30, 2 ** (attempt + 1)))
+                continue
+            raise RuntimeError(f"Gemini {role} request timed out or failed after retries: {exc}") from exc
         except (KeyError, IndexError, json.JSONDecodeError) as exc:
             raise RuntimeError(f"Gemini returned an invalid structured response: {exc}") from exc
     raise RuntimeError("Gemini request exhausted retries.")

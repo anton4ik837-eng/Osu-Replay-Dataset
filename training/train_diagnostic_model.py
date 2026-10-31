@@ -494,8 +494,9 @@ def main():
         base=float(np.mean(np.abs(baseline-actual)))*(hi-lo)
         report[t]={"test_segments":int(mask.sum()),"mae":round(mae,4),"baseline_mae":round(base,4),"beats_baseline":mae<base}
         if mae<base: active.append(t)
+    print(json.dumps({"diagnostic_dataset":counts,"groups":len(groups),"player_disjoint":player_disjoint,"splits":{n:{"segments":len(splits[n]),"replays":len({s["replay_id"] for s in splits[n]})} for n in splits},"target_metrics":report},ensure_ascii=False,indent=2))
     if not active:
-        raise ValueError("No diagnostic target beat its train-median baseline; model not exported.")
+        raise ValueError("No diagnostic target beat its train-median baseline; model not exported. See per-target MAE/baseline metrics above.")
     output=args.output if args.output.is_absolute() else root/args.output
     output.parent.mkdir(parents=True,exist_ok=True)
     payload={
