@@ -1,3 +1,21 @@
 # Labels
 
-Разметка одного replay ID: timing_level, rhythm_stability, aim_control, reading_consistency, stream_stability, burst_control (шкала 1–5 или null), confidence (low/medium/high), evidence (краткое обоснование). Не ставь оценку навыку, который нельзя проверить по этому реплею.
+One JSON file per replay ID with schema_version, replay_id, targets, confidence, and evidence. Each target is 1–5 or null: timing_level, rhythm_stability, aim_control, reading_consistency, stream_stability, burst_control.
+
+Do not infer a skill from a replay that does not test it. Use null rather than guessing. Keep evidence short and tied to observable replay data.
+
+Example:
+{
+  "schema_version": 1,
+  "replay_id": "std_000001",
+  "targets": {
+    "timing_level": 4,
+    "rhythm_stability": 3,
+    "aim_control": null,
+    "reading_consistency": null,
+    "stream_stability": 4,
+    "burst_control": 3
+  },
+  "confidence": "medium",
+  "evidence": "Judgement based on timing offsets and dense-note sections."
+}
