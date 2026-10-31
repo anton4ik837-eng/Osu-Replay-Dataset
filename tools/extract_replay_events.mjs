@@ -22,6 +22,50 @@ function finite(value) {
   return Number.isFinite(n) ? n : null;
 }
 
+function replayResult(info, mode) {
+  const counts = {
+    count_300: finite(info?.count300),
+    count_100: finite(info?.count100),
+    count_50: finite(info?.count50),
+    count_geki: finite(info?.countGeki),
+    count_katu: finite(info?.countKatu),
+    count_miss: finite(info?.countMiss),
+  };
+  const values = Object.values(counts).filter(Number.isFinite);
+  let accuracy = finite(info?.accuracy);
+  if (accuracy === null) {
+    const c300 = counts.count_300 ?? 0;
+    const c100 = counts.count_100 ?? 0;
+    const c50 = counts.count_50 ?? 0;
+    const miss = counts.count_miss ?? 0;
+    if (mode === 'standard') {
+      const total = c300 + c100 + c50 + miss;
+      accuracy = total > 0 ? (300 * c300 + 100 * c100 + 50 * c50) / (300 * total) : null;
+    } else {
+      const geki = counts.count_geki ?? 0;
+      const katu = counts.count_katu ?? 0;
+      const total = geki + c300 + katu + c100 + c50 + miss;
+      accuracy = total > 0
+        ? (320 * geki + 300 * c300 + 200 * katu + 100 * c100 + 50 * c50) / (320 * total)
+        : null;
+    }
+  }
+  const mods = info?.mods;
+  return {
+    accuracy,
+    accuracy_percent: accuracy === null ? null : accuracy * 100,
+    rank: typeof info?.rank === 'string' ? info.rank : null,
+    total_score: finite(info?.totalScore ?? info?.score),
+    max_combo: finite(info?.maxCombo),
+    perfect_combo: typeof info?.perfect === 'boolean' ? info.perfect : null,
+    passed: typeof info?.passed === 'boolean' ? info.passed : null,
+    total_hits: finite(info?.totalHits) ?? (values.length ? values.reduce((sum, n) => sum + n, 0) : null),
+    counts,
+    mods: typeof mods === 'string' ? mods
+      : (mods && typeof mods.toString === 'function' ? mods.toString() : null),
+  };
+}
+
 function readButtonState(frame) {
   const raw = Number(frame?.buttonState);
   if (Number.isFinite(raw)) {
@@ -78,6 +122,7 @@ async function main() {
 
         const score = await decoder.decodeFromPath(sourcePath, true);
         const replay = score?.replay;
+        const info = score?.info ?? {};
         if (!replay || !Array.isArray(replay.frames) || replay.frames.length === 0) {
           throw new Error('parser returned no replay frames');
         }
@@ -100,20 +145,19 @@ async function main() {
           throw new Error('frame timestamps are missing or invalid');
         }
 
-        const userId = Number(score?.info?.userId);
+        const userId = Number(info.userId);
         const playerGroup = PLAYER_SALT && Number.isSafeInteger(userId) && userId > 0
           ? crypto.createHmac('sha256', PLAYER_SALT).update(String(userId)).digest('hex')
           : null;
-        const beatmapId = Number(score?.info?.beatmapId);
+        const beatmapId = Number(info.beatmapId);
         const payload = {
           schema_version: 1,
           replay_id: id,
           mode: group.mode,
           parser_version: PARSER_VERSION,
           beatmap_id: Number.isSafeInteger(beatmapId) && beatmapId > 0 ? beatmapId : null,
-          beatmap_md5: typeof score?.info?.beatmapHashMD5 === 'string'
-            ? score.info.beatmapHashMD5
-            : null,
+          beatmap_md5: typeof info.beatmapHashMD5 === 'string' ? info.beatmapHashMD5 : null,
+          score_result: replayResult(info, group.mode),
           player_group: playerGroup,
           frame_count: frames.length,
           duration_ms: finite(replay.length) ?? frames.reduce((max, frame) => Math.max(max, frame.time), 0),
