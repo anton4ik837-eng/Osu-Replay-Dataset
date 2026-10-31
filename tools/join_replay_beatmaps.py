@@ -17,7 +17,8 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-API = "https://osu.ppy.sh/api/v2"\nAPP_BEATMAP_PROXY = "https://osu-daily-tracker-oauth.anton4ik837.workers.dev/api/me/beatmapset-by-checksum"
+API = "https://osu.ppy.sh/api/v2"
+APP_BEATMAP_PROXY = "https://osu-daily-tracker-oauth.anton4ik837.workers.dev/api/me/beatmapset-by-checksum"
 DOWNLOADS = (
     lambda set_id: (f"https://osu.ppy.sh/beatmapsets/{set_id}/download", True),
     lambda set_id: (f"https://catboy.best/d/{set_id}", False),
