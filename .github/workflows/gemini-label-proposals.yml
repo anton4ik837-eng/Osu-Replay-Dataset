@@ -1,0 +1,57 @@
+name: Gemini replay label proposals
+
+on:
+  workflow_dispatch:
+    inputs:
+      batch_size:
+        description: "Maximum new replay proposals (5 recommended)"
+        required: true
+        type: choice
+        options: ["5", "10"]
+        default: "5"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gemini-replay-label-proposals
+  cancel-in-progress: false
+
+jobs:
+  propose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify both Gemini secrets are available
+        env:
+          GEMINI_TRAINING_KEY_1: \${{ secrets.GEMINI_TRAINING_KEY_1 }}
+          GEMINI_TRAINING_KEY_2: \${{ secrets.GEMINI_TRAINING_KEY_2 }}
+        run: |
+          test -n "$GEMINI_TRAINING_KEY_1"
+          test -n "$GEMINI_TRAINING_KEY_2"
+          echo "Both training credentials are configured."
+      - name: Generate independent Gemini annotations
+        env:
+          GEMINI_TRAINING_KEY_1: \${{ secrets.GEMINI_TRAINING_KEY_1 }}
+          GEMINI_TRAINING_KEY_2: \${{ secrets.GEMINI_TRAINING_KEY_2 }}
+          GEMINI_MODEL: gemini-3.8-flash
+        run: |
+          python -m py_compile tools/gemini_label_proposals.py
+          python tools/gemini_label_proposals.py --data-root . --limit "\${{ inputs.batch_size }}"
+      - name: Commit AI proposals separately from trusted labels
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add labels/ai_proposals/
+          if ! git diff --cached --quiet; then
+            git commit -m "Add double-reviewed Gemini replay label proposals"
+            git push origin main
+          else
+            echo "No new proposals were generated."
+          fi
