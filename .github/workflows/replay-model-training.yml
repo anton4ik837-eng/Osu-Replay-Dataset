@@ -6,8 +6,13 @@ on:
     paths:
       - "training/**"
       - "labels/**"
+      - "replays/**"
+      - "tools/**"
       - ".github/workflows/replay-model-training.yml"
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   validate:
@@ -21,3 +26,26 @@ jobs:
       - run: python -m py_compile training/train_model.py
       - run: python training/train_model.py --help
       - run: python -m unittest discover -s training/tests -v
+
+  extract-replay-events:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install replay parser
+        run: npm install --no-save osu-parsers@4.1.7 osu-classes@3.1.0
+      - name: Extract privacy-minimised replay events
+        run: node tools/extract_replay_events.mjs
+      - name: Commit extracted events
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add processed/events/
+          if ! git diff --cached --quiet; then
+            git commit -m "Extract replay frame events"
+            git push
+          else
+            echo "No new or changed replay event files."
+          fi
