@@ -135,7 +135,7 @@ def prepare_batch(inbox: Path, repo: Path, wait_seconds: float) -> list[Path]:
     return added
 
 
-def sync_once(inbox: Path, repo: Path, do_push: bool, wait_seconds: float) -> None:
+def sync_once(inbox: Path, repo: Path, do_push: bool, wait_seconds: float, consent_confirmed: bool = False) -> None:
     ensure_repo(repo)
     added = prepare_batch(inbox, repo, wait_seconds)
     if not added:
@@ -184,11 +184,18 @@ def main() -> int:
     if args.interval < 3 or args.settle < 0:
         parser.error("--interval должен быть >= 3, --settle должен быть >= 0")
     try:
+        consent_confirmed = False
+        if args.push and args.watch:
+            print("Режим автозагрузки: отправляй только собственные реплеи или файлы, на хранение и использование которых получено явное разрешение.")
+            if input("Для подтверждения и запуска постоянной отправки введи UPLOAD: ").strip() != "UPLOAD":
+                print("Автозагрузка отменена.")
+                return 0
+            consent_confirmed = True
         if args.watch:
             print(f"Слежение за {inbox}. Остановка: Ctrl+C")
             while True:
                 try:
-                    sync_once(inbox, repo, args.push, args.settle)
+                    sync_once(inbox, repo, args.push, args.settle, consent_confirmed)
                 except RuntimeError as exc:
                     print(f"ОШИБКА: {exc}", file=sys.stderr)
                 time.sleep(args.interval)
