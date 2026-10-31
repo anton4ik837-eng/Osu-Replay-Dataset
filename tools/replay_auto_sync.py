@@ -155,7 +155,7 @@ def push_with_rebase(repo: Path, attempts: int = 3) -> None:
     """Push safely; if GitHub advanced during upload, rebase and retry."""
     for attempt in range(1, attempts + 1):
         try:
-            push_with_rebase(repo)
+            run(["git", "push", "origin", BRANCH], cwd=repo, capture=False)
             return
         except RuntimeError as push_error:
             if attempt == attempts:
@@ -202,7 +202,7 @@ def sync_once(inbox: Path, repo: Path, do_push: bool, wait_seconds: float, delet
         relative = [str(target.relative_to(repo)) for _, target, _ in added]
         run(["git", "add", "--", *relative], cwd=repo)
         run(["git", "commit", "-m", f"Add {len(added)} replay(s)"], cwd=repo, capture=False)
-        run(["git", "push", "origin", BRANCH], cwd=repo, capture=False)
+        push_with_rebase(repo)
         print(f"Успешно отправлено: {len(added)} файл(а/ов).")
 
     if delete_uploaded:
