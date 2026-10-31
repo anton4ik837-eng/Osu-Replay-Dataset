@@ -54,6 +54,29 @@ class DiagnosticModelTests(unittest.TestCase):
         self.assertEqual(vector[17], 0.0)
         self.assertEqual(vector[18], 0.0)
 
+    def test_segment_assessment_reports_measured_strengths_and_weaknesses(self):
+        result = dm.assess_segment({
+            "timing_abs_median_ms": 12.0,
+            "timing_offset_std_ms": 42.0,
+            "miss_rate": 0.04,
+            "aim_error_radius_ratio": 0.12,
+        }, "standard")
+        self.assertIn("Точный тайминг", result["strengths"])
+        self.assertIn("Нестабильный тайминг", result["weaknesses"])
+        self.assertIn("Повышенное число пропусков", result["weaknesses"])
+        self.assertIn("Точное позиционирование", result["strengths"])
+
+    def test_mania_assessment_excludes_standard_aim(self):
+        result = dm.assess_segment({
+            "timing_abs_median_ms": 25.0,
+            "aim_error_radius_ratio": 2.0,
+            "hold_release_abs_median_ms": 20.0,
+        }, "mania")
+        self.assertNotIn("Точное позиционирование", result["strengths"])
+        self.assertIn("Хороший контроль отпускания hold", result["strengths"])
+        self.assertEqual(result["mixed_or_inconclusive"], ["timing_abs_median_ms"])
+
+
     def test_targets_are_objective_and_mode_aware(self):
         rows = [
             {"miss": False, "offset_ms": -20, "aim_error_px": 10,
