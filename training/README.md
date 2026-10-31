@@ -85,7 +85,7 @@ Generic tutorial videos that do not analyse a replay in this dataset are useful 
 
 ## Exact replay-to-beatmap join
 
-The dataset now follows the same strict matching rule as Replay Lab: read the beatmap MD5 from the .osr header, inspect the .osu files in the matching .osz, and accept only the raw .osu whose MD5 exactly matches. The workflow uses osu! OAuth client-credentials to look up the beatmapset, downloads the archive temporarily, and writes parsed numeric beatmap data to `processed/beatmaps/<md5>.json`. It does not commit the original .osu, .osz, or audio.
+The dataset now follows the same strict matching rule as Replay Lab: read the beatmap MD5 from the .osr header, inspect the .osu files in the matching .osz, and accept only the raw .osu whose MD5 exactly matches. The workflow reuses Replay Lab's existing `/api/me/beatmapset-by-checksum` Worker endpoint (and can use osu! OAuth client-credentials directly as a fallback), downloads the archive temporarily, and writes parsed numeric beatmap data to `processed/beatmaps/<md5>.json`. It does not commit the original .osu, .osz, or audio.
 
 You can also place locally obtained `.osu` or `.osz` files in `beatmaps/source/`; the joiner checks these first and works without API credentials for exact local matches:
 
