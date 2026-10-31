@@ -1,0 +1,416 @@
+#!/usr/bin/env python3
+"""Train a beatmap-aware replay diagnostic model from verified object matches.
+
+Targets are measured outcomes (timing, misses, aim error, hold releases), not
+subjective player-skill ratings. Splits are player-disjoint when player_group
+is available; otherwise they are replay-disjoint and explicitly marked.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import random
+import statistics
+import sys
+from pathlib import Path
+
+import numpy as np
+
+FEATURES = (
+    "mode_standard", "mode_mania", "log_object_count", "object_density_hz",
+    "bpm_base", "circle_size", "overall_difficulty", "approach_rate",
+    "slider_ratio", "hold_ratio", "key_count", "map_gap_median_ms",
+    "map_gap_iqr_ms", "map_gap_cv", "fast_gap_ratio_125ms",
+    "medium_gap_ratio_250ms", "chord_ratio", "jump_distance_mean_norm",
+    "jump_distance_p90_norm", "jump_distance_cv", "lane_change_ratio",
+    "frame_count_log", "frame_interval_median_ms", "frame_interval_iqr_ms",
+    "press_rate_hz", "press_gap_median_ms", "press_gap_cv",
+    "long_press_gap_ratio", "key_switch_rate", "cursor_coverage",
+    "cursor_step_mean_norm", "cursor_step_p90_norm", "cursor_speed_p95_norm",
+    "cursor_x_std_norm", "cursor_y_std_norm",
+)
+TARGETS = (
+    "timing_abs_median_ms", "timing_offset_std_ms", "timing_bias_ms",
+    "miss_rate", "early_ratio", "aim_error_radius_ratio",
+    "hold_release_abs_median_ms", "hold_release_miss_rate",
+)
+RANGES = {
+    "timing_abs_median_ms": (0.0, 150.0),
+    "timing_offset_std_ms": (0.0, 100.0),
+    "timing_bias_ms": (-150.0, 150.0),
+    "miss_rate": (0.0, 1.0),
+    "early_ratio": (0.0, 1.0),
+    "aim_error_radius_ratio": (0.0, 3.0),
+    "hold_release_abs_median_ms": (0.0, 250.0),
+    "hold_release_miss_rate": (0.0, 1.0),
+}
+BUTTONS = ("left1", "right1", "left2", "right2", "smoke")
+
+
+def finite(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
+def percentile(values, q):
+    return float(np.percentile(np.asarray(values, dtype=float), q)) if values else 0.0
+
+
+def stats(values):
+    a = np.asarray(values, dtype=float)
+    if not len(a):
+        return 0.0, 0.0, 0.0
+    med = float(np.median(a))
+    iqr = float(np.percentile(a, 75) - np.percentile(a, 25))
+    mean = float(np.mean(a))
+    cv = float(np.std(a) / abs(mean)) if abs(mean) > 1e-9 else 0.0
+    return med, iqr, cv
+
+
+def rising_edges(event, mode, keys):
+    frames = event.get("frames") or []
+    times, lanes, coords, intervals, switches = [], [], [], [], 0
+    if mode == "standard":
+        previous = {key: False for key in BUTTONS}
+        last_key = None
+        for frame in frames:
+            state = frame.get("buttons")
+            if not isinstance(state, dict):
+                continue
+            active = [key for key in BUTTONS if bool(state.get(key, False))]
+            new = [key for key in active if not previous[key]]
+            if new and finite(frame.get("time")):
+                times.append(float(frame["time"]))
+                key = new[0]
+                if last_key is not None and key != last_key:
+                    switches += 1
+                last_key = key
+            for key in BUTTONS:
+                previous[key] = bool(state.get(key, False))
+            if finite(frame.get("x")) and finite(frame.get("y")) and finite(frame.get("time")):
+                coords.append((float(frame["time"]), float(frame["x"]), float(frame["y"])))
+            if finite(frame.get("interval")) and float(frame["interval"]) > 0:
+                intervals.append(float(frame["interval"]))
+    else:
+        lane_count = max(1, min(10, int(keys or 1)))
+        mask = (1 << lane_count) - 1
+        previous = 0
+        for frame in frames:
+            raw = frame.get("x")
+            if not finite(raw) or not finite(frame.get("time")):
+                continue
+            down = int(round(raw)) & mask
+            pressed = down & ~previous
+            for lane in range(lane_count):
+                if pressed & (1 << lane):
+                    times.append(float(frame["time"]))
+                    lanes.append(lane)
+            switches += int((down ^ previous).bit_count())
+            previous = down
+            if finite(frame.get("interval")) and float(frame["interval"]) > 0:
+                intervals.append(float(frame["interval"]))
+    times.sort()
+    return times, lanes, coords, intervals, switches
+
+
+def feature_vector(event, beatmap, objects, start, end):
+    mode = event["mode"]
+    keys = beatmap.get("keys") or 0
+    local = [o for o in objects if start <= float(o.get("time", -1)) < end]
+    if len(local) < 5:
+        return None
+    local.sort(key=lambda o: float(o["time"]))
+    object_times = [float(o["time"]) for o in local]
+    unique_times = sorted(set(object_times))
+    gaps = [b-a for a,b in zip(unique_times, unique_times[1:]) if b > a]
+    gap_med, gap_iqr, gap_cv = stats(gaps)
+    fast = sum(g <= 125 for g in gaps) / len(gaps) if gaps else 0.0
+    medium = sum(g <= 250 for g in gaps) / len(gaps) if gaps else 0.0
+    counts = [o.get("type") for o in local]
+    slider_ratio = counts.count("slider") / len(local) if mode == "standard" else 0.0
+    hold_ratio = counts.count("hold") / len(local) if mode == "mania" else 0.0
+    chord_ratio = 1.0 - len(unique_times) / len(local)
+    density = len(local) / max((end-start)/1000.0, .001)
+    jump = []
+    if mode == "standard":
+        for a,b in zip(local, local[1:]):
+            if all(finite(a.get(k)) and finite(b.get(k)) for k in ("x","y")):
+                jump.append(math.hypot(float(b["x"])-float(a["x"]), float(b["y"])-float(a["y"])) / 512.0)
+        lane_changes = 0.0
+    else:
+        cols = [int(o.get("column", 0)) for o in local]
+        lane_changes = sum(a != b for a,b in zip(cols, cols[1:])) / max(len(cols)-1, 1)
+    jump_med, jump_iqr, jump_cv = stats(jump)
+
+    all_times, all_lanes, all_coords, frame_intervals, switches = rising_edges(event, mode, keys)
+    press_times = [t for t in all_times if start <= t < end]
+    press_gaps = [b-a for a,b in zip(press_times, press_times[1:]) if b > a]
+    pg_med, pg_iqr, pg_cv = stats(press_gaps)
+    frame_subset = [f for f in (event.get("frames") or [])
+                    if finite(f.get("time")) and start <= float(f["time"]) < end]
+    local_intervals = [float(f["interval"]) for f in frame_subset
+                       if finite(f.get("interval")) and float(f["interval"]) > 0]
+    coord_times = [p[0] for p in all_coords if start <= p[0] < end]
+    coords = [(x,y) for t,x,y in all_coords if start <= t < end]
+    steps, speeds = [], []
+    for a,b in zip(all_coords, all_coords[1:]):
+        if start <= b[0] < end and b[0] > a[0]:
+            dt = (b[0]-a[0])/1000.0
+            dist = math.hypot(b[1]-a[1], b[2]-a[2])/512.0
+            steps.append(dist)
+            speeds.append(dist/max(dt,.001))
+    xstd = float(np.std([p[0] for p in coords])/512.0) if coords else 0.0
+    ystd = float(np.std([p[1] for p in coords])/384.0) if coords else 0.0
+    frame_med, frame_iqr, _ = stats(local_intervals)
+    long_ratio = sum(g > max(2.5*pg_med,250.0) for g in press_gaps)/len(press_gaps) if press_gaps and pg_med else 0.0
+    key_switch_rate = switches/max(len(frame_subset)-1,1)
+    radius = max(30.0, 54.4 - 4.48*float(beatmap.get("circle_size") or 0))
+    vec = [
+        float(mode=="standard"), float(mode=="mania"), math.log1p(len(local)), density,
+        float(beatmap.get("bpm_base") or 0), float(beatmap.get("circle_size") or 0),
+        float(beatmap.get("overall_difficulty") or 0), float(beatmap.get("approach_rate") or 0),
+        slider_ratio, hold_ratio, float(keys or 0), gap_med, gap_iqr, gap_cv,
+        fast, medium, chord_ratio,
+        float(np.mean(jump)) if jump else 0.0, percentile(jump,90), jump_cv,
+        lane_changes, math.log1p(len(frame_subset)), frame_med, frame_iqr,
+        len(press_times)/max((end-start)/1000.0,.001), pg_med, pg_cv, long_ratio,
+        key_switch_rate, len(coords)/max(len(frame_subset),1),
+        float(np.mean(steps)) if steps else 0.0, percentile(steps,90),
+        percentile(speeds,95), xstd, ystd,
+    ]
+    if len(vec) != len(FEATURES) or not np.isfinite(vec).all():
+        raise ValueError(f"{event['replay_id']} produced invalid feature vector.")
+    return vec, radius, local
+
+
+def target_vector(rows, radius):
+    offsets = [float(r["offset_ms"]) for r in rows if not r.get("miss") and finite(r.get("offset_ms"))]
+    misses = sum(bool(r.get("miss")) for r in rows)
+    targets = {name: None for name in TARGETS}
+    if offsets:
+        targets["timing_abs_median_ms"] = float(np.median(np.abs(offsets)))
+        targets["timing_offset_std_ms"] = float(np.std(offsets))
+        targets["timing_bias_ms"] = float(np.mean(offsets))
+        targets["early_ratio"] = sum(x < 0 for x in offsets)/len(offsets)
+    targets["miss_rate"] = misses/max(len(rows),1)
+    aim = [float(r["aim_error_px"])/radius for r in rows
+           if not r.get("miss") and finite(r.get("aim_error_px"))]
+    if aim:
+        targets["aim_error_radius_ratio"] = float(np.median(aim))
+    holds = [r for r in rows if r.get("type")=="hold"]
+    releases = [r for r in holds if finite(r.get("release_offset_ms"))]
+    if releases:
+        targets["hold_release_abs_median_ms"] = float(np.median([abs(float(r["release_offset_ms"])) for r in releases]))
+    if holds:
+        targets["hold_release_miss_rate"] = sum(bool(r.get("release_miss")) for r in holds)/len(holds)
+    return targets
+
+
+def build_dataset(root):
+    event_dir, match_dir, map_dir = (root/"processed"/x for x in ("events","matched","beatmaps"))
+    samples, groups, counts = [], {}, {"matched_replays":0,"segments":0,"skipped":0}
+    for match_path in sorted(match_dir.glob("*.json")):
+        if match_path.name=="README.md":
+            continue
+        match=json.loads(match_path.read_text(encoding="utf-8"))
+        rid=match.get("replay_id")
+        event_path=event_dir/f"{rid}.json"
+        map_path=map_dir/f"{match.get('beatmap_md5')}.json"
+        if not rid or not event_path.is_file() or not map_path.is_file():
+            counts["skipped"]+=1; continue
+        event=json.loads(event_path.read_text(encoding="utf-8"))
+        beatmap=json.loads(map_path.read_text(encoding="utf-8"))
+        mode=event.get("mode")
+        if mode not in ("standard","mania") or match.get("mode")!=mode or beatmap.get("mode")!=mode:
+            counts["skipped"]+=1; continue
+        rows=match.get("rows") or []
+        objects=beatmap.get("objects") or []
+        if not rows or not objects:
+            counts["skipped"]+=1; continue
+        row_by_bin={}
+        for row in rows:
+            if finite(row.get("time")):
+                row_by_bin.setdefault(int(float(row["time"])//8000),[]).append(row)
+        max_time=max(float(o.get("time",0)) for o in objects)
+        max_bin=int(max_time//8000)
+        player_group=event.get("player_group")
+        group=player_group if isinstance(player_group,str) and player_group else rid
+        groups.setdefault(group,{"ids":[],"modes":{"standard":0,"mania":0}})
+        groups[group]["ids"].append(rid); groups[group]["modes"][mode]+=1
+        replay_samples=0
+        for bucket in range(max_bin+1):
+            start,end=bucket*8000,(bucket+1)*8000
+            result=feature_vector(event,beatmap,objects,start,end)
+            if result is None:
+                continue
+            vec,radius,local=result
+            local_rows=row_by_bin.get(bucket,[])
+            if len(local_rows)<5:
+                continue
+            targets=target_vector(local_rows,radius)
+            if not any(v is not None for v in targets.values()):
+                continue
+            samples.append({"replay_id":rid,"group":group,"mode":mode,"start_ms":start,"end_ms":end,
+                            "features":vec,"targets":targets,"object_count":len(local)})
+            replay_samples+=1
+        if replay_samples:
+            counts["matched_replays"]+=1
+    counts["segments"]=len(samples)
+    return samples,groups,counts
+
+
+def split_groups(samples,groups,seed):
+    rng=random.Random(seed)
+    names=("train","validation","test")
+    total={mode:sum(s["mode"]==mode for s in samples) for mode in ("standard","mania")}
+    targets={n:{m:total[m]*ratio for m in total} for n,ratio in zip(names,(.70,.15,.15))}
+    assigned={n:[] for n in names}
+    current={n:{m:0 for m in total} for n in names}
+    entries=list(groups.items())
+    rng.shuffle(entries)
+    entries.sort(key=lambda x:-len(x[1]["ids"]))
+    for name,(group,data) in zip(names,entries[:3]):
+        assigned[name].append(group)
+        for rid in data["ids"]:
+            for s in samples:
+                if s["replay_id"]==rid: current[name][s["mode"]]+=1
+    for group,data in entries[3:]:
+        costs={}
+        for name in names:
+            score=0.0
+            for mode in total:
+                proposed=current[name][mode]+sum(1 for s in samples if s["replay_id"] in data["ids"] and s["mode"]==mode)
+                score+=((proposed-targets[name][mode])/max(targets[name][mode],1))**2
+            costs[name]=score
+        chosen=min(names,key=lambda n:(costs[n],rng.random()))
+        assigned[chosen].append(group)
+        for s in samples:
+            if s["replay_id"] in data["ids"]: current[chosen][s["mode"]]+=1
+    by={n:[s for s in samples if s["group"] in set(assigned[n])] for n in names}
+    owner={g:n for n,gs in assigned.items() for g in gs}
+    if len(owner)!=len(groups): raise ValueError("Group split assignment lost a group.")
+    player_disjoint=all(bool(g) and not g.startswith("std_") and not g.startswith("mania_") for g in groups)
+    return by,player_disjoint
+
+
+def sigmoid(z):
+    return 1/(1+np.exp(-np.clip(z,-30,30)))
+
+
+def forward(x,p):
+    h=np.tanh(x@p["w1"]+p["b1"])
+    return h, h@p["w2"]+p["b2"]
+
+
+def train(x,y,mask,xv,yv,mv,epochs,seed,hidden=32):
+    rng=np.random.default_rng(seed); n=x.shape[1]; out=y.shape[1]
+    p={"w1":rng.normal(0,math.sqrt(2/(n+hidden)),(n,hidden)),"b1":np.zeros(hidden),
+       "w2":rng.normal(0,math.sqrt(2/(hidden+out)),(hidden,out)),"b2":np.zeros(out)}
+    best=None; best_loss=float("inf"); best_epoch=0; stale=0
+    adam_m={k:np.zeros_like(v) for k,v in p.items()}; adam_v={k:np.zeros_like(v) for k,v in p.items()}; step=0
+    for epoch in range(1,epochs+1):
+        for ix in rng.permutation(len(x)).reshape(-1) .__array_split__(max(1,math.ceil(len(x)/32))) if False else []:
+            pass
+        order=rng.permutation(len(x))
+        for start in range(0,len(order),32):
+            ix=order[start:start+32]
+            h,z=forward(x[ix],p); err=(z-y[ix])*mask[ix]
+            denom=max(float(mask[ix].sum()),1.0)
+            dz=2*err/denom; dh=(dz@p["w2"].T)*(1-h*h)
+            grads={"w1":x[ix].T@dh,"b1":dh.sum(0),"w2":h.T@dz,"b2":dz.sum(0)}
+            step+=1
+            for k in p:
+                adam_m[k]=.9*adam_m[k]+.1*grads[k]
+                adam_v[k]=.999*adam_v[k]+.001*(grads[k]**2)
+                mh=adam_m[k]/(1-.9**step); vh=adam_v[k]/(1-.999**step)
+                p[k]-=.003*mh/(np.sqrt(vh)+1e-8)
+        _,zv=forward(xv,p)
+        loss=float((((zv-yv)*mv)**2).sum()/max(float(mv.sum()),1.0))
+        if loss<best_loss-1e-7:
+            best_loss=loss; best_epoch=epoch; stale=0; best={k:v.copy() for k,v in p.items()}
+        else:
+            stale+=1
+            if stale>=60: break
+    return best,best_epoch,best_loss
+
+
+def main():
+    ap=argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--data-root",type=Path,default=Path("."))
+    ap.add_argument("--output",type=Path,default=Path("models/replay-diagnostic-model.json"))
+    ap.add_argument("--segments-output",type=Path,default=Path("processed/diagnostic_segments.jsonl"))
+    ap.add_argument("--epochs",type=int,default=600)
+    ap.add_argument("--seed",type=int,default=42)
+    args=ap.parse_args()
+    root=args.data_root.resolve()
+    samples,groups,counts=build_dataset(root)
+    if len(samples)<60 or len(groups)<6:
+        raise ValueError(f"Insufficient independent data: {counts}, groups={len(groups)}.")
+    splits,player_disjoint=split_groups(samples,groups,args.seed)
+    if any(len(splits[n])<8 for n in ("train","validation","test")):
+        raise ValueError("A split has too few diagnostic segments.")
+    names=list(FEATURES); target_names=list(TARGETS)
+    xraw={n:np.asarray([s["features"] for s in splits[n]],dtype=float) for n in splits}
+    yraw={n:np.zeros((len(splits[n]),len(target_names))) for n in splits}
+    masks={n:np.zeros_like(yraw[n]) for n in splits}
+    for n in splits:
+        for i,s in enumerate(splits[n]):
+            for j,t in enumerate(target_names):
+                value=s["targets"].get(t)
+                if value is not None:
+                    lo,hi=RANGES[t]; yraw[n][i,j]=np.clip((float(value)-lo)/(hi-lo),0,1); masks[n][i,j]=1
+    med=np.median(xraw["train"],axis=0); mean=xraw["train"].mean(0); scale=xraw["train"].std(0); scale[scale<1e-8]=1
+    x={n:(xraw[n]-mean)/scale for n in splits}
+    y={n:yraw[n] for n in splits}
+    for j,t in enumerate(target_names):
+        ct={n:int(masks[n][:,j].sum()) for n in splits}
+        if ct["train"]<20 or ct["validation"]<5 or ct["test"]<5:
+            raise ValueError(f"Not enough segment labels for {t}: {ct}.")
+    params,epoch,val_loss=train(x["train"],y["train"],masks["train"],x["validation"],y["validation"],masks["validation"],args.epochs,args.seed)
+    _,pred=forward(x["test"],params); report={}; active=[]
+    for j,t in enumerate(target_names):
+        mask=masks["test"][:,j]>0
+        actual=y["test"][mask,j]
+        estimate=np.clip(pred[mask,j],0,1)
+        train_values=y["train"][masks["train"][:,j]>0,j]
+        baseline=np.full(len(actual),float(np.median(train_values)))
+        lo,hi=RANGES[t]
+        mae=float(np.mean(np.abs(estimate-actual)))*(hi-lo)
+        base=float(np.mean(np.abs(baseline-actual)))*(hi-lo)
+        report[t]={"test_segments":int(mask.sum()),"mae":round(mae,4),"baseline_mae":round(base,4),"beats_baseline":mae<base}
+        if mae<base: active.append(t)
+    if not active:
+        raise ValueError("No diagnostic target beat its train-median baseline; model not exported.")
+    output=args.output if args.output.is_absolute() else root/args.output
+    output.parent.mkdir(parents=True,exist_ok=True)
+    payload={
+      "model_name":"Replay Lab beatmap-aware diagnostic regressor","model_version":"0.1.0",
+      "model_type":"objective_segment_outcome_regression","trained":True,
+      "feature_names":names,"target_names":active,"target_ranges":RANGES,
+      "architecture":{"hidden":32,"activation":"tanh","output":"linear"},
+      "normalization":{"feature_mean":mean.tolist(),"feature_scale":scale.tolist()},
+      "weights":{k:v.tolist() for k,v in params.items()},
+      "training":{"seed":args.seed,"best_epoch":epoch,"validation_loss":val_loss,
+        "segment_counts":{n:len(splits[n]) for n in splits},
+        "replay_counts":{n:len({s["replay_id"] for s in splits[n]}) for n in splits},
+        "player_disjoint":player_disjoint,"objective_test_metrics":report,
+        "limitations":["Targets are measured replay outcomes, not expert skill ratings.",
+          "Recommendations must distinguish measured evidence from model estimates.",
+          "Player-disjoint evaluation is guaranteed only when REPLAY_PLAYER_SALT populated player_group.",
+          "A single replay is not a permanent player-skill rating."]}}
+    output.write_text(json.dumps(payload,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+    seg=args.segments_output if args.segments_output.is_absolute() else root/args.segments_output
+    seg.parent.mkdir(parents=True,exist_ok=True)
+    with seg.open("w",encoding="utf-8") as f:
+        for s in samples: f.write(json.dumps({k:v for k,v in s.items() if k!="group"},ensure_ascii=False)+"\n")
+    print(json.dumps({"output":str(output),"segments_output":str(seg),"dataset":counts,
+      "groups":len(groups),"player_disjoint":player_disjoint,
+      "splits":{n:{"segments":len(splits[n]),"replays":len({s["replay_id"] for s in splits[n]})} for n in splits},
+      "best_epoch":epoch,"active_targets":active,"test_metrics":report},ensure_ascii=False,indent=2))
+
+
+if __name__=="__main__":
+    try: main()
+    except (OSError,ValueError,json.JSONDecodeError) as exc:
+        print(f"DIAGNOSTIC TRAINING STOPPED: {exc}",file=sys.stderr)
+        raise SystemExit(2)
