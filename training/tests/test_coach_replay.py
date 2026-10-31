@@ -44,6 +44,24 @@ class CoachReplayTests(unittest.TestCase):
         self.assertIn("recommendations", report)
         self.assertTrue(report["not_evaluated_without_beatmap"])
 
+    def test_mania_report_does_not_claim_aim_metrics(self):
+        frames = []
+        for i in range(80):
+            frames.append({
+                "time": i * 125,
+                "buttons": {"left1": i % 2 == 1, "right1": False,
+                            "left2": False, "right2": False, "smoke": False},
+            })
+        report = coach({
+            "replay_id": "mania_test01", "mode": "mania",
+            "duration_ms": 10000, "frames": frames,
+            "score_result": {"accuracy": 0.98, "rank": "A", "passed": True,
+                             "max_combo": 80, "total_hits": 80,
+                             "counts": {"count_miss": 0}},
+        })
+        self.assertEqual(report["mode"], "mania")
+        self.assertTrue(all("aim" not in item.lower() for item in report["not_evaluated_without_beatmap"]))
+
     def test_empty_frames_rejected(self):
         with self.assertRaises(ValueError):
             coach({"replay_id": "empty", "frames": []})
