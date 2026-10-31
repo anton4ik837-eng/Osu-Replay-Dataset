@@ -49,6 +49,10 @@ Analyse an extracted replay event file:
 
 Similarity is behavioural resemblance, not a skill score or proof that one player is better. The current encoder is not a skill scorer. Standard aim quality, hit timing, reading, streams and bursts still require verified beatmap matching and reviewed labels.
 
+## Curated coaching knowledge base
+
+`training/coach_knowledge.json` contains a source-linked diagnostic reference for timing, rhythm stability, aim, reading, streams and bursts. It defines the evidence required before making each claim, common diagnostic patterns, and conclusions the coach must avoid. It is **not** a set of labelled player examples and does not train the neural model by itself. The current replay coach remains conservative until matching beatmap objects, cursor data and hit offsets are available.
+
 ## Evidence-based replay coach (experimental)
 
 Run a replay report:
