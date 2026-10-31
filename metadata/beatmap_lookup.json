@@ -2,8 +2,8 @@
   "schema_version": 1,
   "source": "official_osu_api_v2",
   "lookup_key": "beatmap_md5",
-  "requested_unique_checksums": 31,
-  "resolved": 31,
+  "requested_unique_checksums": 32,
+  "resolved": 32,
   "not_found": 0,
   "beatmaps": {
     "11d3b0c92d5fa9c5e7a6980b570ca3c1": {
@@ -532,6 +532,23 @@
       "count_circles": 91,
       "count_sliders": 78,
       "count_spinners": 0
+    },
+    "d6419c5a23557a785bf2d552409309d3": {
+      "id": 4845516,
+      "beatmapset_id": 2237410,
+      "mode": "osu",
+      "version": "Ciyus Miapah's Expert",
+      "difficulty_rating": 5.8215,
+      "total_length": 257,
+      "hit_length": 216,
+      "bpm": 222.22,
+      "cs": 4,
+      "ar": 9.3,
+      "accuracy": 8.5,
+      "drain": 4,
+      "count_circles": 437,
+      "count_sliders": 510,
+      "count_spinners": 2
     }
   },
   "limitations": [
