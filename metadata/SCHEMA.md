@@ -43,7 +43,7 @@ Rules:
 - All feature values must be finite numbers or null. Unknown is null, never zero.
 - Counts and ratios must be computed from the parsed replay/map, not guessed from score alone.
 - Timing features use matched object-to-press offsets in milliseconds.
-- Dense/stream/burst metrics must document their exact interval thresholds in parser documentation and keep them versioned.
+- Current Replay Lab export uses adjacent-hit gaps of 0–125 ms for dense-pair jitter and 75–250 ms to group temporal runs; runs of 4+ matched notes are tagged as stream-like and 2–3 as burst-like. These are temporal proxies, not definitive pattern classification; parser changes must version and document them.
 - Aim error requires matching replay cursor positions to map object coordinates. If that information is unavailable, use null.
 - Density-conditioned hit rates require the beatmap. Do not claim to measure reading skill from timing alone.
 - Difficulty fields come from the matching beatmap. If the beatmap cannot be verified, use null.
