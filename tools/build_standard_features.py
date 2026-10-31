@@ -5,6 +5,7 @@ Only unmodded Standard plays are feature-extracted in this first pass. Unsupport
 mods or absent/mismatched maps are reported, never silently approximated.
 """
 import hashlib
+import bisect
 import json
 import math
 import statistics
@@ -22,7 +23,7 @@ def parse_osu(path):
     md5 = hashlib.md5(raw).hexdigest()
     mode = None
     cs = ar = od = None
-    timing = []
+    timing_points = []
     objects = []
     section = ""
     for line in text.splitlines():
@@ -50,8 +51,9 @@ def parse_osu(path):
             if len(parts) >= 2:
                 try:
                     beat = float(parts[1])
-                    if beat > 0:
-                        timing.append(beat)
+                    uninherited = len(parts) < 7 or parts[6].strip() == "1"
+                    if beat > 0 and uninherited:
+                        timing_points.append((float(parts[0]), beat))
                 except ValueError:
                     pass
         elif section == "HitObjects":
@@ -64,10 +66,15 @@ def parse_osu(path):
                     objects.append((t, x, y, "slider" if kind & 2 else "circle"))
                 except ValueError:
                     pass
-    timing.sort()
+    timing_points.sort()
     objects.sort()
+    if not timing_points:
+        timing_points = [(0.0, 500.0)]
+    timing_times = [point[0] for point in timing_points]
+    def beat_length_at(t):
+        return timing_points[max(0, bisect.bisect_right(timing_times, t) - 1)][1]
     return {"md5": md5, "mode": mode, "cs": cs, "ar": ar, "od": od,
-            "bpm": 60000 / statistics.median(timing) if timing else None,
+            "timing_points": timing_points, "beat_length_at": beat_length_at,
             "objects": objects}
 
 
@@ -89,21 +96,31 @@ def onsets(frames):
 def extract(event, beatmap):
     presses = onsets(event.get("frames", []))
     objects = beatmap["objects"]
-    used = set()
     offsets, distances, stream_offsets, burst_offsets = [], [], [], []
     matched = []
-    for obj_t, obj_x, obj_y, kind in objects:
-        candidates = [(abs(t - obj_t), i, t, x, y) for i, (t, x, y) in enumerate(presses)
-                      if i not in used and abs(t - obj_t) <= WINDOW]
-        if not candidates:
+    # Monotonic alignment prevents out-of-order press/object assignments.
+    i = j = 0
+    missed_objects = extra_presses = 0
+    while i < len(objects) and j < len(presses):
+        obj_t, obj_x, obj_y, kind = objects[i]
+        press_t, px, py = presses[j]
+        delta = press_t - obj_t
+        if delta < -WINDOW:
+            extra_presses += 1
+            j += 1
             continue
-        _, i, press_t, px, py = min(candidates)
-        used.add(i)
-        offset = press_t - obj_t
-        offsets.append(offset)
+        if delta > WINDOW:
+            missed_objects += 1
+            i += 1
+            continue
+        offsets.append(delta)
         if isinstance(px, (int, float)) and isinstance(py, (int, float)):
             distances.append(math.hypot(px - obj_x, py - obj_y))
-        matched.append((obj_t, offset, kind))
+        matched.append((obj_t, delta, kind))
+        i += 1
+        j += 1
+    missed_objects += len(objects) - i
+    extra_presses += len(presses) - j
     for i, (t, off, kind) in enumerate(matched):
         prev = matched[i - 1] if i else None
         nxt = matched[i + 1] if i + 1 < len(matched) else None
@@ -120,9 +137,11 @@ def extract(event, beatmap):
             sections.append({"start_ms": start, "end_ms": start + 8000,
                              "matched": len(local),
                              "median_abs_offset_ms": round(statistics.median(map(abs, local)), 3),
-                             "offset_stddev_ms": round(statistics.pstdev(local), 3) if len(local) > 1 else None})
+                             "offset_stddev_ms": round(statistics.pstdev(local), 3) if len(local) > 1 else None,
+                             "local_bpm": round(60000 / beatmap["beat_length_at"](start + 4000), 3)})
     features = {
         "object_count": len(objects), "matched_count": len(offsets),
+        "missed_object_count": missed_objects, "extra_press_count": extra_presses,
         "match_ratio": len(offsets) / len(objects) if objects else None,
         "median_abs_offset_ms": statistics.median(map(abs, offsets)) if offsets else None,
         "mean_offset_ms": statistics.mean(offsets) if offsets else None,
@@ -135,7 +154,8 @@ def extract(event, beatmap):
         "burst_offset_stddev_ms": statistics.pstdev(burst_offsets) if len(burst_offsets) > 1 else None,
         "median_object_gap_ms": statistics.median(gaps) if gaps else None,
         "circle_size": beatmap["cs"], "approach_rate": beatmap["ar"],
-        "overall_difficulty": beatmap["od"], "bpm_estimate": beatmap["bpm"],
+        "overall_difficulty": beatmap["od"],
+        "bpm_estimate": 60000 / beatmap["beat_length_at"](objects[0][0]) if objects else None,
     }
     return features, sections
 
@@ -165,7 +185,9 @@ def main():
                        "features": features, "sections": sections,
                        "limitations": ["Only unmodded Standard scores are currently supported.",
                                        "Slider heads are approximated as one object; slider ticks and repeats are not judged.",
-                                       "Press-to-object matching is greedy within 150 ms; ambiguous matches need improved alignment.",
+                                       "Press matching is monotonic with a fixed 150 ms window; it is not a full osu! hit-window judge.",
+                                       "Aim error uses cursor coordinates from the keypress frame and is not yet validated against replay rendering.",
+                                       "Stream/burst groups use timing heuristics, not full geometric pattern classification.",
                                        "Reading/stamina/finger-control are not directly labeled by these features."]}
             (OUT / path.name).write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             totals["created"] += 1
