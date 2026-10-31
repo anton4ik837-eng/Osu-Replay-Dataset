@@ -1,0 +1,3 @@
+# Local consent records and collector state (never commit participant identifiers)
+metadata/consented_players.local.json
+metadata/replay_collector_state.local.json
