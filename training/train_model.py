@@ -24,11 +24,11 @@ def load(root):
             fp=root/"processed"/"features"/f"{rid}.json"; lp=root/"labels"/f"{rid}.json"
             if not fp.is_file() or not lp.is_file(): raise ValueError(f"{rid}: missing features or labels.")
             f=json.loads(fp.read_text(encoding="utf-8")); l=json.loads(lp.read_text(encoding="utf-8"))
-            if f.get("replay_id")!=rid or l.get("replay_id")!=rid or f.get("schema_version")!=1 or l.get("schema_version")!=1:
+            if f.get("replay_id")!=rid or l.get("replay_id")!=rid or f.get("schema_version") not in (1,2) or l.get("schema_version")!=1:
                 raise ValueError(f"{rid}: replay ID/schema mismatch.")
             mode=f.get("mode"); raw=f.get("features"); parser_version=f.get("parser_version")
             if not isinstance(parser_version,str) or not parser_version.strip(): raise ValueError(f"{rid}: parser_version is required.")
-            if mode not in ("standard","mania") or not isinstance(raw,dict) or not raw: raise ValueError(f"{rid}: invalid mode/features.")
+            if mode != "standard" or not isinstance(raw,dict) or not raw: raise ValueError(f"{rid}: Replay Coach training accepts Standard features only.")
             feats={}
             for k,v in raw.items():
                 if v is None: continue
@@ -96,7 +96,7 @@ def fit(X,Y,M,W,a):
 def main():
     ap=argparse.ArgumentParser();ap.add_argument("--data-root",type=Path,default=Path("."));ap.add_argument("--output",type=Path,default=Path("models/replay-model.json"))
     ap.add_argument("--min-train",type=int,default=20);ap.add_argument("--min-validation",type=int,default=5);ap.add_argument("--min-test",type=int,default=5)
-    ap.add_argument("--epochs",type=int,default=1200);ap.add_argument("--patience",type=int,default=60);ap.add_argument("--lr",type=float,default=.01)
+    ap.add_argument("--epochs",type=int,default=500);ap.add_argument("--patience",type=int,default=60);ap.add_argument("--lr",type=float,default=.01)
     ap.add_argument("--l2",type=float,default=.0005);ap.add_argument("--hidden",type=int,default=16);ap.add_argument("--seed",type=int,default=42);a=ap.parse_args()
     root=a.data_root.resolve();data,splits,parser_version=load(root);names,med,mu,sd,X,Y,M,W=matrices(data,splits)
     for j,t in enumerate(TARGETS):

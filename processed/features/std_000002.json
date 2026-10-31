@@ -1,0 +1,183 @@
+{
+  "schema_version": 2,
+  "replay_id": "std_000002",
+  "mode": "standard",
+  "parser_version": "standard-map-join-0.1.0",
+  "beatmap_md5": "ebc72af0019690f4a13db205a69b11bd",
+  "feature_provenance": "verified_osu_hitobjects_and_osr_frames",
+  "features": {
+    "object_count": 637,
+    "matched_count": 636,
+    "missed_object_count": 1,
+    "extra_press_count": 32,
+    "match_ratio": 0.9984301412872841,
+    "median_abs_offset_ms": 17.0,
+    "mean_offset_ms": -5.314465408805032,
+    "offset_stddev_ms": 27.84828356775669,
+    "early_ratio": 0.5880503144654088,
+    "late_ratio": 0.3915094339622642,
+    "mean_aim_error_px": 13.540631372563837,
+    "p95_aim_error_px": 27.82661378192646,
+    "stream_offset_stddev_ms": 30.095375871611555,
+    "burst_offset_stddev_ms": 21.429592853858523,
+    "median_object_gap_ms": 84,
+    "circle_size": 4.0,
+    "approach_rate": 9.0,
+    "overall_difficulty": 8.5,
+    "bpm_estimate": 180.15000000000023
+  },
+  "sections": [
+    {
+      "start_ms": 0,
+      "end_ms": 8000,
+      "matched": 7,
+      "median_abs_offset_ms": 33.0,
+      "offset_stddev_ms": 40.148,
+      "local_bpm": 180.15
+    },
+    {
+      "start_ms": 8000,
+      "end_ms": 16000,
+      "matched": 44,
+      "median_abs_offset_ms": 10.5,
+      "offset_stddev_ms": 16.38,
+      "local_bpm": 180.15
+    },
+    {
+      "start_ms": 16000,
+      "end_ms": 24000,
+      "matched": 46,
+      "median_abs_offset_ms": 17.0,
+      "offset_stddev_ms": 29.783,
+      "local_bpm": 180.15
+    },
+    {
+      "start_ms": 24000,
+      "end_ms": 32000,
+      "matched": 50,
+      "median_abs_offset_ms": 20.5,
+      "offset_stddev_ms": 27.139,
+      "local_bpm": 180.15
+    },
+    {
+      "start_ms": 32000,
+      "end_ms": 40000,
+      "matched": 45,
+      "median_abs_offset_ms": 16.0,
+      "offset_stddev_ms": 18.261,
+      "local_bpm": 180.15
+    },
+    {
+      "start_ms": 40000,
+      "end_ms": 48000,
+      "matched": 16,
+      "median_abs_offset_ms": 16.0,
+      "offset_stddev_ms": 19.624,
+      "local_bpm": 180.15
+    },
+    {
+      "start_ms": 48000,
+      "end_ms": 56000,
+      "matched": 45,
+      "median_abs_offset_ms": 15.0,
+      "offset_stddev_ms": 23.279,
+      "local_bpm": 180.15
+    },
+    {
+      "start_ms": 56000,
+      "end_ms": 64000,
+      "matched": 35,
+      "median_abs_offset_ms": 16.0,
+      "offset_stddev_ms": 24.002,
+      "local_bpm": 180.15
+    },
+    {
+      "start_ms": 64000,
+      "end_ms": 72000,
+      "matched": 27,
+      "median_abs_offset_ms": 18.0,
+      "offset_stddev_ms": 25.445,
+      "local_bpm": 180.15
+    },
+    {
+      "start_ms": 72000,
+      "end_ms": 80000,
+      "matched": 32,
+      "median_abs_offset_ms": 16.0,
+      "offset_stddev_ms": 24.514,
+      "local_bpm": 180.15
+    },
+    {
+      "start_ms": 80000,
+      "end_ms": 88000,
+      "matched": 20,
+      "median_abs_offset_ms": 16.0,
+      "offset_stddev_ms": 20.723,
+      "local_bpm": 180.15
+    },
+    {
+      "start_ms": 88000,
+      "end_ms": 96000,
+      "matched": 7,
+      "median_abs_offset_ms": 17.0,
+      "offset_stddev_ms": 25.351,
+      "local_bpm": 180.15
+    },
+    {
+      "start_ms": 96000,
+      "end_ms": 104000,
+      "matched": 42,
+      "median_abs_offset_ms": 12.0,
+      "offset_stddev_ms": 14.456,
+      "local_bpm": 180.15
+    },
+    {
+      "start_ms": 104000,
+      "end_ms": 112000,
+      "matched": 41,
+      "median_abs_offset_ms": 16.0,
+      "offset_stddev_ms": 15.63,
+      "local_bpm": 180.15
+    },
+    {
+      "start_ms": 112000,
+      "end_ms": 120000,
+      "matched": 48,
+      "median_abs_offset_ms": 16.0,
+      "offset_stddev_ms": 31.0,
+      "local_bpm": 180.15
+    },
+    {
+      "start_ms": 120000,
+      "end_ms": 128000,
+      "matched": 57,
+      "median_abs_offset_ms": 20.0,
+      "offset_stddev_ms": 27.97,
+      "local_bpm": 180.15
+    },
+    {
+      "start_ms": 128000,
+      "end_ms": 136000,
+      "matched": 52,
+      "median_abs_offset_ms": 21.5,
+      "offset_stddev_ms": 22.728,
+      "local_bpm": 180.15
+    },
+    {
+      "start_ms": 136000,
+      "end_ms": 144000,
+      "matched": 22,
+      "median_abs_offset_ms": 36.0,
+      "offset_stddev_ms": 45.715,
+      "local_bpm": 180.15
+    }
+  ],
+  "limitations": [
+    "Only unmodded Standard scores are currently supported.",
+    "Slider heads are approximated as one object; slider ticks and repeats are not judged.",
+    "Press matching is monotonic with a fixed 150 ms window; it is not a full osu! hit-window judge.",
+    "Aim error uses cursor coordinates from the keypress frame and is not yet validated against replay rendering.",
+    "Stream/burst groups use timing heuristics, not full geometric pattern classification.",
+    "Reading/stamina/finger-control are not directly labeled by these features."
+  ]
+}

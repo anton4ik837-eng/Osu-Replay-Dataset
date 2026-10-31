@@ -1,0 +1,81 @@
+# OAuth credentials are supplied through repository Actions secrets.
+name: Standard replay map-aligned features
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/standard-beatmap-join]
+    paths:
+      - "tools/fetch_exact_beatmaps.py"
+      - "tools/build_standard_features.py"
+      - "tools/extract_replay_events.mjs"
+      - "tests/**"
+      - ".github/workflows/standard-feature-pipeline.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: standard-feature-pipeline
+  cancel-in-progress: false
+
+jobs:
+  prepare-standard-data:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/standard-beatmap-join
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install replay parser
+        run: npm install --no-save osu-parsers@4.1.7 osu-classes@3.1.0
+      - name: Extract replay frames
+        env:
+          REPLAY_PLAYER_SALT: ${{ secrets.REPLAY_PLAYER_SALT }}
+        run: node tools/extract_replay_events.mjs
+      - name: Fetch exact beatmaps
+        env:
+          OSU_CLIENT_ID: ${{ secrets.OSU_CLIENT_ID }}
+          OSU_CLIENT_SECRET: ${{ secrets.OSU_CLIENT_SECRET }}
+        run: |
+          if [ -n "$OSU_CLIENT_ID" ] && [ -n "$OSU_CLIENT_SECRET" ]; then
+            python tools/fetch_exact_beatmaps.py
+          else
+            echo "::warning::OSU_CLIENT_ID/OSU_CLIENT_SECRET missing; exact .osu retrieval skipped."
+          fi
+      - name: Test Standard feature alignment and timing
+        run: python -m unittest discover -s tests -p "test_*.py" -v
+      - name: Build Standard features from verified maps
+        run: python tools/build_standard_features.py
+      - name: Validate generated JSON and map hashes
+        run: |
+          python - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          maps = list(Path("beatmaps").glob("*.osu"))
+          for path in maps:
+              assert hashlib.md5(path.read_bytes()).hexdigest() == path.stem, path
+          for path in Path("processed/features").glob("std_*.json"):
+              doc = json.loads(path.read_text())
+              assert doc["mode"] == "standard"
+              assert doc["schema_version"] == 2
+              assert doc["replay_id"] == path.stem
+          print(f"Verified maps: {len(maps)}; Standard feature files: {len(list(Path('processed/features').glob('std_*.json')))}")
+          PY
+      - name: Commit generated Standard artifacts
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A processed/events processed/features metadata
+          if [ -d beatmaps ]; then git add -A beatmaps; fi
+          if ! git diff --cached --quiet; then
+            git commit -m "Build checksum-verified Standard replay features"
+            git push origin feature/standard-beatmap-join
+          else
+            echo "No generated artifacts changed."
+          fi

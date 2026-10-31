@@ -1,0 +1,71 @@
+{
+  "schema_version": 2,
+  "replay_id": "std_000004",
+  "mode": "standard",
+  "parser_version": "standard-map-join-0.1.0",
+  "beatmap_md5": "24600d8bf9a43f50107623e701b7c3e8",
+  "feature_provenance": "verified_osu_hitobjects_and_osr_frames",
+  "features": {
+    "object_count": 114,
+    "matched_count": 114,
+    "missed_object_count": 0,
+    "extra_press_count": 7,
+    "match_ratio": 1.0,
+    "median_abs_offset_ms": 9.0,
+    "mean_offset_ms": -3.6578947368421053,
+    "offset_stddev_ms": 12.367777138893663,
+    "early_ratio": 0.6491228070175439,
+    "late_ratio": 0.2982456140350877,
+    "mean_aim_error_px": 14.14945076745716,
+    "p95_aim_error_px": 28.848006114671055,
+    "stream_offset_stddev_ms": 9.446867511779974,
+    "burst_offset_stddev_ms": 10.093864209239008,
+    "median_object_gap_ms": 162,
+    "circle_size": 4.0,
+    "approach_rate": 9.3,
+    "overall_difficulty": 9.0,
+    "bpm_estimate": 92.99999999999996
+  },
+  "sections": [
+    {
+      "start_ms": 0,
+      "end_ms": 8000,
+      "matched": 30,
+      "median_abs_offset_ms": 10.0,
+      "offset_stddev_ms": 14.518,
+      "local_bpm": 93.0
+    },
+    {
+      "start_ms": 8000,
+      "end_ms": 16000,
+      "matched": 29,
+      "median_abs_offset_ms": 8.0,
+      "offset_stddev_ms": 9.565,
+      "local_bpm": 93.0
+    },
+    {
+      "start_ms": 16000,
+      "end_ms": 24000,
+      "matched": 29,
+      "median_abs_offset_ms": 8.0,
+      "offset_stddev_ms": 13.246,
+      "local_bpm": 93.0
+    },
+    {
+      "start_ms": 24000,
+      "end_ms": 32000,
+      "matched": 26,
+      "median_abs_offset_ms": 7.5,
+      "offset_stddev_ms": 10.403,
+      "local_bpm": 93.0
+    }
+  ],
+  "limitations": [
+    "Only unmodded Standard scores are currently supported.",
+    "Slider heads are approximated as one object; slider ticks and repeats are not judged.",
+    "Press matching is monotonic with a fixed 150 ms window; it is not a full osu! hit-window judge.",
+    "Aim error uses cursor coordinates from the keypress frame and is not yet validated against replay rendering.",
+    "Stream/burst groups use timing heuristics, not full geometric pattern classification.",
+    "Reading/stamina/finger-control are not directly labeled by these features."
+  ]
+}
