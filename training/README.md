@@ -59,6 +59,12 @@ Run locally:
 
 The trainer splits by player pseudonym when `REPLAY_PLAYER_SALT` has populated `player_group`; otherwise it splits by replay ID and marks the artifact as not player-disjoint. It evaluates every target against a train-median baseline on held-out replays and exports only target heads that beat that baseline. A failed baseline comparison stops model export.
 
+Run inference on a new replay after its exact map join and object matching:
+
+    python training/train_diagnostic_model.py --model models/replay-diagnostic-model.json --predict-event-file processed/events/std_000001.json --predict-matched-file processed/matched/std_000001.json --predict-beatmap-file processed/beatmaps/<beatmap-md5>.json
+
+The report returns per-segment model estimates, measured replay evidence, and short recommendations. Replace the sample replay paths with the new replay's matching files.
+
 This is the first learned diagnostic layer, not a calibrated overall-skill score and not an expert coach. The measured segment outcomes are objective training targets; recommendations must still cite the replay evidence and distinguish measured values from model estimates. Human-reviewed skill ratings remain a separate future training task.
 
 ## Curated coaching knowledge base
