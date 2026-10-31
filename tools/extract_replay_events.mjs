@@ -31,7 +31,6 @@ function replayResult(info, mode) {
     count_katu: finite(info?.countKatu),
     count_miss: finite(info?.countMiss),
   };
-  const values = Object.values(counts).filter(Number.isFinite);
   let accuracy = finite(info?.accuracy);
   if (accuracy === null) {
     const c300 = counts.count_300 ?? 0;
@@ -59,7 +58,10 @@ function replayResult(info, mode) {
     max_combo: finite(info?.maxCombo),
     perfect_combo: typeof info?.perfect === 'boolean' ? info.perfect : null,
     passed: typeof info?.passed === 'boolean' ? info.passed : null,
-    total_hits: finite(info?.totalHits) ?? (values.length ? values.reduce((sum, n) => sum + n, 0) : null),
+    total_hits: finite(info?.totalHits) ?? (mode === 'standard'
+      ? (counts.count_300 ?? 0) + (counts.count_100 ?? 0) + (counts.count_50 ?? 0) + (counts.count_miss ?? 0)
+      : (counts.count_geki ?? 0) + (counts.count_300 ?? 0) + (counts.count_katu ?? 0)
+        + (counts.count_100 ?? 0) + (counts.count_50 ?? 0) + (counts.count_miss ?? 0)),
     counts,
     mods: typeof mods === 'string' ? mods
       : (mods && typeof mods.toString === 'function' ? mods.toString() : null),
