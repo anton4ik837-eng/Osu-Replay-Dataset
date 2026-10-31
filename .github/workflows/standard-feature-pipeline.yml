@@ -67,7 +67,8 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add processed/events/ processed/features/ beatmaps/ metadata/beatmap_files.json
+          git add -A processed/events processed/features metadata
+          if [ -d beatmaps ]; then git add -A beatmaps; fi
           if ! git diff --cached --quiet; then
             git commit -m "Build checksum-verified Standard replay features"
             git push origin feature/standard-beatmap-join
