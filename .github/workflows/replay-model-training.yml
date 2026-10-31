@@ -27,9 +27,10 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -r training/requirements.txt
-      - run: python -m py_compile training/train_model.py training/pretrain_encoder.py training/create_player_splits.py training/analyze_replay.py training/evaluate_replay.py training/coach_replay.py tools/lookup_beatmaps.py
+      - run: python -m py_compile training/train_model.py training/pretrain_encoder.py training/create_player_splits.py training/analyze_replay.py training/evaluate_replay.py training/coach_replay.py training/coach_video_model.py tools/lookup_beatmaps.py
       - run: python tools/lookup_beatmaps.py --help
       - run: python training/coach_replay.py --help
+      - run: python training/coach_video_model.py --help
       - run: python training/train_model.py --help
       - run: python training/pretrain_encoder.py --help
       - run: python training/create_player_splits.py --help
@@ -52,7 +53,6 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # Preserve generated files while syncing concurrent source commits.
           if ! git diff --quiet || [ -n "$(git ls-files --others --exclude-standard)" ]; then
             git stash push --include-untracked -m "generated replay events"
             STASHED=1
@@ -116,7 +116,6 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # Rebase concurrent source commits while preserving freshly generated model files.
           git pull --rebase --autostash origin main
           git add models/replay-encoder.json models/replay-reference-index.json
           if [ -f metadata/beatmap_lookup.json ]; then git add metadata/beatmap_lookup.json; fi
