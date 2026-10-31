@@ -8,6 +8,8 @@
   "features": {
     "object_count": 440,
     "matched_count": 440,
+    "missed_object_count": 0,
+    "extra_press_count": 1,
     "match_ratio": 1.0,
     "median_abs_offset_ms": 8.5,
     "mean_offset_ms": 2.2477272727272726,
@@ -30,118 +32,136 @@
       "end_ms": 8000,
       "matched": 17,
       "median_abs_offset_ms": 7.0,
-      "offset_stddev_ms": 11.671
+      "offset_stddev_ms": 11.671,
+      "local_bpm": 140.0
     },
     {
       "start_ms": 8000,
       "end_ms": 16000,
       "matched": 16,
       "median_abs_offset_ms": 10.5,
-      "offset_stddev_ms": 13.217
+      "offset_stddev_ms": 13.217,
+      "local_bpm": 140.0
     },
     {
       "start_ms": 16000,
       "end_ms": 24000,
       "matched": 32,
       "median_abs_offset_ms": 7.5,
-      "offset_stddev_ms": 10.946
+      "offset_stddev_ms": 10.946,
+      "local_bpm": 140.0
     },
     {
       "start_ms": 24000,
       "end_ms": 32000,
       "matched": 27,
       "median_abs_offset_ms": 7.0,
-      "offset_stddev_ms": 11.357
+      "offset_stddev_ms": 11.357,
+      "local_bpm": 140.0
     },
     {
       "start_ms": 32000,
       "end_ms": 40000,
       "matched": 33,
       "median_abs_offset_ms": 7.0,
-      "offset_stddev_ms": 9.257
+      "offset_stddev_ms": 9.257,
+      "local_bpm": 140.0
     },
     {
       "start_ms": 40000,
       "end_ms": 48000,
       "matched": 29,
       "median_abs_offset_ms": 6.0,
-      "offset_stddev_ms": 9.963
+      "offset_stddev_ms": 9.963,
+      "local_bpm": 140.0
     },
     {
       "start_ms": 48000,
       "end_ms": 56000,
       "matched": 33,
       "median_abs_offset_ms": 10.0,
-      "offset_stddev_ms": 14.875
+      "offset_stddev_ms": 14.875,
+      "local_bpm": 140.0
     },
     {
       "start_ms": 56000,
       "end_ms": 64000,
       "matched": 29,
       "median_abs_offset_ms": 9.0,
-      "offset_stddev_ms": 15.263
+      "offset_stddev_ms": 15.263,
+      "local_bpm": 140.0
     },
     {
       "start_ms": 64000,
       "end_ms": 72000,
       "matched": 26,
       "median_abs_offset_ms": 7.0,
-      "offset_stddev_ms": 11.282
+      "offset_stddev_ms": 11.282,
+      "local_bpm": 140.0
     },
     {
       "start_ms": 72000,
       "end_ms": 80000,
       "matched": 32,
       "median_abs_offset_ms": 8.5,
-      "offset_stddev_ms": 19.689
+      "offset_stddev_ms": 19.689,
+      "local_bpm": 140.0
     },
     {
       "start_ms": 80000,
       "end_ms": 88000,
       "matched": 33,
       "median_abs_offset_ms": 13.0,
-      "offset_stddev_ms": 22.251
+      "offset_stddev_ms": 22.251,
+      "local_bpm": 140.0
     },
     {
       "start_ms": 88000,
       "end_ms": 96000,
       "matched": 28,
       "median_abs_offset_ms": 9.5,
-      "offset_stddev_ms": 15.798
+      "offset_stddev_ms": 15.798,
+      "local_bpm": 140.0
     },
     {
       "start_ms": 96000,
       "end_ms": 104000,
       "matched": 27,
       "median_abs_offset_ms": 9.0,
-      "offset_stddev_ms": 12.862
+      "offset_stddev_ms": 12.862,
+      "local_bpm": 140.0
     },
     {
       "start_ms": 104000,
       "end_ms": 112000,
       "matched": 30,
       "median_abs_offset_ms": 6.0,
-      "offset_stddev_ms": 7.812
+      "offset_stddev_ms": 7.812,
+      "local_bpm": 140.0
     },
     {
       "start_ms": 112000,
       "end_ms": 120000,
       "matched": 36,
       "median_abs_offset_ms": 13.5,
-      "offset_stddev_ms": 9.271
+      "offset_stddev_ms": 9.271,
+      "local_bpm": 140.0
     },
     {
       "start_ms": 120000,
       "end_ms": 128000,
       "matched": 12,
       "median_abs_offset_ms": 15.5,
-      "offset_stddev_ms": 16.691
+      "offset_stddev_ms": 16.691,
+      "local_bpm": 140.0
     }
   ],
   "limitations": [
     "Only unmodded Standard scores are currently supported.",
     "Slider heads are approximated as one object; slider ticks and repeats are not judged.",
-    "Press-to-object matching is greedy within 150 ms; ambiguous matches need improved alignment.",
+    "Press matching is monotonic with a fixed 150 ms window; it is not a full osu! hit-window judge.",
+    "Aim error uses cursor coordinates from the keypress frame and is not yet validated against replay rendering.",
+    "Stream/burst groups use timing heuristics, not full geometric pattern classification.",
     "Reading/stamina/finger-control are not directly labeled by these features."
   ]
 }

@@ -8,6 +8,8 @@
   "features": {
     "object_count": 114,
     "matched_count": 114,
+    "missed_object_count": 0,
+    "extra_press_count": 7,
     "match_ratio": 1.0,
     "median_abs_offset_ms": 9.0,
     "mean_offset_ms": -3.6578947368421053,
@@ -30,34 +32,40 @@
       "end_ms": 8000,
       "matched": 30,
       "median_abs_offset_ms": 10.0,
-      "offset_stddev_ms": 14.518
+      "offset_stddev_ms": 14.518,
+      "local_bpm": 93.0
     },
     {
       "start_ms": 8000,
       "end_ms": 16000,
       "matched": 29,
       "median_abs_offset_ms": 8.0,
-      "offset_stddev_ms": 9.565
+      "offset_stddev_ms": 9.565,
+      "local_bpm": 93.0
     },
     {
       "start_ms": 16000,
       "end_ms": 24000,
       "matched": 29,
       "median_abs_offset_ms": 8.0,
-      "offset_stddev_ms": 13.246
+      "offset_stddev_ms": 13.246,
+      "local_bpm": 93.0
     },
     {
       "start_ms": 24000,
       "end_ms": 32000,
       "matched": 26,
       "median_abs_offset_ms": 7.5,
-      "offset_stddev_ms": 10.403
+      "offset_stddev_ms": 10.403,
+      "local_bpm": 93.0
     }
   ],
   "limitations": [
     "Only unmodded Standard scores are currently supported.",
     "Slider heads are approximated as one object; slider ticks and repeats are not judged.",
-    "Press-to-object matching is greedy within 150 ms; ambiguous matches need improved alignment.",
+    "Press matching is monotonic with a fixed 150 ms window; it is not a full osu! hit-window judge.",
+    "Aim error uses cursor coordinates from the keypress frame and is not yet validated against replay rendering.",
+    "Stream/burst groups use timing heuristics, not full geometric pattern classification.",
     "Reading/stamina/finger-control are not directly labeled by these features."
   ]
 }

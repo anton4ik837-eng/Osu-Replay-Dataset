@@ -8,6 +8,8 @@
   "features": {
     "object_count": 174,
     "matched_count": 174,
+    "missed_object_count": 0,
+    "extra_press_count": 13,
     "match_ratio": 1.0,
     "median_abs_offset_ms": 13.0,
     "mean_offset_ms": 2.8045977011494254,
@@ -30,48 +32,56 @@
       "end_ms": 16000,
       "matched": 37,
       "median_abs_offset_ms": 8.0,
-      "offset_stddev_ms": 19.502
+      "offset_stddev_ms": 19.502,
+      "local_bpm": 202.54
     },
     {
       "start_ms": 16000,
       "end_ms": 24000,
       "matched": 37,
       "median_abs_offset_ms": 8.0,
-      "offset_stddev_ms": 14.986
+      "offset_stddev_ms": 14.986,
+      "local_bpm": 202.54
     },
     {
       "start_ms": 24000,
       "end_ms": 32000,
       "matched": 29,
       "median_abs_offset_ms": 13.0,
-      "offset_stddev_ms": 14.524
+      "offset_stddev_ms": 14.524,
+      "local_bpm": 202.54
     },
     {
       "start_ms": 32000,
       "end_ms": 40000,
       "matched": 35,
       "median_abs_offset_ms": 14.0,
-      "offset_stddev_ms": 23.016
+      "offset_stddev_ms": 23.016,
+      "local_bpm": 202.54
     },
     {
       "start_ms": 40000,
       "end_ms": 48000,
       "matched": 31,
       "median_abs_offset_ms": 16.0,
-      "offset_stddev_ms": 13.751
+      "offset_stddev_ms": 13.751,
+      "local_bpm": 202.54
     },
     {
       "start_ms": 48000,
       "end_ms": 56000,
       "matched": 5,
       "median_abs_offset_ms": 26.0,
-      "offset_stddev_ms": 6.499
+      "offset_stddev_ms": 6.499,
+      "local_bpm": 202.54
     }
   ],
   "limitations": [
     "Only unmodded Standard scores are currently supported.",
     "Slider heads are approximated as one object; slider ticks and repeats are not judged.",
-    "Press-to-object matching is greedy within 150 ms; ambiguous matches need improved alignment.",
+    "Press matching is monotonic with a fixed 150 ms window; it is not a full osu! hit-window judge.",
+    "Aim error uses cursor coordinates from the keypress frame and is not yet validated against replay rendering.",
+    "Stream/burst groups use timing heuristics, not full geometric pattern classification.",
     "Reading/stamina/finger-control are not directly labeled by these features."
   ]
 }
