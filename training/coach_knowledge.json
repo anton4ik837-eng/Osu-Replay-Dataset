@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "purpose": "Curated coaching reference for evidence-based osu! replay diagnosis. These are diagnostic hypotheses, not player labels or training samples.",
+  "skills": {
+    "timing_level": {
+      "measurements_required": ["per-object hit offset in milliseconds", "matching beatmap object timestamps", "OD and rate-changing mods"],
+      "diagnostics": [
+        {"pattern": "median offset consistently positive or negative", "interpretation": "systematic late or early tendency; verify sign convention in parser first"},
+        {"pattern": "large offset spread within comparable object groups", "interpretation": "inconsistent timing; separate pattern changes and reading difficulty before attributing to tapping"}
+      ],
+      "avoid": ["inferring early/late timing from gaps between key presses", "using overall accuracy as a timing diagnosis"],
+      "coaching": ["compare offset distributions on equivalent rhythm patterns", "review whether the error is consistent bias or variable timing"]
+    },
+    "rhythm_stability": {
+      "measurements_required": ["beatmap object timestamps", "tap onsets", "matched object-to-input pairs", "rhythm pattern or subdivision"],
+      "diagnostics": [
+        {"pattern": "timing error grows across a repeated pattern", "interpretation": "possible drift or loss of synchronization"},
+        {"pattern": "stable timing on one pattern but unstable on another", "interpretation": "pattern-specific coordination or reading demand"}
+      ],
+      "avoid": ["treating raw inter-press CV across a whole map as rhythm skill; note density and subdivisions change it"],
+      "coaching": ["compare like-for-like patterns", "inspect beginning, middle and end of the same burst or stream"]
+    },
+    "aim_control": {
+      "measurements_required": ["matching beatmap object coordinates", "cursor positions over time", "object hit timestamps", "CS and mods"],
+      "diagnostics": [
+        {"pattern": "cursor repeatedly stops short of target", "interpretation": "possible undershoot"},
+        {"pattern": "cursor passes target then corrects back", "interpretation": "possible overshoot"},
+        {"pattern": "cursor arrives accurately but input is mistimed", "interpretation": "aim may be adequate; inspect tapping/timing separately"}
+      ],
+      "avoid": ["diagnosing aim from misses or accuracy alone"],
+      "coaching": ["separate movement endpoint error from tap timing", "compare large jumps, small corrections and slider transitions separately"]
+    },
+    "reading_consistency": {
+      "measurements_required": ["beatmap object sequence", "AR and mods", "object density and spacing", "cursor path", "hit/miss sequence"],
+      "diagnostics": [
+        {"pattern": "errors cluster at pattern transitions or visually dense sections", "interpretation": "possible reading or anticipation difficulty"},
+        {"pattern": "errors persist on isolated, clearly spaced objects", "interpretation": "do not assume reading; inspect aim and timing"}
+      ],
+      "avoid": ["equating high AR or high density alone with poor reading"],
+      "coaching": ["review one or two objects ahead", "compare equivalent patterns at different approach rates"]
+    },
+    "stream_stability": {
+      "measurements_required": ["exact stream object timestamps", "matched tap onsets", "note subdivision", "BPM", "per-object hit offsets"],
+      "diagnostics": [
+        {"pattern": "first note is mistimed but later intervals remain stable", "interpretation": "stream entry or transition issue"},
+        {"pattern": "timing error progressively increases through the stream", "interpretation": "possible rhythm drift or finger-control breakdown"},
+        {"pattern": "short streams stable but longer streams deteriorate", "interpretation": "possible duration-related consistency/stamina limitation"}
+      ],
+      "avoid": ["using BPM without subdivision", "calling every stream miss a speed problem", "judging stability from one successful attempt"],
+      "coaching": ["compare start, middle and end of repeated patterns", "increase pattern length before increasing rate when diagnosing duration-related breakdown", "track repeatability across attempts"]
+    },
+    "burst_control": {
+      "measurements_required": ["burst object timestamps", "tap onsets", "note subdivision", "per-object offsets", "cursor alignment"],
+      "diagnostics": [
+        {"pattern": "first tap fails while subsequent spacing is stable", "interpretation": "entry/transition issue"},
+        {"pattern": "timing deteriorates through the burst", "interpretation": "within-burst control issue"},
+        {"pattern": "extra taps continue after the final object", "interpretation": "possible oversampling or stopping-control issue"}
+      ],
+      "avoid": ["assuming a burst failure is caused by insufficient maximum BPM"],
+      "coaching": ["compare burst start, middle and finish", "keep rate fixed while comparing different burst lengths"]
+    }
+  },
+  "global_rules": [
+    "Every diagnosis must cite a measurable replay or beatmap observation.",
+    "Separate observed facts from possible explanations.",
+    "If the required beatmap or cursor data is missing, return not_evaluated rather than guessing.",
+    "Compare equivalent patterns; whole-map averages can hide changes in rhythm density and subdivision.",
+    "A single replay is evidence about that attempt, not a calibrated estimate of the player's general ability.",
+    "Use repeated attempts before treating a pattern as a stable weakness."
+  ],
+  "sources": [
+    {
+      "title": "How to improve bursts and streams at any skill level: a guide",
+      "url": "https://osu.ppy.sh/community/forums/topics/1298816",
+      "type": "community coaching guide",
+      "supports": ["finger control", "stamina", "speed as distinct factors"]
+    },
+    {
+      "title": "Guide to Streaming: From Zero to Hero",
+      "url": "https://osu.ppy.sh/community/forums/topics/1121473",
+      "type": "community coaching guide",
+      "supports": ["repeatable consistency", "technique before speed", "isolating stream accuracy"]
+    },
+    {
+      "title": "Streams and bursts: find where your tapping breaks down",
+      "url": "https://aimmod.app/osu/learn/streams-bursts-and-tapping-control",
+      "type": "coaching reference",
+      "supports": ["start/middle/end diagnosis", "subdivision-aware rate", "length versus speed"]
+    },
+    {
+      "title": "The osu! Codex",
+      "url": "https://osuascent.pocketcomet.net/codex",
+      "type": "curated reference handbook",
+      "supports": ["skill taxonomy", "aim, tapping, reading and endurance as related but distinct skills"]
+    },
+    {
+      "title": "Missing jumps? Separate aim errors from early and late taps",
+      "url": "https://aimmod.app/osu/learn",
+      "type": "coaching reference library",
+      "supports": ["separating cursor movement from tap timing"]
+    }
+  ]
+}
