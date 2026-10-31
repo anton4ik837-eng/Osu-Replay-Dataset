@@ -34,6 +34,7 @@ jobs:
       - run: python training/train_model.py --help
       - run: python training/pretrain_encoder.py --help
       - run: python training/create_player_splits.py --help
+      - run: python -m json.tool training/coach_knowledge.json > /dev/null
       - run: python -m unittest discover -s training/tests -v
 
   extract-replay-events:
