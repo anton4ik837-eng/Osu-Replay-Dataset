@@ -27,7 +27,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -r training/requirements.txt
-      - run: python -m py_compile training/train_model.py training/pretrain_encoder.py training/create_player_splits.py training/analyze_replay.py training/evaluate_replay.py training/coach_replay.py training/coach_video_model.py tools/lookup_beatmaps.py
+      - run: python -m py_compile training/train_model.py training/pretrain_encoder.py training/create_player_splits.py training/analyze_replay.py training/evaluate_replay.py training/coach_replay.py training/coach_video_model.py tools/lookup_beatmaps.py tools/join_replay_beatmaps.py tools/analyze_replay_map_matches.py
       - run: python tools/lookup_beatmaps.py --help
       - run: python training/coach_replay.py --help
       - run: python training/coach_video_model.py --help
