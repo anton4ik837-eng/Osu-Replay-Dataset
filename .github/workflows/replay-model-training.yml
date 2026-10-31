@@ -176,7 +176,7 @@ jobs:
               ]
           }
           manifest["files"] = [name for name in manifest["files"] if (target.parent / name).is_file()]
-          target.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+          target.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
           print(json.dumps({"checkpoint": str(target.parent), "model_version": manifest["model_version"], "baseline_wins": manifest["baseline_wins"]}))
           PY
       - name: Upload checkpoint archive
@@ -211,7 +211,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git pull --rebase --autostash origin main
           git add models/replay-encoder.json models/replay-reference-index.json models/replay-diagnostic-model.json processed/diagnostic_segments.jsonl
-          git add models/checkpoints/
+          if [ -d models/checkpoints ]; then git add models/checkpoints/; fi
           if [ -f metadata/beatmap_lookup.json ]; then git add metadata/beatmap_lookup.json; fi
           if ! git diff --cached --quiet; then
             git commit -m "Archive replay model training checkpoint"
