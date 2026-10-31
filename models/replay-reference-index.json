@@ -9,6 +9,9 @@
     {
       "replay_id": "mania_000001",
       "mode": "mania",
+      "beatmap_id": null,
+      "beatmap_md5": "2160eb8af94f328eef766bc92d4cb49a",
+      "duration_ms": 152754,
       "embedding": [
         0.43356257677078247,
         -0.1875961869955063,
@@ -61,6 +64,9 @@
     {
       "replay_id": "mania_000002",
       "mode": "mania",
+      "beatmap_id": null,
+      "beatmap_md5": "35cf043a7cd64494e264f8658fc94fcf",
+      "duration_ms": 216046,
       "embedding": [
         0.4429609775543213,
         -0.18426169455051422,
@@ -113,6 +119,9 @@
     {
       "replay_id": "mania_000003",
       "mode": "mania",
+      "beatmap_id": null,
+      "beatmap_md5": "ef719f3e391295f328d8652b87b5fc02",
+      "duration_ms": 188159,
       "embedding": [
         0.4505229592323303,
         -0.17031878232955933,
@@ -165,6 +174,9 @@
     {
       "replay_id": "mania_000004",
       "mode": "mania",
+      "beatmap_id": null,
+      "beatmap_md5": "669c56c16621ebf9b7d1e53a251276b3",
+      "duration_ms": 189739,
       "embedding": [
         0.44659605622291565,
         -0.18741914629936218,
@@ -217,6 +229,9 @@
     {
       "replay_id": "mania_000005",
       "mode": "mania",
+      "beatmap_id": null,
+      "beatmap_md5": "b0f51338ed32c34c2509f80c3a49b627",
+      "duration_ms": 240610,
       "embedding": [
         0.4443933665752411,
         -0.17623810470104218,
@@ -269,6 +284,9 @@
     {
       "replay_id": "mania_000006",
       "mode": "mania",
+      "beatmap_id": null,
+      "beatmap_md5": "e9d69824c6d6d584bd055b690f71deaf",
+      "duration_ms": 228294,
       "embedding": [
         0.442345529794693,
         -0.1780083179473877,
@@ -321,6 +339,9 @@
     {
       "replay_id": "mania_000007",
       "mode": "mania",
+      "beatmap_id": null,
+      "beatmap_md5": "834fbd9e47d3b6824e7b893a429aec5a",
+      "duration_ms": 89895,
       "embedding": [
         0.4431774914264679,
         -0.19604279100894928,
@@ -373,6 +394,9 @@
     {
       "replay_id": "mania_000008",
       "mode": "mania",
+      "beatmap_id": null,
+      "beatmap_md5": "3728e7100b3cddd79eba84bf387c6b66",
+      "duration_ms": 132886,
       "embedding": [
         0.4478686451911926,
         -0.17671164870262146,
@@ -425,6 +449,9 @@
     {
       "replay_id": "mania_000009",
       "mode": "mania",
+      "beatmap_id": null,
+      "beatmap_md5": "a69a21757ec52a46434b4ae1f38cbab7",
+      "duration_ms": 179800,
       "embedding": [
         0.4417681396007538,
         -0.1951518952846527,
@@ -477,6 +504,9 @@
     {
       "replay_id": "mania_000010",
       "mode": "mania",
+      "beatmap_id": null,
+      "beatmap_md5": "d57d77d4ebe8b09ddc7d868e5f38e038",
+      "duration_ms": 253238,
       "embedding": [
         0.44375112652778625,
         -0.19111323356628418,
@@ -529,6 +559,9 @@
     {
       "replay_id": "mania_000011",
       "mode": "mania",
+      "beatmap_id": null,
+      "beatmap_md5": "832e8b602f833a919a25e4c338afe6b5",
+      "duration_ms": 102572,
       "embedding": [
         0.4432036280632019,
         -0.18337808549404144,
@@ -581,6 +614,9 @@
     {
       "replay_id": "mania_000012",
       "mode": "mania",
+      "beatmap_id": null,
+      "beatmap_md5": "e37699aea792215e7af6e5d9c087fb24",
+      "duration_ms": 179703,
       "embedding": [
         0.43647828698158264,
         -0.17162621021270752,
@@ -633,6 +669,9 @@
     {
       "replay_id": "mania_000013",
       "mode": "mania",
+      "beatmap_id": null,
+      "beatmap_md5": "2b9d1fa4ed119bfa49eba7c689cd640a",
+      "duration_ms": 229795,
       "embedding": [
         0.42836520075798035,
         -0.1877516657114029,
@@ -685,6 +724,9 @@
     {
       "replay_id": "mania_000014",
       "mode": "mania",
+      "beatmap_id": null,
+      "beatmap_md5": "0f8abecd66980765f420ced3f452799b",
+      "duration_ms": 170369,
       "embedding": [
         0.43181735277175903,
         -0.184674933552742,
@@ -737,6 +779,9 @@
     {
       "replay_id": "mania_000015",
       "mode": "mania",
+      "beatmap_id": null,
+      "beatmap_md5": "0bba82797490f629e696e1f15db6c10d",
+      "duration_ms": 123907,
       "embedding": [
         0.4319099485874176,
         -0.18762540817260742,
@@ -789,6 +834,9 @@
     {
       "replay_id": "mania_000016",
       "mode": "mania",
+      "beatmap_id": null,
+      "beatmap_md5": "62a6b2fe0dcb36ac689405d2a8254489",
+      "duration_ms": 123905,
       "embedding": [
         0.42702218890190125,
         -0.19353848695755005,
@@ -841,6 +889,9 @@
     {
       "replay_id": "mania_000017",
       "mode": "mania",
+      "beatmap_id": null,
+      "beatmap_md5": "71d5b29cb89987b18208d26e88889943",
+      "duration_ms": 259670,
       "embedding": [
         0.43304938077926636,
         -0.18896715342998505,
@@ -893,6 +944,9 @@
     {
       "replay_id": "mania_000018",
       "mode": "mania",
+      "beatmap_id": null,
+      "beatmap_md5": "47d4fd876edd1afb5dacb42034e80fda",
+      "duration_ms": 149083,
       "embedding": [
         0.43451616168022156,
         -0.18508662283420563,
@@ -945,6 +999,9 @@
     {
       "replay_id": "mania_000019",
       "mode": "mania",
+      "beatmap_id": null,
+      "beatmap_md5": "cfcd00a1495b4f99444bb69209ead27b",
+      "duration_ms": 152720,
       "embedding": [
         0.4337172210216522,
         -0.18534015119075775,
@@ -997,6 +1054,9 @@
     {
       "replay_id": "mania_000020",
       "mode": "mania",
+      "beatmap_id": null,
+      "beatmap_md5": "cf657865a59d277c872e6ad9ddff1b28",
+      "duration_ms": 121305,
       "embedding": [
         0.43334057927131653,
         -0.1883353590965271,
@@ -1049,6 +1109,9 @@
     {
       "replay_id": "mania_000021",
       "mode": "mania",
+      "beatmap_id": null,
+      "beatmap_md5": "b84526bece1bf40261b9353d50b0d3c3",
+      "duration_ms": 282309,
       "embedding": [
         0.43313050270080566,
         -0.18589624762535095,
@@ -1101,6 +1164,9 @@
     {
       "replay_id": "mania_000022",
       "mode": "mania",
+      "beatmap_id": null,
+      "beatmap_md5": "6f5c4d51b4783203460087ff670f0997",
+      "duration_ms": 117728,
       "embedding": [
         0.4337559640407562,
         -0.18415504693984985,
@@ -1153,6 +1219,9 @@
     {
       "replay_id": "mania_000023",
       "mode": "mania",
+      "beatmap_id": null,
+      "beatmap_md5": "ac049bf0c8c532e8ecad96472f33208d",
+      "duration_ms": 141032,
       "embedding": [
         0.4325987994670868,
         -0.184698224067688,
@@ -1205,6 +1274,9 @@
     {
       "replay_id": "mania_000024",
       "mode": "mania",
+      "beatmap_id": null,
+      "beatmap_md5": "a87de834fbc46e642ce28adaff3f280c",
+      "duration_ms": 135917,
       "embedding": [
         0.43462052941322327,
         -0.18541757762432098,
@@ -1257,6 +1329,9 @@
     {
       "replay_id": "mania_000025",
       "mode": "mania",
+      "beatmap_id": null,
+      "beatmap_md5": "de4b9a01bf44a847b7cebb96da623ccf",
+      "duration_ms": 204411,
       "embedding": [
         0.4321190118789673,
         -0.19085648655891418,
@@ -1309,6 +1384,9 @@
     {
       "replay_id": "std_000001",
       "mode": "standard",
+      "beatmap_id": null,
+      "beatmap_md5": "f00e9aaa1ec5c7167c331a5ced024a77",
+      "duration_ms": 291652,
       "embedding": [
         -0.1384902149438858,
         0.17876464128494263,
@@ -1361,6 +1439,9 @@
     {
       "replay_id": "std_000002",
       "mode": "standard",
+      "beatmap_id": null,
+      "beatmap_md5": "ebc72af0019690f4a13db205a69b11bd",
+      "duration_ms": 141188,
       "embedding": [
         -0.14269734919071198,
         0.04322129115462303,
@@ -1413,6 +1494,9 @@
     {
       "replay_id": "std_000003",
       "mode": "standard",
+      "beatmap_id": null,
+      "beatmap_md5": "515ebb93c2b1f9b5efd52006aea96065",
+      "duration_ms": 146576,
       "embedding": [
         -0.12846869230270386,
         -0.03858112916350365,
@@ -1465,6 +1549,9 @@
     {
       "replay_id": "std_000004",
       "mode": "standard",
+      "beatmap_id": null,
+      "beatmap_md5": "24600d8bf9a43f50107623e701b7c3e8",
+      "duration_ms": 33296,
       "embedding": [
         -0.06364812701940536,
         -0.026462256908416748,
@@ -1517,6 +1604,9 @@
     {
       "replay_id": "std_000005",
       "mode": "standard",
+      "beatmap_id": null,
+      "beatmap_md5": "743b6117b25b2253cf5f7dbb3d809403",
+      "duration_ms": 356776,
       "embedding": [
         -0.16499927639961243,
         -0.07178616523742676,
@@ -1569,6 +1659,9 @@
     {
       "replay_id": "std_000006",
       "mode": "standard",
+      "beatmap_id": null,
+      "beatmap_md5": "32193907488a67c696774d560c937a5a",
+      "duration_ms": 49749,
       "embedding": [
         -0.08742770552635193,
         0.00324743939563632,
@@ -1621,6 +1714,9 @@
     {
       "replay_id": "std_000007",
       "mode": "standard",
+      "beatmap_id": null,
+      "beatmap_md5": "11d3b0c92d5fa9c5e7a6980b570ca3c1",
+      "duration_ms": 36809,
       "embedding": [
         -0.1318288892507553,
         0.005104005336761475,
@@ -1673,6 +1769,9 @@
     {
       "replay_id": "std_000008",
       "mode": "standard",
+      "beatmap_id": null,
+      "beatmap_md5": "35cf043a7cd64494e264f8658fc94fcf",
+      "duration_ms": 218676,
       "embedding": [
         -0.17138665914535522,
         0.26059234142303467,
@@ -1725,6 +1824,9 @@
     {
       "replay_id": "std_000009",
       "mode": "standard",
+      "beatmap_id": null,
+      "beatmap_md5": "17a16673f36248a5de124ce87e5c3a79",
+      "duration_ms": 316859,
       "embedding": [
         -0.04874173551797867,
         0.024188943207263947,
@@ -1777,6 +1879,9 @@
     {
       "replay_id": "std_000010",
       "mode": "standard",
+      "beatmap_id": null,
+      "beatmap_md5": "ebfa2096f1e36fd12b3a9dab5686d4dc",
+      "duration_ms": 171362,
       "embedding": [
         -0.15852265059947968,
         0.23234637081623077,
@@ -1829,6 +1934,9 @@
     {
       "replay_id": "std_000011",
       "mode": "standard",
+      "beatmap_id": null,
+      "beatmap_md5": "e2b49672871018043197469b9c520657",
+      "duration_ms": 125821,
       "embedding": [
         -0.08053436130285263,
         0.26610276103019714,
@@ -1881,6 +1989,9 @@
     {
       "replay_id": "std_000012",
       "mode": "standard",
+      "beatmap_id": null,
+      "beatmap_md5": "243399c869bba9ee1e67a9b15b389a25",
+      "duration_ms": 246982,
       "embedding": [
         -0.06908776611089706,
         0.20047959685325623,
