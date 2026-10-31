@@ -9,6 +9,7 @@ on:
       - "tools/fetch_exact_beatmaps.py"
       - "tools/build_standard_features.py"
       - "tools/extract_replay_events.mjs"
+      - "tests/**"
       - ".github/workflows/standard-feature-pipeline.yml"
 
 permissions:
