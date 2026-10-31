@@ -239,19 +239,42 @@ def main():
     model_path = output
 
     if args.predict_event_file:
-        if not args.skill or args.start_ms is None or args.end_ms is None:
-            raise ValueError("Prediction requires --skill, --start-ms and --end-ms.")
+        if args.start_ms is None or args.end_ms is None:
+            raise ValueError("Prediction requires --start-ms and --end-ms.")
         model = json.loads(model_path.read_text(encoding="utf-8"))
         event = json.loads(args.predict_event_file.read_text(encoding="utf-8"))
-        x = np.asarray(segment_features(event, args.start_ms, args.end_ms), dtype=float)
-        skill = np.asarray([float(args.skill == name) for name in SKILLS])
-        raw = np.concatenate([x, skill])
-        z = (raw - np.asarray(model["normalization"]["mean"])) / np.asarray(model["normalization"]["scale"])
-        probability = float(forward(z[None, :], {k: np.asarray(v) for k, v in model["weights"].items()})[0, 0])
-        print(json.dumps({"replay_id": event.get("replay_id"), "skill": args.skill,
-                          "quality": "good" if probability >= .5 else "weak",
-                          "good_probability": round(probability, 4),
-                          "note": "Coach-supervised estimate; inspect the linked replay segment."}, indent=2))
+        base = np.asarray(segment_features(event, args.start_ms, args.end_ms), dtype=float)
+        mean = np.asarray(model["normalization"]["mean"])
+        scale = np.asarray(model["normalization"]["scale"])
+        weights = {k: np.asarray(v) for k, v in model["weights"].items()}
+        selected = [args.skill] if args.skill else list(SKILLS)
+        results = []
+        for skill_name in selected:
+            onehot = np.asarray([float(skill_name == name) for name in SKILLS])
+            raw = np.concatenate([base, onehot])
+            z = (raw - mean) / scale
+            probability = float(forward(z[None, :], weights)[0, 0])
+            item = {"skill": skill_name, "quality": "good" if probability >= .5 else "weak",
+                    "good_probability": round(probability, 4)}
+            if probability < .5:
+                candidates = [e for e in model.get("coach_examples", [])
+                              if e.get("skill") == skill_name and e.get("quality") == "weak"]
+                if candidates:
+                    def distance(example):
+                        ex = np.asarray(example["features"] + onehot.tolist(), dtype=float)
+                        return float(np.linalg.norm((ex - mean) / scale - z))
+                    nearest = min(candidates, key=distance)
+                    item["suggested_focus"] = nearest.get("recommendation")
+                    item["coach_evidence"] = nearest.get("coach_note")
+                    item["source"] = nearest.get("source")
+            results.append(item)
+        print(json.dumps({"replay_id": event.get("replay_id"),
+                          "segment_ms": [args.start_ms, args.end_ms],
+                          "weak_areas": [x for x in results if x["quality"] == "weak"],
+                          "strengths": [x for x in results if x["quality"] == "good"],
+                          "skills": results,
+                          "note": "Coach-supervised estimates. Recommendations are retrieved from the nearest permissioned weak example; inspect the replay before acting."},
+                         ensure_ascii=False, indent=2))
         return
 
     annotation_path = args.annotations if args.annotations.is_absolute() else root / args.annotations
@@ -298,6 +321,12 @@ def main():
         "architecture": {"hidden": 24, "outputs": 1, "activation": "tanh/sigmoid"},
         "normalization": {"mean": mean.tolist(), "scale": scale.tolist()},
         "weights": {k: v.tolist() for k, v in params.items()},
+        "coach_examples": [
+            {"skill": row["skill"], "quality": row["quality"],
+             "features": row["_features"], "coach_note": row["coach_note"],
+             "recommendation": row["recommendation"], "source": row["source"]}
+            for row in splits["train"]
+        ],
         "training": {
             "epochs_requested": args.epochs, "best_epoch": best_epoch, "validation_loss": val_loss,
             "counts": {k: len(v) for k, v in splits.items()}, "test_accuracy": round(accuracy, 4),
