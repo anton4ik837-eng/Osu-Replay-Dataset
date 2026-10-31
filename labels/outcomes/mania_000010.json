@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "replay_id": "mania_000010",
+  "mode": "mania",
+  "label_type": "observed_score_outcome",
+  "source": "osu_replay_score_header",
+  "targets": {
+    "accuracy_percent": 99.958661,
+    "passed": false,
+    "rank": "F",
+    "max_combo": 3003,
+    "miss_count": 0,
+    "judgement_count_total": 2419
+  },
+  "validation": {
+    "judgement_counts_sum_matches_total_hits": true,
+    "total_hits": 2419,
+    "accuracy_is_fraction": true
+  },
+  "skill_targets": {
+    "timing_level": null,
+    "rhythm_stability": null,
+    "aim_control": null,
+    "reading_consistency": null,
+    "stream_stability": null,
+    "burst_control": null
+  },
+  "skill_annotation_status": "pending_verified_beatmap_and_timing_evidence",
+  "confidence": "high",
+  "evidence": "Observed score-header values only. These outcomes are ground truth for this play, not skill ratings; skill targets intentionally remain null."
+}
