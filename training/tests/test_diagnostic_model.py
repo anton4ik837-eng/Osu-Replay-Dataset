@@ -1,0 +1,76 @@
+import sys
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import train_diagnostic_model as dm
+
+
+class DiagnosticModelTests(unittest.TestCase):
+    def test_feature_vector_uses_map_and_replay_context(self):
+        objects = [
+            {"time": i * 500, "x": 60 + i * 35, "y": 80 + i * 20,
+             "type": "circle", "end_time": i * 500}
+            for i in range(10)
+        ]
+        frames = []
+        for i in range(10):
+            frames.append({
+                "time": i * 500, "interval": 16,
+                "x": 60 + i * 35, "y": 80 + i * 20,
+                "buttons": {"left1": i % 2 == 0, "right1": i % 2 == 1,
+                            "left2": False, "right2": False, "smoke": False},
+            })
+        event = {"replay_id": "std_000001", "mode": "standard", "frames": frames}
+        beatmap = {"mode": "standard", "bpm_base": 120, "circle_size": 4,
+                   "overall_difficulty": 7, "approach_rate": 9, "keys": None}
+        result = dm.feature_vector(event, beatmap, objects, 0, 8000)
+        self.assertIsNotNone(result)
+        vector, radius, local = result
+        self.assertEqual(len(vector), len(dm.FEATURES))
+        self.assertTrue(np.isfinite(vector).all())
+        self.assertGreater(radius, 0)
+        self.assertEqual(len(local), 10)
+
+    def test_mania_features_do_not_use_cursor_aim(self):
+        objects = [
+            {"time": i * 300, "column": i % 4, "type": "circle",
+             "end_time": i * 300}
+            for i in range(12)
+        ]
+        frames = []
+        for i in range(12):
+            frames.append({"time": i * 300, "interval": 16,
+                           "x": float(1 << (i % 4)), "y": None, "buttons": None})
+        event = {"replay_id": "mania_000001", "mode": "mania", "frames": frames}
+        beatmap = {"mode": "mania", "bpm_base": 180, "circle_size": 0,
+                   "overall_difficulty": 8, "approach_rate": 9, "keys": 4}
+        result = dm.feature_vector(event, beatmap, objects, 0, 8000)
+        self.assertIsNotNone(result)
+        vector, _, _ = result
+        self.assertEqual(vector[0:2], [0.0, 1.0])
+        self.assertEqual(vector[17], 0.0)
+        self.assertEqual(vector[18], 0.0)
+
+    def test_targets_are_objective_and_mode_aware(self):
+        rows = [
+            {"miss": False, "offset_ms": -20, "aim_error_px": 10,
+             "type": "hold", "release_offset_ms": 30, "release_miss": False},
+            {"miss": False, "offset_ms": 10, "aim_error_px": 20,
+             "type": "hold", "release_offset_ms": -50, "release_miss": True},
+            {"miss": True, "offset_ms": None, "aim_error_px": None,
+             "type": "circle"},
+        ]
+        targets = dm.target_vector(rows, 20)
+        self.assertAlmostEqual(targets["timing_abs_median_ms"], 15)
+        self.assertAlmostEqual(targets["timing_bias_ms"], -5)
+        self.assertAlmostEqual(targets["miss_rate"], 1/3)
+        self.assertAlmostEqual(targets["aim_error_radius_ratio"], .75)
+        self.assertAlmostEqual(targets["hold_release_abs_median_ms"], 40)
+        self.assertAlmostEqual(targets["hold_release_miss_rate"], .5)
+
+
+if __name__ == "__main__":
+    unittest.main()
