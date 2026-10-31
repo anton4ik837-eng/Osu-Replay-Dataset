@@ -25,26 +25,19 @@ Do not call the model trained until independent test metrics beat the baseline. 
 
 ## Replay result evaluator
 
-The event extractor now preserves the score header from each `.osr` file without exporting player-identifying fields:
+The event extractor now preserves the score header from each .osr file without exporting player-identifying fields: official accuracy and rank (when available), 300/100/50/Geki/Katu/miss counts, total score, max combo, full-combo flag, pass state, and mods.
 
-- official accuracy and rank (when available);
-- 300/100/50/Geki/Katu/miss counts;
-- total score, max combo, full-combo flag, pass state, and mods;
-- ruleset-aware accuracy fallback when the parser does not provide accuracy.
-
-Run the lightweight evaluator (Python standard library only):
+Run the lightweight evaluator:
 
     python training/evaluate_replay.py --event-file processed/events/std_000001.json
 
 It reports the recorded score outcome plus descriptive key-press timing statistics. These are facts about that play, not a model-generated estimate of the player's general skill. Aim error and hit offsets still require the exact matching beatmap.
 
-## Experimental model available
+## Experimental neural encoder
 
-The repository now builds a usable unsupervised replay-behaviour prototype from parsed event sequences:
-
-- `models/replay-encoder.json`: neural sequence encoder trained without skill labels.
-- `models/replay-reference-index.json`: normalized embeddings and observable replay statistics for reference replays.
-- `training/analyze_replay.py`: builds the index or compares a new parsed replay with its nearest same-mode neighbours.
+- models/replay-encoder.json: self-supervised neural sequence encoder.
+- models/replay-reference-index.json: normalized embeddings and observable replay statistics.
+- training/analyze_replay.py: builds the index or compares a new parsed replay with nearest same-mode neighbours.
 
 Build the index:
 
@@ -54,11 +47,7 @@ Analyse an extracted replay event file:
 
     python training/analyze_replay.py --event-file processed/events/std_000001.json
 
-The output includes the recorded score result, measurable frame/cursor/button statistics, and nearest-neighbour similarity. Similarity is behavioural resemblance, not a skill score or proof that one player is better. For a compact score-result report, use `training/evaluate_replay.py`. Standard aim quality, hit timing, reading, streams and bursts still require verified beatmap matching and reviewed labels.
-
-## Supervised skill scorer status
-
-The six-target supervised MLP remains blocked until feature extraction, human-reviewed labels, and player-disjoint train/validation/test splits exist. The current evaluator can report what happened in a play, but it does not yet rate a player's general aim, reading, timing, stream, or burst skill.
+Similarity is behavioural resemblance, not a skill score or proof that one player is better. The current encoder is not a skill scorer. Standard aim quality, hit timing, reading, streams and bursts still require verified beatmap matching and reviewed labels.
 
 ## Evidence-based replay coach (experimental)
 
@@ -70,14 +59,28 @@ Optionally save the JSON report:
 
     python training/coach_replay.py --event-file processed/events/std_000001.json --output reports/std_000001.json
 
-The coach summarizes the recorded score, press-onset intervals, their variability, long gaps, and changes between 8-second sections. It separates observed strengths from weaker areas and attaches the measurements used for each conclusion. Chords count as one onset. Recommendations are deliberately conservative and ask for beatmap review when a cause cannot be identified from the replay alone.
+The coach summarizes the recorded score, press-onset intervals, their variability, long gaps, and changes between 8-second sections. It separates observed strengths from weaker areas and attaches measurements. Chords count as one onset. Recommendations are conservative and request beatmap review when a cause cannot be identified from the replay alone.
 
-This is a rules-based, evidence-backed coach, not the supervised neural skill model. It does not claim to measure aim accuracy, true hit offsets, reading difficulty, or stream/burst skill without a verified beatmap join. It does not use rank or accuracy alone as a diagnosis. The report's section comparisons are within this replay, not calibrated comparisons against all players.
+This is a rules-based, evidence-backed coach, not the supervised neural skill model. It does not measure aim accuracy, true hit offsets, reading difficulty, or stream/burst skill without a verified beatmap join. It does not use rank or accuracy alone as a diagnosis. Section comparisons are within this replay, not calibrated against all players.
 
-The coach reports variation in observed key-press intervals, not true timing error: intervals also change with map rhythm and object density. Its section comparison is relative to the same replay. Beatmap identifiers and MD5 hashes are preserved in the neural index to support a later verified `.osu` join.
+## Coach-video supervised model (new, experimental)
+
+Coach videos can now supply supervised examples **when the coach discusses a specific replay and a specific time range**. The video itself stays outside GitHub: add short, reviewed paraphrases with video timestamps to `labels/coach_video_segments.jsonl`. The schema and example are in `labels/COACH_VIDEO_SCHEMA.md`.
+
+Train up to 500 epochs:
+
+    python training/coach_video_model.py --data-root . --epochs 500
+
+Predict a labelled skill in a replay segment:
+
+    python training/coach_video_model.py --data-root . --predict-event-file processed/events/std_000089.json --skill stream_stability --start-ms 42000 --end-ms 51000
+
+The model learns a binary good/weak segment classifier from numeric replay-window features plus the skill category. It exports only when held-out test accuracy beats the majority baseline. Player-disjoint splitting requires the `REPLAY_PLAYER_SALT` Actions secret; without it, the artifact explicitly records that split independence is not guaranteed.
+
+Generic tutorial videos that do not analyse a replay in this dataset are useful as human reference material, but they cannot label a particular replay segment. Use only videos you own or whose creators explicitly permit model-training use. Store short paraphrases, not full transcripts or copied video excerpts. Raw video/audio files must not be committed to this repository.
 
 ## Official beatmap checksum lookup
 
 The replay parser extracts a beatmap MD5 for each replay. To resolve these hashes to official beatmap metadata, register an osu! OAuth application using the official [osu! API v2 documentation](https://osu.ppy.sh/docs/), then add repository Actions secrets named `OSU_CLIENT_ID` and `OSU_CLIENT_SECRET`. Never commit or paste the secret values into source files or chat.
 
-The workflow automatically runs `tools/lookup_beatmaps.py` when both secrets are available and stores the results in `metadata/beatmap_lookup.json`. The script uses the official `GET /api/v2/beatmaps/lookup?checksum=...` endpoint. This resolves IDs and metadata; exact object-level analysis still needs the matching original `.osu` file.
+The workflow automatically runs `tools/lookup_beatmaps.py` when both secrets are available and stores the results in `metadata/beatmap_lookup.json`. This resolves IDs and metadata; exact object-level analysis still needs the matching original .osu file.
