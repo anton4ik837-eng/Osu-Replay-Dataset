@@ -75,3 +75,9 @@ The coach summarizes the recorded score, press-onset intervals, their variabilit
 This is a rules-based, evidence-backed coach, not the supervised neural skill model. It does not claim to measure aim accuracy, true hit offsets, reading difficulty, or stream/burst skill without a verified beatmap join. It does not use rank or accuracy alone as a diagnosis. The report's section comparisons are within this replay, not calibrated comparisons against all players.
 
 The coach reports variation in observed key-press intervals, not true timing error: intervals also change with map rhythm and object density. Its section comparison is relative to the same replay. Beatmap identifiers and MD5 hashes are preserved in the neural index to support a later verified `.osu` join.
+
+## Official beatmap checksum lookup
+
+The replay parser extracts a beatmap MD5 for each replay. To resolve these hashes to official beatmap metadata, register an osu! OAuth application using the official [osu! API v2 documentation](https://osu.ppy.sh/docs/), then add repository Actions secrets named `OSU_CLIENT_ID` and `OSU_CLIENT_SECRET`. Never commit or paste the secret values into source files or chat.
+
+The workflow automatically runs `tools/lookup_beatmaps.py` when both secrets are available and stores the results in `metadata/beatmap_lookup.json`. The script uses the official `GET /api/v2/beatmaps/lookup?checksum=...` endpoint. This resolves IDs and metadata; exact object-level analysis still needs the matching original `.osu` file.
