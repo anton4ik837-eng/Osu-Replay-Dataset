@@ -93,7 +93,7 @@ def repo_index(repo: Path) -> tuple[set[str], dict[str, int]]:
     return hashes, counters
 
 
-def prepare_batch(inbox: Path, repo: Path, wait_seconds: float) -> list[Path]:
+def prepare_batch(inbox: Path, repo: Path, wait_seconds: float, write_files: bool) -> list[Path]:
     if not inbox.is_dir():
         raise RuntimeError(f"Папка входящих файлов не найдена: {inbox}")
     files = sorted(p for p in inbox.iterdir() if p.is_file() and p.suffix.lower() == ".osr")
@@ -121,12 +121,13 @@ def prepare_batch(inbox: Path, repo: Path, wait_seconds: float) -> list[Path]:
 
             counters[mode] += 1
             target_dir = repo / "replays" / mode
-            target_dir.mkdir(parents=True, exist_ok=True)
             target = target_dir / f"{prefix}_{counters[mode]:06d}.osr"
             while target.exists():
                 counters[mode] += 1
                 target = target_dir / f"{prefix}_{counters[mode]:06d}.osr"
-            shutil.copy2(src, target)
+            if write_files:
+                target_dir.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, target)
             known.add(file_hash)
             added.append(target)
             print(f"{mode.upper()}: {src.name} -> {target.relative_to(repo)}")
@@ -137,11 +138,11 @@ def prepare_batch(inbox: Path, repo: Path, wait_seconds: float) -> list[Path]:
 
 def sync_once(inbox: Path, repo: Path, do_push: bool, wait_seconds: float, consent_confirmed: bool = False) -> None:
     ensure_repo(repo)
-    added = prepare_batch(inbox, repo, wait_seconds)
+    added = prepare_batch(inbox, repo, wait_seconds, do_push)
     if not added:
         return
     if not do_push:
-        print(f"\nПредпросмотр: подготовлено {len(added)} файла(ов) локально.")
+        print(f"\nПредпросмотр: найдено и проверено {len(added)} нового(ых) файла(ов).")
         print("На GitHub ничего не отправлено. Для отправки повтори команду с --push.")
         return
 
