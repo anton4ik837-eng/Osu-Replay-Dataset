@@ -309,8 +309,6 @@ def train(x,y,mask,xv,yv,mv,epochs,seed,hidden=32):
     best=None; best_loss=float("inf"); best_epoch=0; stale=0
     adam_m={k:np.zeros_like(v) for k,v in p.items()}; adam_v={k:np.zeros_like(v) for k,v in p.items()}; step=0
     for epoch in range(1,epochs+1):
-        for ix in rng.permutation(len(x)).reshape(-1) .__array_split__(max(1,math.ceil(len(x)/32))) if False else []:
-            pass
         order=rng.permutation(len(x))
         for start in range(0,len(order),32):
             ix=order[start:start+32]
