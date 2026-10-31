@@ -26,7 +26,7 @@ SCHEMA = {
     "properties": {
         "targets": {
             "type": "OBJECT",
-            "properties": {name: {"type": ["INTEGER", "NULL"]} for name in TARGETS},
+            "properties": {name: {"type": "INTEGER", "nullable": True, "minimum": 1, "maximum": 5} for name in TARGETS},
             "required": list(TARGETS),
         },
         "confidence": {"type": "STRING", "enum": ["low", "medium", "high"]},
