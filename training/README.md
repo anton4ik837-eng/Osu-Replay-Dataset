@@ -73,3 +73,5 @@ Optionally save the JSON report:
 The coach summarizes the recorded score, press-onset intervals, their variability, long gaps, and changes between 8-second sections. It separates observed strengths from weaker areas and attaches the measurements used for each conclusion. Chords count as one onset. Recommendations are deliberately conservative and ask for beatmap review when a cause cannot be identified from the replay alone.
 
 This is a rules-based, evidence-backed coach, not the supervised neural skill model. It does not claim to measure aim accuracy, true hit offsets, reading difficulty, or stream/burst skill without a verified beatmap join. It does not use rank or accuracy alone as a diagnosis. The report's section comparisons are within this replay, not calibrated comparisons against all players.
+
+The coach reports variation in observed key-press intervals, not true timing error: intervals also change with map rhythm and object density. Its section comparison is relative to the same replay. Beatmap identifiers and MD5 hashes are preserved in the neural index to support a later verified `.osu` join.
