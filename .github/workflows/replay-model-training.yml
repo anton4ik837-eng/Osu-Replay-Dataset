@@ -135,7 +135,58 @@ jobs:
             echo "Skipping official beatmap lookup: osu! API credentials are not configured."
           fi
       - name: Train beatmap-aware diagnostic model
+        id: train-diagnostic
         run: python training/train_diagnostic_model.py --data-root . --output models/replay-diagnostic-model.json --segments-output processed/diagnostic_segments.jsonl --epochs 600
+      - name: Archive this training run
+        id: archive-checkpoint
+        if: always() && steps.train-diagnostic.outcome == 'success'
+        env:
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          SOURCE_SHA: ${{ github.sha }}
+          RUN_STARTED_AT: ${{ github.run_started_at }}
+        run: |
+          set -euo pipefail
+          CHECKPOINT="models/checkpoints/run-${RUN_ID}-attempt-${RUN_ATTEMPT}"
+          mkdir -p "$CHECKPOINT"
+          cp models/replay-diagnostic-model.json "$CHECKPOINT/replay-diagnostic-model.json"
+          if [ -f models/replay-encoder.json ]; then cp models/replay-encoder.json "$CHECKPOINT/replay-encoder.json"; fi
+          if [ -f models/replay-reference-index.json ]; then cp models/replay-reference-index.json "$CHECKPOINT/replay-reference-index.json"; fi
+          python - "$CHECKPOINT/manifest.json" "$CHECKPOINT/replay-diagnostic-model.json" <<'PY'
+          import json, os, pathlib, sys
+          target = pathlib.Path(sys.argv[1])
+          model = json.loads(pathlib.Path(sys.argv[2]).read_text(encoding="utf-8"))
+          manifest = {
+              "run_id": os.environ["RUN_ID"],
+              "run_attempt": int(os.environ["RUN_ATTEMPT"]),
+              "source_commit": os.environ["SOURCE_SHA"],
+              "run_started_at": os.environ.get("RUN_STARTED_AT"),
+              "model_version": model.get("model_version"),
+              "model_name": model.get("model_name"),
+              "model_type": model.get("model_type"),
+              "model_stage": model.get("model_stage"),
+              "trained": model.get("trained"),
+              "architecture": model.get("architecture"),
+              "training": model.get("training"),
+              "baseline_wins": model.get("baseline_wins", []),
+              "files": [
+                  "replay-diagnostic-model.json",
+                  "replay-encoder.json",
+                  "replay-reference-index.json"
+              ]
+          }
+          manifest["files"] = [name for name in manifest["files"] if (target.parent / name).is_file()]
+          target.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+          print(json.dumps({"checkpoint": str(target.parent), "model_version": manifest["model_version"], "baseline_wins": manifest["baseline_wins"]}))
+          PY
+      - name: Upload checkpoint archive
+        if: steps.archive-checkpoint.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: replay-model-checkpoint-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: models/checkpoints/run-${{ github.run_id }}-attempt-${{ github.run_attempt }}/
+          if-no-files-found: error
+          retention-days: 90
       - name: Smoke-test diagnostic model inference on a matched Standard replay
         run: python training/train_diagnostic_model.py --model models/replay-diagnostic-model.json --predict-event-file processed/events/std_000001.json --predict-matched-file processed/matched/std_000001.json --predict-beatmap-file processed/beatmaps/f00e9aaa1ec5c7167c331a5ced024a77.json
       - name: Smoke-test evidence-based replay coach
@@ -153,16 +204,18 @@ jobs:
         run: python training/evaluate_replay.py --event-file processed/events/std_000001.json
       - name: Smoke-test neural replay inference
         run: python training/analyze_replay.py --data-root . --event-file processed/events/std_000001.json --top 3
-      - name: Commit encoder and replay index
+      - name: Commit encoder, replay index and immutable checkpoint
+        if: always()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git pull --rebase --autostash origin main
           git add models/replay-encoder.json models/replay-reference-index.json models/replay-diagnostic-model.json processed/diagnostic_segments.jsonl
+          git add models/checkpoints/
           if [ -f metadata/beatmap_lookup.json ]; then git add metadata/beatmap_lookup.json; fi
           if ! git diff --cached --quiet; then
-            git commit -m "Pretrain replay event encoder"
+            git commit -m "Archive replay model training checkpoint"
             git push
           else
-            echo "Encoder artifact unchanged."
+            echo "No new model checkpoint or model artifacts to commit."
           fi
