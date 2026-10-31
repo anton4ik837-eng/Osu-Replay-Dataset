@@ -336,14 +336,80 @@ def train(x,y,mask,xv,yv,mv,epochs,seed,hidden=32):
     return best,best_epoch,best_loss
 
 
+def predict_report(event, match, beatmap, model):
+    if event.get("mode") != match.get("mode") or event.get("mode") != beatmap.get("mode"):
+        raise ValueError("Replay, matched data and beatmap modes differ.")
+    rows=match.get("rows") or []
+    objects=beatmap.get("objects") or []
+    mean=np.asarray(model["normalization"]["feature_mean"],dtype=float)
+    scale=np.asarray(model["normalization"]["feature_scale"],dtype=float)
+    weights={k:np.asarray(v,dtype=float) for k,v in model["weights"].items()}
+    active=model.get("target_names") or []
+    output=[]
+    for bucket in range(int(max(float(o.get("time",0)) for o in objects)//8000)+1):
+        start,end=bucket*8000,(bucket+1)*8000
+        result=feature_vector(event,beatmap,objects,start,end)
+        local_rows=[r for r in rows if finite(r.get("time")) and start<=float(r["time"])<end]
+        if result is None or len(local_rows)<5:
+            continue
+        vector,radius,_=result
+        h,z=forward(((np.asarray(vector)-mean)/scale)[None,:],weights)
+        estimates={}
+        for j,name in enumerate(TARGETS):
+            if name not in active: continue
+            lo,hi=model["target_ranges"][name]
+            estimates[name]=round(float(np.clip(z[0,j],0,1))*(hi-lo)+lo,3)
+        measured=target_vector(local_rows,radius)
+        advice=[]
+        bias=measured.get("timing_bias_ms")
+        spread=measured.get("timing_offset_std_ms")
+        miss=measured.get("miss_rate")
+        aim=measured.get("aim_error_radius_ratio")
+        if bias is not None and abs(bias)>=15:
+            advice.append("Поздние нажатия" if bias>0 else "Ранние нажатия")
+        if spread is not None and spread>=30:
+            advice.append("Проверь равномерность тайминга внутри этого участка")
+        if miss is not None and miss>=.03:
+            advice.append("Разбери пропуски отдельно: сравни плотность и ритмический рисунок проблемных нот")
+        if aim is not None and aim>=.35:
+            advice.append("Проверь точность позиционирования курсора относительно радиуса объектов")
+        release=measured.get("hold_release_abs_median_ms")
+        if release is not None and release>=35:
+            advice.append("Проверь отпускание hold-нот и удержание до конца")
+        output.append({"segment_ms":[start,end],"objects":len(local_rows),
+                       "model_estimates":estimates,"measured_replay_evidence":measured,
+                       "recommendations":advice})
+    if not output:
+        raise ValueError("No sufficiently populated diagnostic segments in this replay.")
+    return {"replay_id":event.get("replay_id"),"mode":event.get("mode"),
+            "model":model.get("model_name"),"model_version":model.get("model_version"),
+            "segments":output,
+            "note":"Model estimates are predictions of measurable outcomes, not calibrated player-skill scores. Recommendations are grounded in the measured values for this replay."}
+
+
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--predict-event-file",type=Path)
+    ap.add_argument("--predict-matched-file",type=Path)
+    ap.add_argument("--predict-beatmap-file",type=Path)
+    ap.add_argument("--model",type=Path,default=Path("models/replay-diagnostic-model.json"))
     ap.add_argument("--data-root",type=Path,default=Path("."))
     ap.add_argument("--output",type=Path,default=Path("models/replay-diagnostic-model.json"))
     ap.add_argument("--segments-output",type=Path,default=Path("processed/diagnostic_segments.jsonl"))
     ap.add_argument("--epochs",type=int,default=600)
     ap.add_argument("--seed",type=int,default=42)
     args=ap.parse_args()
+    if args.predict_event_file or args.predict_matched_file or args.predict_beatmap_file:
+        if not (args.predict_event_file and args.predict_matched_file and args.predict_beatmap_file):
+            raise ValueError("Prediction requires event, matched and beatmap files.")
+        model_path=args.model
+        model_path=model_path if model_path.is_absolute() else Path.cwd()/model_path
+        model=json.loads(model_path.read_text(encoding="utf-8"))
+        event=json.loads(args.predict_event_file.read_text(encoding="utf-8"))
+        match=json.loads(args.predict_matched_file.read_text(encoding="utf-8"))
+        beatmap=json.loads(args.predict_beatmap_file.read_text(encoding="utf-8"))
+        print(json.dumps(predict_report(event,match,beatmap,model),ensure_ascii=False,indent=2))
+        return
     root=args.data_root.resolve()
     samples,groups,counts=build_dataset(root)
     if len(samples)<60 or len(groups)<6:
