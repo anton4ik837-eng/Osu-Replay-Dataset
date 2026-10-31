@@ -87,6 +87,94 @@ def assign_objects(objects, presses, radius):
     return rows, len(presses) - len(used)
 
 
+def mania_transitions(frames, key_count):
+    lanes = max(1, min(10, int(key_count or 1)))
+    mask = (1 << lanes) - 1
+    previous = 0
+    presses, releases = [[] for _ in range(lanes)], [[] for _ in range(lanes)]
+    for frame in frames:
+        raw = frame.get("x")
+        if not isinstance(raw, (int, float)) or not math.isfinite(raw):
+            continue
+        down = int(round(raw)) & mask
+        pressed, released = down & ~previous, previous & ~down
+        for lane in range(lanes):
+            bit = 1 << lane
+            if pressed & bit:
+                presses[lane].append(float(frame["time"]))
+            if released & bit:
+                releases[lane].append(float(frame["time"]))
+        previous = down
+    return presses, releases
+
+
+def timed_assignment(objects, event_times, window):
+    candidates = []
+    for obj in objects:
+        candidates.append(sorted(
+            [(i, abs(at - obj["time"])) for i, at in enumerate(event_times)
+             if abs(at - obj["time"]) <= window],
+            key=lambda item: (item[1], item[0])
+        ))
+    owner, assigned = [-1] * len(event_times), [-1] * len(objects)
+
+    def augment(object_index, visited):
+        for event_index, _ in candidates[object_index]:
+            if event_index in visited:
+                continue
+            visited.add(event_index)
+            previous_owner = owner[event_index]
+            if previous_owner == -1 or augment(previous_owner, visited):
+                owner[event_index] = object_index
+                assigned[object_index] = event_index
+                return True
+        return False
+
+    for object_index in sorted(range(len(objects)), key=lambda i: (
+        len(candidates[i]), candidates[i][0][1] if candidates[i] else float("inf"), objects[i]["time"]
+    )):
+        augment(object_index, set())
+    return assigned
+
+
+def analyze_mania(event, beatmap):
+    keys = int(beatmap.get("keys") or 0)
+    if not 1 <= keys <= 10:
+        raise ValueError("mania beatmap has invalid key count")
+    presses, releases = mania_transitions(event.get("frames") or [], keys)
+    objects = beatmap.get("objects", [])
+    rows = []
+    for lane in range(keys):
+        lane_objects = [obj for obj in objects if int(obj.get("column", -1)) == lane]
+        lane_press_times = presses[lane]
+        assignment = timed_assignment(lane_objects, lane_press_times, 150)
+        for obj_index, obj in enumerate(lane_objects):
+            event_index = assignment[obj_index]
+            if event_index < 0:
+                rows.append({"time": obj["time"], "lane": lane, "type": obj["type"], "miss": True, "offset_ms": None})
+                continue
+            press_time = lane_press_times[event_index]
+            row = {"time": obj["time"], "lane": lane, "type": obj["type"], "miss": False,
+                   "offset_ms": round(press_time - obj["time"], 3), "press_time": press_time}
+            if obj.get("type") == "hold":
+                lane_release_times = releases[lane]
+                release_candidates = [(i, abs(at - obj["end_time"])) for i, at in enumerate(lane_release_times)
+                                      if at >= press_time and abs(at - obj["end_time"]) <= 250]
+                if release_candidates:
+                    release_index, _ = min(release_candidates, key=lambda item: (item[1], item[0]))
+                    row["release_offset_ms"] = round(lane_release_times[release_index] - obj["end_time"], 3)
+                    row["release_miss"] = False
+                else:
+                    row["release_offset_ms"] = None
+                    row["release_miss"] = True
+            rows.append(row)
+    rows.sort(key=lambda row: row["time"])
+    return {"rows": rows, "matched_count": sum(not row["miss"] for row in rows),
+            "miss_count": sum(row["miss"] for row in rows),
+            "release_miss_count": sum(bool(row.get("release_miss")) for row in rows),
+            "unmatched_press_count": sum(len(lane) for lane in presses) - sum(not row["miss"] for row in rows)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-root", type=Path, default=Path("."))
@@ -109,32 +197,32 @@ def main():
             beatmap = json.loads(map_path.read_text(encoding="utf-8"))
             if beatmap.get("beatmap_md5") != checksum:
                 raise ValueError("beatmap checksum does not match replay header")
-            if event.get("mode") != "standard" or beatmap.get("mode") != "standard":
+            if event.get("mode") == "standard" and beatmap.get("mode") == "standard":
+                mods = str((event.get("score_result") or {}).get("mods") or "").upper()
+                hard_rock = "HR" in mods or "HARDROCK" in mods
+                objects = [obj for obj in beatmap.get("objects", []) if obj.get("type") != "spinner"]
+                presses = rising_edge_presses(event.get("frames") or [], hard_rock=hard_rock)
+                rows, unmatched = assign_objects(objects, presses, 54.4 - 4.48 * float(beatmap.get("circle_size") or 5))
+                matched = [row for row in rows if not row["miss"]]
+                offsets = [row["offset_ms"] for row in matched]
+                aim = [row["aim_error_px"] for row in matched]
+                payload = {
+                    "schema_version": 1, "replay_id": event.get("replay_id"), "beatmap_md5": checksum,
+                    "match_method": "exact_osr_md5_plus_one_to_one_time_and_cursor", "mode": "standard",
+                    "object_count": len(objects), "matched_count": len(matched),
+                    "miss_count": len(rows) - len(matched), "unmatched_press_count": unmatched,
+                    "median_abs_offset_ms": sorted(abs(x) for x in offsets)[len(offsets)//2] if offsets else None,
+                    "mean_offset_ms": sum(offsets) / len(offsets) if offsets else None,
+                    "mean_aim_error_px": sum(aim) / len(aim) if aim else None, "rows": rows,
+                }
+            elif event.get("mode") == "mania" and beatmap.get("mode") == "mania":
+                result = analyze_mania(event, beatmap)
+                payload = {"schema_version": 1, "replay_id": event.get("replay_id"), "beatmap_md5": checksum,
+                           "match_method": "exact_osr_md5_plus_lane_and_time", "mode": "mania",
+                           "object_count": len(result["rows"]), **result}
+            else:
                 skipped += 1
                 continue
-            mods = str((event.get("score_result") or {}).get("mods") or "")
-            hard_rock = "HR" in mods.split(",") or mods == "HR"
-            objects = [obj for obj in beatmap.get("objects", []) if obj.get("type") != "spinner"]
-            presses = rising_edge_presses(event.get("frames") or [], hard_rock=hard_rock)
-            rows, unmatched = assign_objects(objects, presses, 54.4 - 4.48 * float(beatmap.get("circle_size") or 5))
-            matched = [row for row in rows if not row["miss"]]
-            offsets = [row["offset_ms"] for row in matched]
-            aim = [row["aim_error_px"] for row in matched]
-            payload = {
-                "schema_version": 1,
-                "replay_id": event.get("replay_id"),
-                "beatmap_md5": checksum,
-                "match_method": "exact_osr_md5_plus_one_to_one_time_and_cursor",
-                "mode": "standard",
-                "object_count": len(objects),
-                "matched_count": len(matched),
-                "miss_count": len(rows) - len(matched),
-                "unmatched_press_count": unmatched,
-                "median_abs_offset_ms": sorted(abs(x) for x in offsets)[len(offsets)//2] if offsets else None,
-                "mean_offset_ms": sum(offsets) / len(offsets) if offsets else None,
-                "mean_aim_error_px": sum(aim) / len(aim) if aim else None,
-                "rows": rows,
-            }
             (output_dir / (event_path.stem + ".json")).write_text(
                 json.dumps(payload, separators=(",", ":")) + "\n", encoding="utf-8"
             )
