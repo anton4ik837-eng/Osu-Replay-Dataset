@@ -85,14 +85,14 @@ async function main() {
           mode: group.mode,
           parser_version: PARSER_VERSION,
           frame_count: frames.length,
-          duration_ms: finite(replay.length) ?? Math.max(...frames.map(frame => frame.time)),
+          duration_ms: finite(replay.length) ?? frames.reduce((max, frame) => Math.max(max, frame.time), 0),
           frames,
           limitations: [
             'No beatmap was joined; hit offsets and map-dependent skill features are not inferred.',
             'Raw replay files may contain identifying metadata; this derived file omits player names and replay hashes.',
           ],
         };
-        await fs.writeFile(outputPath, JSON.stringify(payload) + '\\n', { flag: 'w' });
+        await fs.writeFile(outputPath, JSON.stringify(payload) + '\n', { flag: 'w' });
         console.log('OK', id, 'frames=' + frames.length);
         processed++;
       } catch (error) {
