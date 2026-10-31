@@ -272,7 +272,7 @@ def main():
             already += 1
             continue
         source = local.get(checksum)
-        if source is None and token:
+        if source is None:
             try:
                 archive_bytes = download_osz_by_checksum(checksum, token)
                 if archive_bytes is None:
