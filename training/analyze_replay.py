@@ -128,6 +128,8 @@ def build_index(root, encoder_path, output):
         if path.name == "README.md":
             continue
         event = load_event(path)
+        if event.get("mode") != "standard":
+            continue
         matrix = frame_matrix(event)
         entries.append({
             "replay_id": event["replay_id"], "mode": event["mode"],
@@ -160,6 +162,8 @@ def build_index(root, encoder_path, output):
 
 def query_index(event_path, index_path, encoder_path, limit=5):
     event = load_event(event_path)
+    if event.get("mode") != "standard":
+        raise ValueError("This encoder is trained for osu! Standard only.")
     matrix = frame_matrix(event)
     model = json.loads(encoder_path.read_text(encoding="utf-8"))
     index = json.loads(index_path.read_text(encoding="utf-8"))
