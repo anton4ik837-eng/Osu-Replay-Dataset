@@ -15,7 +15,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: replay-model-pipeline-main
+  group: replay-model-pipeline-main-mapjoin
   cancel-in-progress: false
 
 jobs:
