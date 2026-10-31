@@ -8,6 +8,7 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { ScoreDecoder } from 'osu-parsers';
 
 const ROOT = process.cwd();
@@ -16,7 +17,8 @@ const INPUTS = [
   { dir: path.join(ROOT, 'replays', 'mania'), prefix: 'mania_', mode: 'mania', byte: 3 },
 ];
 const OUTPUT = path.join(ROOT, 'processed', 'events');
-const PARSER_VERSION = 'osu-parsers-4.1.7-events-v1';
+const PARSER_VERSION = 'osu-parsers-4.1.7-events-v2';
+const PLAYER_SALT = process.env.REPLAY_PLAYER_SALT || '';
 
 function finite(value) {
   const n = Number(value);
@@ -89,7 +91,7 @@ async function main() {
           frames,
           limitations: [
             'No beatmap was joined; hit offsets and map-dependent skill features are not inferred.',
-            'Raw replay files may contain identifying metadata; this derived file omits player names and replay hashes.',
+            'Raw replay files may contain identifying metadata; this derived file omits player names, user IDs, and replay hashes.',\n            'player_group is an HMAC pseudonym and is null until REPLAY_PLAYER_SALT is configured in repository Actions secrets.',
           ],
         };
         await fs.writeFile(outputPath, JSON.stringify(payload) + '\n', { flag: 'w' });
