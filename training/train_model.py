@@ -42,8 +42,10 @@ def load(root):
                 else: targets[k]=(float(v)-1)/4
             c=l.get("confidence","medium")
             if c not in CONF: raise ValueError(f"{rid}: invalid confidence.")
-            data[rid]={"mode":mode,"features":feats,"targets":targets,"weight":CONF[c]}
-    return data,splits
+            data[rid]={"mode":mode,"features":feats,"targets":targets,"weight":CONF[c],"parser_version":parser_version}
+    versions={sample["parser_version"] for sample in data.values()}
+    if len(versions)!=1: raise ValueError(f"Mixed parser versions in dataset: {sorted(versions)}")
+    return data,splits,versions.pop()
 
 def matrices(data,splits):
     numeric=sorted({k for s in data.values() for k in s["features"]})
