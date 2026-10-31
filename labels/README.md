@@ -2,7 +2,7 @@
 
 One JSON file per replay ID with schema_version, replay_id, targets, confidence, and evidence. Each target is 1–5 or null: timing_level, rhythm_stability, aim_control, reading_consistency, stream_stability, burst_control.
 
-Do not infer a skill from a replay that does not test it. Use null rather than guessing. Keep evidence short and tied to observable replay data.
+Use the [annotation rubric](RUBRIC.md) for consistent scoring. Do not infer a skill from a replay that does not test it. Use null rather than guessing. Keep evidence short and tied to observable replay data.
 
 Example:
 {
