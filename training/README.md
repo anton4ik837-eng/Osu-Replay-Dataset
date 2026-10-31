@@ -1,6 +1,6 @@
 # Replay model training
 
-A versioned replay parser must first create numeric feature JSON; this trainer never learns directly from raw .osr files.
+Replay Lab 2.2.0 Beta can export numeric feature JSON from a fully analysed replay. This trainer never learns directly from raw .osr files; only exported, versioned features are accepted.
 
 ## Data
 
