@@ -91,7 +91,7 @@ You can also place locally obtained `.osu` or `.osz` files in `beatmaps/source/`
 
     python tools/join_replay_beatmaps.py --data-root . --map-dir beatmaps/source
 
-The join is deliberately checksum-exact. A different difficulty, even from the same set, is not silently substituted. Standard-to-Mania conversion is not yet applied in the dataset pipeline; Mania replays whose original checksum points to a Standard map are reported separately rather than assigned guessed columns.
+The join is deliberately checksum-exact. A different difficulty, even from the same set, is not silently substituted. After joining, `tools/analyze_replay_map_matches.py` matches Standard objects to key-press events using the same one-to-one time-and-cursor candidate strategy as Replay Lab, including the ±150 ms search window and CS-derived cursor tolerance. It emits per-object hit offsets, aim error and misses. Mania uses lane/time matching and separately checks hold releases. Mania replays whose checksum points to a Standard map are left unmatched until the app's Standard-to-Mania converter can be ported and parity-tested.
 
 ## Official beatmap checksum lookup
 
