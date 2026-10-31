@@ -27,7 +27,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -r training/requirements.txt
-      - run: python -m py_compile training/train_model.py training/pretrain_encoder.py training/create_player_splits.py
+      - run: python -m py_compile training/train_model.py training/pretrain_encoder.py training/create_player_splits.py training/analyze_replay.py
       - run: python training/train_model.py --help
       - run: python training/pretrain_encoder.py --help
       - run: python training/create_player_splits.py --help
@@ -74,11 +74,13 @@ jobs:
         run: python -m pip install -r training/requirements.txt
       - name: Pretrain self-supervised replay encoder
         run: python training/pretrain_encoder.py --data-root . --output models/replay-encoder.json --epochs 80
-      - name: Commit encoder artifact
+      - name: Build neural replay behaviour index
+        run: python training/analyze_replay.py --data-root . --build-index
+      - name: Commit encoder and replay index
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add models/replay-encoder.json
+          git add models/replay-encoder.json models/replay-reference-index.json
           if ! git diff --cached --quiet; then
             git commit -m "Pretrain replay event encoder"
             git push
