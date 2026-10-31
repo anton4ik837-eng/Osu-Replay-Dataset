@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Build/query a neural replay-behaviour index using the trained self-supervised encoder.
+"""Build/query the neural replay behaviour index and report recorded score results.
 
-This is an experimental similarity model, not a calibrated skill scorer.
-It reports observable replay statistics and nearest replay neighbours only.
+The encoder measures behavioural resemblance. Score results are parsed from the
+original replay metadata; they are not predictions made by the neural encoder.
 """
 import argparse
 import json
@@ -107,6 +107,13 @@ def encode(matrix, model):
     return embedding / norm_value
 
 
+def score_result(event):
+    result = event.get("score_result")
+    if not isinstance(result, dict):
+        return None
+    return result
+
+
 def load_event(path):
     event = json.loads(path.read_text(encoding="utf-8"))
     if event.get("replay_id") != path.stem:
@@ -126,6 +133,7 @@ def build_index(root, encoder_path, output):
             "replay_id": event["replay_id"], "mode": event["mode"],
             "embedding": encode(matrix, model).tolist(),
             "metrics": metrics(event, matrix),
+            "score_result": score_result(event),
         })
     if not entries:
         raise ValueError("No parsed replay events found.")
@@ -169,8 +177,12 @@ def query_index(event_path, index_path, encoder_path, limit=5):
         "replay_id": event["replay_id"], "mode": event["mode"],
         "model": "Replay Lab neural behaviour encoder 0.1.0",
         "metrics": metrics(event, matrix),
+        "score_result": score_result(event),
         "nearest_replays": candidates[:max(1, limit)],
-        "interpretation": "Similarity only. This is not a calibrated skill score.",
+        "interpretation": (
+            "Recorded accuracy, judgements, combo and rank come from the .osr score header. "
+            "Neural similarity is behavioural resemblance, not player skill."
+        ),
     }
 
 
