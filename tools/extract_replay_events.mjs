@@ -1,10 +1,7 @@
 #!/usr/bin/env node
 /**
  * Extract privacy-minimised replay frame events.
- *
- * This stage intentionally does NOT create skill labels or claim hit offsets:
- * those require the matching beatmap. Player names, replay hashes, score IDs,
- * and other ScoreInfo fields are never written to the output.
+ * Beatmap joins are preserved; identifying player fields are never exported.
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -45,8 +42,13 @@ async function main() {
 
   for (const group of INPUTS) {
     let names = [];
-    try { names = (await fs.readdir(group.dir)).filter(name => name.toLowerCase().endsWith('.osr')).sort(); }
-    catch { continue; }
+    try {
+      names = (await fs.readdir(group.dir))
+        .filter(name => name.toLowerCase().endsWith('.osr'))
+        .sort();
+    } catch {
+      continue;
+    }
 
     for (const name of names) {
       const id = name.slice(0, -4);
@@ -55,11 +57,16 @@ async function main() {
         skipped++;
         continue;
       }
+
+      const sourcePath = path.join(group.dir, name);
       const outputPath = path.join(OUTPUT, id + '.json');
       try {
-        const bytes = await fs.readFile(path.join(group.dir, name));
-        if (bytes.length < 2 || bytes[0] !== group.byte) throw new Error('mode byte does not match folder');
-        const score = await decoder.decodeFromPath(path.join(group.dir, name), true);
+        const bytes = await fs.readFile(sourcePath);
+        if (bytes.length < 2 || bytes[0] !== group.byte) {
+          throw new Error('mode byte does not match folder');
+        }
+
+        const score = await decoder.decodeFromPath(sourcePath, true);
         const replay = score?.replay;
         if (!replay || !Array.isArray(replay.frames) || replay.frames.length === 0) {
           throw new Error('parser returned no replay frames');
@@ -79,21 +86,35 @@ async function main() {
             buttons: readButtonState(frame),
           };
         });
-        if (frames.some(frame => frame.time === null)) throw new Error('frame timestamps are missing or invalid');
+        if (frames.some(frame => frame.time === null)) {
+          throw new Error('frame timestamps are missing or invalid');
+        }
 
+        const userId = Number(score?.info?.userId);
+        const playerGroup = PLAYER_SALT && Number.isSafeInteger(userId) && userId > 0
+          ? crypto.createHmac('sha256', PLAYER_SALT).update(String(userId)).digest('hex')
+          : null;
+        const beatmapId = Number(score?.info?.beatmapId);
         const payload = {
           schema_version: 1,
           replay_id: id,
           mode: group.mode,
           parser_version: PARSER_VERSION,
+          beatmap_id: Number.isSafeInteger(beatmapId) && beatmapId > 0 ? beatmapId : null,
+          beatmap_md5: typeof score?.info?.beatmapHashMD5 === 'string'
+            ? score.info.beatmapHashMD5
+            : null,
+          player_group: playerGroup,
           frame_count: frames.length,
           duration_ms: finite(replay.length) ?? frames.reduce((max, frame) => Math.max(max, frame.time), 0),
           frames,
           limitations: [
             'No beatmap was joined; hit offsets and map-dependent skill features are not inferred.',
-            'Raw replay files may contain identifying metadata; this derived file omits player names, user IDs, and replay hashes.',\n            'player_group is an HMAC pseudonym and is null until REPLAY_PLAYER_SALT is configured in repository Actions secrets.',
+            'Raw replay files may contain identifying metadata; this derived file omits player names, user IDs, and replay hashes.',
+            'player_group is an HMAC pseudonym and remains null until REPLAY_PLAYER_SALT is configured in repository Actions secrets.',
           ],
         };
+
         await fs.writeFile(outputPath, JSON.stringify(payload) + '\n', { flag: 'w' });
         console.log('OK', id, 'frames=' + frames.length);
         processed++;
