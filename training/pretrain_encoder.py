@@ -86,6 +86,9 @@ def load_events(root, max_frames_per_replay=5000):
         if path.name == "README.md":
             continue
         event = json.loads(path.read_text(encoding="utf-8"))
+        # Train this encoder on osu! Standard only; Mania is excluded.
+        if event.get("mode") != "standard":
+            continue
         replay_id = event.get("replay_id")
         if not isinstance(replay_id, str) or replay_id != path.stem:
             raise ValueError(f"{path}: replay ID mismatch")
@@ -101,8 +104,8 @@ def split_replays(events):
     # Deterministic per-mode holdout. Splits are replay-disjoint; player-disjoint
     # evaluation is not claimed until stable player pseudonyms are available.
     train_ids, validation_ids = [], []
-    for mode in ("standard", "mania"):
-        ids = sorted(rid for rid in events if rid.startswith("std_" if mode == "standard" else "mania_"))
+    ids = sorted(rid for rid in events if rid.startswith("std_"))
+    for mode in ("standard",):
         if len(ids) < 2:
             raise ValueError(f"Need at least two {mode} replays for pretraining validation.")
         held = set(ids[::5])
