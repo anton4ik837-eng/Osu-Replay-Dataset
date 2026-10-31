@@ -49,6 +49,18 @@ Analyse an extracted replay event file:
 
 Similarity is behavioural resemblance, not a skill score or proof that one player is better. The current encoder is not a skill scorer. Standard aim quality, hit timing, reading, streams and bursts still require verified beatmap matching and reviewed labels.
 
+## Beatmap-aware diagnostic model (first supervised objective model)
+
+The workflow now builds 8-second replay segments from exact-checksum beatmap joins and object-to-input matches, then trains a multi-output neural regressor. Inputs combine replay-frame behaviour with map context (density, rhythm spacing, jump distance, CS/OD/AR, sliders/holds and mode). Targets are measured outcomes: median absolute hit offset, offset spread/bias, miss rate, early-hit ratio, Standard cursor error relative to hit-circle radius, and Mania hold-release error.
+
+Run locally:
+
+    python training/train_diagnostic_model.py --data-root . --output models/replay-diagnostic-model.json --segments-output processed/diagnostic_segments.jsonl --epochs 600
+
+The trainer splits by player pseudonym when `REPLAY_PLAYER_SALT` has populated `player_group`; otherwise it splits by replay ID and marks the artifact as not player-disjoint. It evaluates every target against a train-median baseline on held-out replays and exports only target heads that beat that baseline. A failed baseline comparison stops model export.
+
+This is the first learned diagnostic layer, not a calibrated overall-skill score and not an expert coach. The measured segment outcomes are objective training targets; recommendations must still cite the replay evidence and distinguish measured values from model estimates. Human-reviewed skill ratings remain a separate future training task.
+
 ## Curated coaching knowledge base
 
 `training/coach_knowledge.json` contains a source-linked diagnostic reference for timing, rhythm stability, aim, reading, streams and bursts. It defines the evidence required before making each claim, common diagnostic patterns, and conclusions the coach must avoid. It is **not** a set of labelled player examples and does not train the neural model by itself. The current replay coach remains conservative until matching beatmap objects, cursor data and hit offsets are available.
