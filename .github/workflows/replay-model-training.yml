@@ -50,8 +50,17 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # Rebase before staging generated files; pull --rebase refuses a dirty index.
+          # Preserve generated files while syncing concurrent source commits.
+          if ! git diff --quiet || [ -n "$(git ls-files --others --exclude-standard)" ]; then
+            git stash push --include-untracked -m "generated replay events"
+            STASHED=1
+          else
+            STASHED=0
+          fi
           git pull --rebase origin main
+          if [ "$STASHED" = "1" ]; then
+            git stash pop
+          fi
           git add processed/events/
           if ! git diff --cached --quiet; then
             git commit -m "Extract replay frame events"
