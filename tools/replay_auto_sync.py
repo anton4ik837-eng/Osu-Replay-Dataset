@@ -67,11 +67,24 @@ def ensure_repo(path: Path) -> None:
     origin = run(["git", "remote", "get-url", "origin"], cwd=path)
     if REPO.lower() not in origin.lower():
         raise RuntimeError(f"У origin неожиданная ссылка: {origin}")
-    run(["git", "fetch", "origin", BRANCH], cwd=path)
-    run(["git", "checkout", BRANCH], cwd=path)
-    run(["git", "pull", "--ff-only", "origin", BRANCH], cwd=path)
     if run(["git", "status", "--porcelain"], cwd=path):
         raise RuntimeError("В локальном репозитории есть незакоммиченные изменения. Сначала сохрани их или очисти рабочую копию.")
+    current = run(["git", "branch", "--show-current"], cwd=path)
+    if current != BRANCH:
+        run(["git", "checkout", BRANCH], cwd=path)
+    run(["git", "fetch", "origin", BRANCH], cwd=path)
+    try:
+        run(["git", "rebase", f"origin/{BRANCH}"], cwd=path, capture=False)
+    except RuntimeError as exc:
+        try:
+            run(["git", "rebase", "--abort"], cwd=path, capture=False)
+        except RuntimeError:
+            pass
+        raise RuntimeError(
+            "Не удалось безопасно обновить локальную ветку через rebase. "
+            "Локальные коммиты сохранены; автоматическая отправка остановлена. "
+            "Проверь конфликт вручную.\n" + str(exc)
+        )
 
 
 def repo_index(repo: Path) -> tuple[set[str], dict[str, int]]:
@@ -138,6 +151,32 @@ def prepare_batch(inbox: Path, repo: Path, wait_seconds: float, write_files: boo
     return added, duplicates
 
 
+def push_with_rebase(repo: Path, attempts: int = 3) -> None:
+    """Push safely; if GitHub advanced during upload, rebase and retry."""
+    for attempt in range(1, attempts + 1):
+        try:
+            push_with_rebase(repo)
+            return
+        except RuntimeError as push_error:
+            if attempt == attempts:
+                raise RuntimeError(
+                    f"Push не прошёл после {attempts} попыток. Локальный коммит сохранён.\n{push_error}"
+                )
+            print(f"GitHub обновился параллельно; синхронизируюсь и повторяю push ({attempt}/{attempts - 1})...")
+            run(["git", "fetch", "origin", BRANCH], cwd=repo)
+            try:
+                run(["git", "rebase", f"origin/{BRANCH}"], cwd=repo, capture=False)
+            except RuntimeError as rebase_error:
+                try:
+                    run(["git", "rebase", "--abort"], cwd=repo, capture=False)
+                except RuntimeError:
+                    pass
+                raise RuntimeError(
+                    "Push отклонён, а автоматический rebase не удался. "
+                    "Локальный коммит сохранён; отправка остановлена.\n" + str(rebase_error)
+                )
+
+
 def sync_once(inbox: Path, repo: Path, do_push: bool, wait_seconds: float, delete_uploaded: bool = False, consent_confirmed: bool = False) -> None:
     ensure_repo(repo)
     added, duplicates = prepare_batch(inbox, repo, wait_seconds, do_push)
@@ -169,7 +208,8 @@ def sync_once(inbox: Path, repo: Path, do_push: bool, wait_seconds: float, delet
     if delete_uploaded:
         # Verify against the fetched GitHub branch before deleting any inbox file.
         run(["git", "fetch", "origin", BRANCH], cwd=repo)
-        run(["git", "pull", "--ff-only", "origin", BRANCH], cwd=repo)
+        # Fast-forward local checkout to the fetched GitHub branch before verification.
+        run(["git", "merge", "--ff-only", f"origin/{BRANCH}"], cwd=repo)
         remote_hashes, _ = repo_index(repo)
         candidates = [(src, file_hash) for src, _, file_hash in added] + duplicates
         removed = 0
