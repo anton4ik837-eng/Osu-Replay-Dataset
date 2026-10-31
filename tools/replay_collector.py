@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""Collect osu! replays only from players who explicitly opted in.
+
+The consent registry and collector state are local/private files and must never
+be committed. Discovery is dry-run by default; pass --download to save .osr files.
+"""
+import argparse
+import hashlib
+import json
+import os
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+API = "https://osu.ppy.sh/api/v2"
+TOKEN_URL = "https://osu.ppy.sh/oauth/token"
+MODES = {"osu": ("standard", "std_", 0), "mania": ("mania", "mania_", 3)}
+
+
+def request(url, token=None, data=None, binary=False):
+    body = json.dumps(data).encode() if data is not None else None
+    headers = {"Accept": "application/octet-stream" if binary else "application/json"}
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(url, data=body, headers=headers,
+                                 method="POST" if body is not None else "GET")
+    with urllib.request.urlopen(req, timeout=45) as response:
+        return response.read() if binary else json.loads(response.read().decode("utf-8"))
+
+
+def get_token(client_id, client_secret):
+    result = request(TOKEN_URL, data={
+        "client_id": int(client_id), "client_secret": client_secret,
+        "grant_type": "client_credentials", "scope": "public",
+    })
+    token = result.get("access_token")
+    if not token:
+        raise RuntimeError("osu! OAuth did not return an access token")
+    return token
+
+
+def load_consent(path):
+    data = json.loads(path.read_text(encoding="utf-8"))
+    users = data.get("players", [])
+    result = []
+    for row in users:
+        uid = row.get("user_id")
+        if not isinstance(uid, int) or uid <= 0:
+            continue
+        if row.get("consent") is not True or not row.get("consent_date"):
+            continue
+        modes = [m for m in row.get("modes", ["osu", "mania"]) if m in MODES]
+        if modes:
+            result.append({"user_id": uid, "modes": modes})
+    return result
+
+
+def get_scores(user_id, mode, score_type, token, limit):
+    params = urllib.parse.urlencode({
+        "mode": mode, "limit": limit, "legacy_only": 0,
+        "include_fails": 1 if score_type == "recent" else 0,
+    })
+    url = f"{API}/users/{user_id}/scores/{score_type}?{params}"
+    return request(url, token=token)
+
+
+def safe_download(score_id, mode, token):
+    # The ruleset-qualified route supports legacy score identifiers.
+    return request(f"{API}/scores/{mode}/{urllib.parse.quote(str(score_id), safe='')}/download",
+                   token=token, binary=True)
+
+
+def next_id(directory, prefix):
+    pattern = re.compile(rf"^{re.escape(prefix)}(\d{{6}})\.osr$", re.I)
+    used = []
+    if directory.exists():
+        for p in directory.iterdir():
+            match = pattern.match(p.name)
+            if match:
+                used.append(int(match.group(1)))
+    return max(used, default=0) + 1
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--consent-file", type=Path,
+                    default=Path("metadata/consented_players.local.json"))
+    ap.add_argument("--state-file", type=Path,
+                    default=Path("metadata/replay_collector_state.local.json"))
+    ap.add_argument("--limit", type=int, default=30,
+                    help="scores to inspect per player and mode (1-100)")
+    ap.add_argument("--types", nargs="+", choices=["best", "recent"],
+                    default=["best", "recent"])
+    ap.add_argument("--delay", type=float, default=1.0)
+    ap.add_argument("--download", action="store_true",
+                    help="actually download replay files; otherwise discovery-only")
+    ap.add_argument("--max-downloads", type=int, default=25)
+    args = ap.parse_args()
+
+    if not 1 <= args.limit <= 100 or args.max_downloads < 1:
+        raise SystemExit("--limit must be 1..100 and --max-downloads must be positive")
+    if not args.consent_file.exists():
+        raise SystemExit(
+            f"Consent file not found: {args.consent_file}. Copy the example template, "
+            "record explicit opt-in, and keep the local file out of Git."
+        )
+    client_id = os.environ.get("OSU_CLIENT_ID", "").strip()
+    client_secret = os.environ.get("OSU_CLIENT_SECRET", "").strip()
+    if not client_id or not client_secret:
+        raise SystemExit("Set OSU_CLIENT_ID and OSU_CLIENT_SECRET as environment variables.")
+
+    players = load_consent(args.consent_file)
+    if not players:
+        raise SystemExit("No valid explicitly consented players in the registry.")
+    state = {}
+    if args.state_file.exists():
+        try:
+            state = json.loads(args.state_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            raise SystemExit("Collector state is invalid; inspect it before continuing.")
+    seen_scores = set(str(x) for x in state.get("seen_score_ids", []))
+    seen_hashes = set(state.get("sha256", []))
+    token = get_token(client_id, client_secret)
+
+    candidates, errors = [], 0
+    for player in players:
+        for mode in player["modes"]:
+            for score_type in args.types:
+                try:
+                    scores = get_scores(player["user_id"], mode, score_type, token, args.limit)
+                except urllib.error.HTTPError as exc:
+                    print(f"API_ERROR mode={mode} type={score_type} HTTP={exc.code}")
+                    errors += 1
+                    if exc.code in (401, 403, 429):
+                        break
+                    continue
+                for score in scores if isinstance(scores, list) else []:
+                    sid = str(score.get("id", ""))
+                    if not sid or sid in seen_scores or not score.get("has_replay", False):
+                        continue
+                    candidates.append((sid, mode, score_type))
+                time.sleep(max(0.5, args.delay))
+
+    unique = {}
+    for item in candidates:
+        unique[item[0]] = item
+    candidates = list(unique.values())
+    print(json.dumps({
+        "consented_players": len(players), "candidate_scores": len(candidates),
+        "download_mode": args.download, "max_downloads": args.max_downloads,
+        "api_errors": errors,
+    }, indent=2))
+
+    if not args.download:
+        for sid, mode, source in candidates[:50]:
+            print(f"CANDIDATE score={sid} mode={mode} source={source}")
+        print("Dry run only. Re-run with --download after reviewing the candidate count.")
+        return
+
+    downloaded = duplicates = unavailable = failures = 0
+    for sid, mode, source in candidates:
+        if downloaded >= args.max_downloads:
+            break
+        folder, prefix, mode_byte = MODES[mode]
+        try:
+            payload = safe_download(sid, mode, token)
+            if len(payload) < 16 or payload[0] != mode_byte:
+                raise ValueError("Downloaded file is empty, truncated, or has wrong mode byte")
+            digest = hashlib.sha256(payload).hexdigest()
+            seen_scores.add(sid)
+            if digest in seen_hashes:
+                duplicates += 1
+                continue
+            directory = Path("replays") / folder
+            directory.mkdir(parents=True, exist_ok=True)
+            number = next_id(directory, prefix)
+            destination = directory / f"{prefix}{number:06d}.osr"
+            # Exclusive creation prevents overwriting if another collector runs concurrently.
+            with destination.open("xb") as stream:
+                stream.write(payload)
+            seen_hashes.add(digest)
+            downloaded += 1
+            print(f"DOWNLOADED {destination.name} bytes={len(payload)} sha256={digest[:12]}")
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                unavailable += 1
+                seen_scores.add(sid)
+            else:
+                failures += 1
+                print(f"DOWNLOAD_ERROR score={sid} HTTP={exc.code}")
+                if exc.code == 429:
+                    time.sleep(max(10.0, args.delay * 10))
+        except (OSError, ValueError) as exc:
+            failures += 1
+            print(f"DOWNLOAD_ERROR score={sid} reason={exc}")
+        time.sleep(max(0.5, args.delay))
+
+    args.state_file.parent.mkdir(parents=True, exist_ok=True)
+    args.state_file.write_text(json.dumps({
+        "schema_version": 1, "seen_score_ids": sorted(seen_scores),
+        "sha256": sorted(seen_hashes),
+    }, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps({
+        "downloaded": downloaded, "duplicates": duplicates,
+        "replay_unavailable": unavailable, "failures": failures,
+        "state_file": str(args.state_file),
+    }, indent=2))
+
+
+if __name__ == "__main__":
+    main()
