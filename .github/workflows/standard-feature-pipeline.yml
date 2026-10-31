@@ -47,6 +47,8 @@ jobs:
           else
             echo "::warning::OSU_CLIENT_ID/OSU_CLIENT_SECRET missing; exact .osu retrieval skipped."
           fi
+      - name: Test Standard feature alignment and timing
+        run: python -m unittest discover -s tests -p "test_*.py" -v
       - name: Build Standard features from verified maps
         run: python tools/build_standard_features.py
       - name: Validate generated JSON and map hashes
