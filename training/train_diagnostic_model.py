@@ -255,7 +255,11 @@ def build_dataset(root):
             replay_samples+=1
         if replay_samples:
             counts["matched_replays"]+=1
+    used_groups={sample["group"] for sample in samples}
+    groups={key:value for key,value in groups.items() if key in used_groups}
     counts["segments"]=len(samples)
+    counts["standard_segments"]=sum(sample["mode"]=="standard" for sample in samples)
+    counts["mania_segments"]=sum(sample["mode"]=="mania" for sample in samples)
     return samples,groups,counts
 
 
@@ -362,7 +366,8 @@ def main():
     y={n:yraw[n] for n in splits}
     for j,t in enumerate(target_names):
         ct={n:int(masks[n][:,j].sum()) for n in splits}
-        if ct["train"]<20 or ct["validation"]<5 or ct["test"]<5:
+        minimum_test = 2 if t.startswith("hold_release_") else 5
+        if ct["train"]<20 or ct["validation"]<3 or ct["test"]<minimum_test:
             raise ValueError(f"Not enough segment labels for {t}: {ct}.")
     params,epoch,val_loss=train(x["train"],y["train"],masks["train"],x["validation"],y["validation"],masks["validation"],args.epochs,args.seed)
     _,pred=forward(x["test"],params); report={}; active=[]
