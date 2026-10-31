@@ -27,7 +27,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -r training/requirements.txt
-      - run: python -m py_compile training/train_model.py training/pretrain_encoder.py training/create_player_splits.py training/analyze_replay.py training/evaluate_replay.py training/coach_replay.py
+      - run: python -m py_compile training/train_model.py training/pretrain_encoder.py training/create_player_splits.py training/analyze_replay.py training/evaluate_replay.py training/coach_replay.py tools/lookup_beatmaps.py
+      - run: python tools/lookup_beatmaps.py --help
       - run: python training/coach_replay.py --help
       - run: python training/train_model.py --help
       - run: python training/pretrain_encoder.py --help
@@ -86,6 +87,16 @@ jobs:
         run: python training/pretrain_encoder.py --data-root . --output models/replay-encoder.json --epochs 80
       - name: Build neural replay behaviour index
         run: python training/analyze_replay.py --data-root . --build-index
+      - name: Resolve beatmaps by official osu! API checksum
+        env:
+          OSU_CLIENT_ID: ${{ secrets.OSU_CLIENT_ID }}
+          OSU_CLIENT_SECRET: ${{ secrets.OSU_CLIENT_SECRET }}
+        run: |
+          if [ -n "$OSU_CLIENT_ID" ] && [ -n "$OSU_CLIENT_SECRET" ]; then
+            python tools/lookup_beatmaps.py --index models/replay-reference-index.json
+          else
+            echo "Skipping official beatmap lookup: osu! API credentials are not configured."
+          fi
       - name: Smoke-test evidence-based replay coach
         run: python training/coach_replay.py --event-file processed/events/std_000001.json
       - name: Run coach across every indexed replay
@@ -108,6 +119,7 @@ jobs:
           # Rebase concurrent source commits while preserving freshly generated model files.
           git pull --rebase --autostash origin main
           git add models/replay-encoder.json models/replay-reference-index.json
+          if [ -f metadata/beatmap_lookup.json ]; then git add metadata/beatmap_lookup.json; fi
           if ! git diff --cached --quiet; then
             git commit -m "Pretrain replay event encoder"
             git push
