@@ -52,13 +52,13 @@ OverallDifficulty:8
                 {"time": 1020, "x": 100, "y": 100, "buttons": {"left1": False}},
                 {"time": 1110, "x": 120, "y": 100, "buttons": {"left1": True}},
                 {"time": 1120, "x": 120, "y": 100, "buttons": {"left1": False}},
-                {"time": 1300, "x": 140, "y": 100, "buttons": {"left1": True}},
+                {"time": 1400, "x": 140, "y": 100, "buttons": {"left1": True}},
             ],
         }
         features, _ = sf.extract(event, beatmap)
         self.assertEqual(features["matched_count"], 2)
         self.assertEqual(features["missed_object_count"], 1)
-        self.assertEqual(features["extra_press_count"], 1)
+        self.assertEqual(features["extra_press_count"], 2)
         self.assertAlmostEqual(features["mean_offset_ms"], 10.0)
 
 
