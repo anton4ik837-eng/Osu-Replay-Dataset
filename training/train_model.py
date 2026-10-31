@@ -26,7 +26,8 @@ def load(root):
             f=json.loads(fp.read_text(encoding="utf-8")); l=json.loads(lp.read_text(encoding="utf-8"))
             if f.get("replay_id")!=rid or l.get("replay_id")!=rid or f.get("schema_version")!=1 or l.get("schema_version")!=1:
                 raise ValueError(f"{rid}: replay ID/schema mismatch.")
-            mode=f.get("mode"); raw=f.get("features")
+            mode=f.get("mode"); raw=f.get("features"); parser_version=f.get("parser_version")
+            if not isinstance(parser_version,str) or not parser_version.strip(): raise ValueError(f"{rid}: parser_version is required.")
             if mode not in ("standard","mania") or not isinstance(raw,dict) or not raw: raise ValueError(f"{rid}: invalid mode/features.")
             feats={}
             for k,v in raw.items():
@@ -95,7 +96,7 @@ def main():
     ap.add_argument("--min-train",type=int,default=20);ap.add_argument("--min-validation",type=int,default=5);ap.add_argument("--min-test",type=int,default=5)
     ap.add_argument("--epochs",type=int,default=1200);ap.add_argument("--patience",type=int,default=60);ap.add_argument("--lr",type=float,default=.01)
     ap.add_argument("--l2",type=float,default=.0005);ap.add_argument("--hidden",type=int,default=16);ap.add_argument("--seed",type=int,default=42);a=ap.parse_args()
-    root=a.data_root.resolve();data,splits=load(root);names,med,mu,sd,X,Y,M,W=matrices(data,splits)
+    root=a.data_root.resolve();data,splits,parser_version=load(root);names,med,mu,sd,X,Y,M,W=matrices(data,splits)
     for j,t in enumerate(TARGETS):
         counts={s:int(M[s][:,j].sum()) for s in M}; req={"train":a.min_train,"validation":a.min_validation,"test":a.min_test}
         if any(counts[s]<req[s] for s in req): raise ValueError(f"Not enough reviewed labels for {t}: {counts}; required {req}.")
@@ -110,7 +111,7 @@ def main():
         raise ValueError("Test metrics did not beat the train-median baseline for every target; no model artifact exported.")
     payload={"model_name":"Replay Lab multi-task MLP","model_version":"1.0.0","trained":True,
       "architecture":{"input_size":len(names),"hidden":a.hidden,"outputs":len(TARGETS),"activation":"tanh/sigmoid"},
-      "feature_names":names,"normalization":{"median_imputation":med,"mean":mu.tolist(),"scale":sd.tolist()},
+      "parser_version":parser_version,"feature_names":names,"normalization":{"median_imputation":med,"mean":mu.tolist(),"scale":sd.tolist()},
       "targets":list(TARGETS),"weights":{k:v.tolist() for k,v in p.items()},
       "training":{"seed":a.seed,"best_epoch":epoch,"validation_loss":vl,"counts":{s:len(v) for s,v in splits.items()},"test_metrics":report}}
     out=a.output if a.output.is_absolute() else root/a.output;out.parent.mkdir(parents=True,exist_ok=True)
