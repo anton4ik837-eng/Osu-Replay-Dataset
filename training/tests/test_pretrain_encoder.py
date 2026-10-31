@@ -33,8 +33,8 @@ class PretrainEncoderTests(unittest.TestCase):
         events.update({f"mania_{i:06d}": frame_matrix(event(f"mania_{i:06d}", "mania")) for i in range(1, 7)})
         train, validation = split_replays(events)
         self.assertFalse(set(train) & set(validation))
-        self.assertTrue(any(x.startswith("std_") for x in validation))
-        self.assertTrue(any(x.startswith("mania_") for x in validation))
+        self.assertTrue(validation)
+        self.assertTrue(all(x.startswith("std_") for x in train + validation))
 
     def test_pretraining_exports_encoder_not_skill_scorer(self):
         with tempfile.TemporaryDirectory() as tmp:
