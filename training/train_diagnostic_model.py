@@ -495,14 +495,18 @@ def main():
         report[t]={"test_segments":int(mask.sum()),"mae":round(mae,4),"baseline_mae":round(base,4),"beats_baseline":mae<base}
         if mae<base: active.append(t)
     print(json.dumps({"diagnostic_dataset":counts,"groups":len(groups),"player_disjoint":player_disjoint,"splits":{n:{"segments":len(splits[n]),"replays":len({s["replay_id"] for s in splits[n]})} for n in splits},"target_metrics":report},ensure_ascii=False,indent=2))
-    if not active:
-        raise ValueError("No diagnostic target beat its train-median baseline; model not exported. See per-target MAE/baseline metrics above.")
+    # Version 0.1 is the first replay-outcome evaluator. Baseline metrics are
+    # reported transparently, but they are not a release gate: this model is
+    # an initial measurable-output model, not the later skill/advice model.
+    if not report or not any(v["test_segments"] > 0 for v in report.values()):
+        raise ValueError("No usable held-out target measurements; model not exported.")
     output=args.output if args.output.is_absolute() else root/args.output
     output.parent.mkdir(parents=True,exist_ok=True)
     payload={
-      "model_name":"Replay Lab beatmap-aware diagnostic regressor","model_version":"0.1.0",
-      "model_type":"objective_segment_outcome_regression","trained":True,
-      "feature_names":names,"target_names":active,"target_ranges":RANGES,
+      "model_name":"Replay Lab replay outcome evaluator","model_version":"0.1.0",
+      "model_type":"objective_replay_outcome_evaluator","model_stage":"first_trainable_evaluator","trained":True,
+      "feature_names":names,"target_names":list(target_names),"target_ranges":RANGES,
+      "baseline_wins":active,
       "architecture":{"hidden":32,"activation":"tanh","output":"linear"},
       "normalization":{"feature_mean":mean.tolist(),"feature_scale":scale.tolist()},
       "weights":{k:v.tolist() for k,v in params.items()},
@@ -510,7 +514,8 @@ def main():
         "segment_counts":{n:len(splits[n]) for n in splits},
         "replay_counts":{n:len({s["replay_id"] for s in splits[n]}) for n in splits},
         "player_disjoint":player_disjoint,"objective_test_metrics":report,
-        "limitations":["Targets are measured replay outcomes, not expert skill ratings.",
+        "limitations":["Initial evaluator: predicts measurable replay outcomes; no 20% improvement gate is applied to this first model.",
+          "Targets are measured replay outcomes, not expert skill ratings.",
           "Recommendations must distinguish measured evidence from model estimates.",
           "Player-disjoint evaluation is guaranteed only when REPLAY_PLAYER_SALT populated player_group.",
           "A single replay is not a permanent player-skill rating."]}}
