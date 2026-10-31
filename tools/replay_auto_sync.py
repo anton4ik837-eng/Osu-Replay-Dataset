@@ -2,7 +2,7 @@
 """Batch-sync osu! .osr exports from an Android/Termux inbox to GitHub.
 
 Safe defaults: preview only. Use --push to commit and push.
-Original inbox files are never modified or deleted.
+Original inbox files are preserved by default. Optional cleanup removes only files verified in the GitHub repository.
 """
 from __future__ import annotations
 
@@ -93,16 +93,17 @@ def repo_index(repo: Path) -> tuple[set[str], dict[str, int]]:
     return hashes, counters
 
 
-def prepare_batch(inbox: Path, repo: Path, wait_seconds: float, write_files: bool) -> list[Path]:
+def prepare_batch(inbox: Path, repo: Path, wait_seconds: float, write_files: bool) -> tuple[list[tuple[Path, Path, str]], list[tuple[Path, str]]]:
     if not inbox.is_dir():
         raise RuntimeError(f"Папка входящих файлов не найдена: {inbox}")
     files = sorted(p for p in inbox.iterdir() if p.is_file() and p.suffix.lower() == ".osr")
     if not files:
         print("Новых .osr файлов во входящей папке нет.")
-        return []
+        return [], []
 
     known, counters = repo_index(repo)
-    added: list[Path] = []
+    added: list[tuple[Path, Path, str]] = []
+    duplicates: list[tuple[Path, str]] = []
     for src in files:
         if not stable(src, wait_seconds):
             print(f"ПРОПУСК (файл ещё записывается или пуст): {src.name}")
@@ -116,7 +117,8 @@ def prepare_batch(inbox: Path, repo: Path, wait_seconds: float, write_files: boo
             mode, prefix = MODE_BY_BYTE[first[0]]
             file_hash = digest(src)
             if file_hash in known:
-                print(f"ДУБЛЬ: {src.name}")
+                print(f"ДУБЛЬ (уже есть в репозитории): {src.name}")
+                duplicates.append((src, file_hash))
                 continue
 
             counters[mode] += 1
@@ -129,24 +131,27 @@ def prepare_batch(inbox: Path, repo: Path, wait_seconds: float, write_files: boo
                 target_dir.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(src, target)
             known.add(file_hash)
-            added.append(target)
+            added.append((src, target, file_hash))
             print(f"{mode.upper()}: {src.name} -> {target.relative_to(repo)}")
         except OSError as exc:
             print(f"ОШИБКА {src.name}: {exc}", file=sys.stderr)
-    return added
+    return added, duplicates
 
 
-def sync_once(inbox: Path, repo: Path, do_push: bool, wait_seconds: float, consent_confirmed: bool = False) -> None:
+def sync_once(inbox: Path, repo: Path, do_push: bool, wait_seconds: float, delete_uploaded: bool = False, consent_confirmed: bool = False) -> None:
     ensure_repo(repo)
-    added = prepare_batch(inbox, repo, wait_seconds, do_push)
-    if not added:
+    added, duplicates = prepare_batch(inbox, repo, wait_seconds, do_push)
+    if not added and not duplicates:
         return
     if not do_push:
-        print(f"\nПредпросмотр: найдено и проверено {len(added)} нового(ых) файла(ов).")
+        print(f"\nПредпросмотр: новых файлов — {len(added)}, уже загруженных дублей — {len(duplicates)}.")
         print("На GitHub ничего не отправлено. Для отправки повтори команду с --push.")
         return
+    if not added and not delete_uploaded:
+        print("Новых файлов для отправки нет.")
+        return
 
-    if not consent_confirmed:
+    if added and not consent_confirmed:
         print("\nПеред отправкой подтвердите право использовать эти реплеи.")
         print("Отправляйте только собственные реплеи или файлы, на хранение и использование которых получено явное разрешение.")
         answer = input("Введите UPLOAD, чтобы создать коммит и отправить пакет: ").strip()
@@ -154,13 +159,38 @@ def sync_once(inbox: Path, repo: Path, do_push: bool, wait_seconds: float, conse
             print("Отправка отменена. Подготовленные копии остались в локальном репозитории.")
             return
 
-    relative = [str(p.relative_to(repo)) for p in added]
-    run(["git", "add", "--", *relative], cwd=repo)
-    run(["git", "commit", "-m", f"Add {len(added)} replay(s)"], cwd=repo, capture=False)
-    run(["git", "push", "origin", BRANCH], cwd=repo, capture=False)
-    print(f"Успешно отправлено: {len(added)} файл(а/ов).")
-    print("Исходные файлы в inbox сохранены; повторный запуск распознает их как дубли.")
+    if added:
+        relative = [str(target.relative_to(repo)) for _, target, _ in added]
+        run(["git", "add", "--", *relative], cwd=repo)
+        run(["git", "commit", "-m", f"Add {len(added)} replay(s)"], cwd=repo, capture=False)
+        run(["git", "push", "origin", BRANCH], cwd=repo, capture=False)
+        print(f"Успешно отправлено: {len(added)} файл(а/ов).")
 
+    if delete_uploaded:
+        # Verify against the fetched GitHub branch before deleting any inbox file.
+        run(["git", "fetch", "origin", BRANCH], cwd=repo)
+        run(["git", "pull", "--ff-only", "origin", BRANCH], cwd=repo)
+        remote_hashes, _ = repo_index(repo)
+        candidates = [(src, file_hash) for src, _, file_hash in added] + duplicates
+        removed = 0
+        for src, expected_hash in candidates:
+            try:
+                if not src.exists():
+                    continue
+                if digest(src) != expected_hash:
+                    print(f"НЕ УДАЛЁН (файл изменился после проверки): {src.name}")
+                    continue
+                if expected_hash not in remote_hashes:
+                    print(f"НЕ УДАЛЁН (нет подтверждения в GitHub): {src.name}")
+                    continue
+                src.unlink()
+                removed += 1
+                print(f"УДАЛЁН после подтверждения GitHub: {src.name}")
+            except OSError as exc:
+                print(f"НЕ УДАЛЁН {src.name}: {exc}", file=sys.stderr)
+        print(f"Очистка завершена: удалено {removed} из {len(candidates)} подтверждённых файла(ов).")
+    else:
+        print("Исходные файлы в inbox сохранены. Для безопасной очистки добавь --delete-uploaded.")
 
 def main() -> int:
     parser = argparse.ArgumentParser(
@@ -174,6 +204,8 @@ def main() -> int:
         help="Локальная копия репозитория")
     parser.add_argument("--push", action="store_true",
         help="Разрешить коммит и отправку (без флага работает только подготовка)")
+    parser.add_argument("--delete-uploaded", action="store_true",
+        help="Удалять из inbox только файлы, чей SHA-256 подтверждён в GitHub после push")
     parser.add_argument("--watch", action="store_true",
         help="Проверять inbox постоянно и обрабатывать новые пакеты")
     parser.add_argument("--interval", type=int, default=15,
@@ -197,12 +229,12 @@ def main() -> int:
             print(f"Слежение за {inbox}. Остановка: Ctrl+C")
             while True:
                 try:
-                    sync_once(inbox, repo, args.push, args.settle, consent_confirmed)
+                    sync_once(inbox, repo, args.push, args.settle, args.delete_uploaded, consent_confirmed)
                 except RuntimeError as exc:
                     print(f"ОШИБКА: {exc}", file=sys.stderr)
                 time.sleep(args.interval)
         else:
-            sync_once(inbox, repo, args.push, args.settle)
+            sync_once(inbox, repo, args.push, args.settle, args.delete_uploaded)
         return 0
     except KeyboardInterrupt:
         print("\nОстановлено.")
