@@ -76,6 +76,8 @@ jobs:
         run: python training/pretrain_encoder.py --data-root . --output models/replay-encoder.json --epochs 80
       - name: Build neural replay behaviour index
         run: python training/analyze_replay.py --data-root . --build-index
+      - name: Smoke-test replay inference
+        run: python training/analyze_replay.py --data-root . --event-file processed/events/std_000001.json --top 3
       - name: Commit encoder and replay index
         run: |
           git config user.name "github-actions[bot]"
