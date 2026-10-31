@@ -1,0 +1,105 @@
+{
+  "schema_version": 2,
+  "replay_id": "std_000014",
+  "mode": "standard",
+  "parser_version": "standard-map-join-0.1.0",
+  "beatmap_md5": "808ea86c36a143158bb2dec66896e468",
+  "feature_provenance": "verified_osu_hitobjects_and_osr_frames",
+  "features": {
+    "object_count": 377,
+    "matched_count": 377,
+    "match_ratio": 1.0,
+    "median_abs_offset_ms": 6.0,
+    "mean_offset_ms": -0.4482758620689655,
+    "offset_stddev_ms": 10.61369434445085,
+    "early_ratio": 0.47745358090185674,
+    "late_ratio": 0.47214854111405835,
+    "mean_aim_error_px": 12.029729384139724,
+    "p95_aim_error_px": 26.2532691909027,
+    "stream_offset_stddev_ms": 9.793891989997345,
+    "burst_offset_stddev_ms": 11.48260052903996,
+    "median_object_gap_ms": 173.0,
+    "circle_size": 4.0,
+    "approach_rate": 9.7,
+    "overall_difficulty": 2.0,
+    "bpm_estimate": 172.99999999999994
+  },
+  "sections": [
+    {
+      "start_ms": 0,
+      "end_ms": 8000,
+      "matched": 53,
+      "median_abs_offset_ms": 10.0,
+      "offset_stddev_ms": 15.606
+    },
+    {
+      "start_ms": 8000,
+      "end_ms": 16000,
+      "matched": 53,
+      "median_abs_offset_ms": 6.0,
+      "offset_stddev_ms": 8.638
+    },
+    {
+      "start_ms": 16000,
+      "end_ms": 24000,
+      "matched": 37,
+      "median_abs_offset_ms": 4.0,
+      "offset_stddev_ms": 6.435
+    },
+    {
+      "start_ms": 24000,
+      "end_ms": 32000,
+      "matched": 41,
+      "median_abs_offset_ms": 7.0,
+      "offset_stddev_ms": 11.957
+    },
+    {
+      "start_ms": 32000,
+      "end_ms": 40000,
+      "matched": 32,
+      "median_abs_offset_ms": 4.5,
+      "offset_stddev_ms": 8.685
+    },
+    {
+      "start_ms": 40000,
+      "end_ms": 48000,
+      "matched": 48,
+      "median_abs_offset_ms": 5.5,
+      "offset_stddev_ms": 6.633
+    },
+    {
+      "start_ms": 48000,
+      "end_ms": 56000,
+      "matched": 55,
+      "median_abs_offset_ms": 4.0,
+      "offset_stddev_ms": 9.405
+    },
+    {
+      "start_ms": 56000,
+      "end_ms": 64000,
+      "matched": 48,
+      "median_abs_offset_ms": 6.0,
+      "offset_stddev_ms": 11.105
+    },
+    {
+      "start_ms": 64000,
+      "end_ms": 72000,
+      "matched": 9,
+      "median_abs_offset_ms": 7.0,
+      "offset_stddev_ms": 10.832
+    },
+    {
+      "start_ms": 72000,
+      "end_ms": 80000,
+      "matched": 1,
+      "median_abs_offset_ms": 7.0,
+      "offset_stddev_ms": null
+    }
+  ],
+  "limitations": [
+    "Only unmodded Standard scores are currently supported.",
+    "Slider heads are approximated as one object; slider ticks and repeats are not judged.",
+    "Press-to-object matching is greedy within 150 ms; ambiguous matches need improved alignment.",
+    "Reading/stamina/finger-control are not directly labeled by these features."
+  ]
+}

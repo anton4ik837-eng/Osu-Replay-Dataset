@@ -1,0 +1,252 @@
+{
+  "schema_version": 2,
+  "replay_id": "std_000012",
+  "mode": "standard",
+  "parser_version": "standard-map-join-0.1.0",
+  "beatmap_md5": "243399c869bba9ee1e67a9b15b389a25",
+  "feature_provenance": "verified_osu_hitobjects_and_osr_frames",
+  "features": {
+    "object_count": 1116,
+    "matched_count": 1115,
+    "match_ratio": 0.9991039426523297,
+    "median_abs_offset_ms": 7.0,
+    "mean_offset_ms": 1.5488789237668161,
+    "offset_stddev_ms": 10.820512247129212,
+    "early_ratio": 0.4125560538116592,
+    "late_ratio": 0.5434977578475336,
+    "mean_aim_error_px": 11.520237612689114,
+    "p95_aim_error_px": 23.111099999999993,
+    "stream_offset_stddev_ms": 11.204803232329917,
+    "burst_offset_stddev_ms": 10.110179143556545,
+    "median_object_gap_ms": 156.0,
+    "circle_size": 4.2,
+    "approach_rate": 9.5,
+    "overall_difficulty": 9.3,
+    "bpm_estimate": 192.0
+  },
+  "sections": [
+    {
+      "start_ms": 0,
+      "end_ms": 8000,
+      "matched": 1,
+      "median_abs_offset_ms": 6.0,
+      "offset_stddev_ms": null
+    },
+    {
+      "start_ms": 8000,
+      "end_ms": 16000,
+      "matched": 40,
+      "median_abs_offset_ms": 7.0,
+      "offset_stddev_ms": 8.298
+    },
+    {
+      "start_ms": 16000,
+      "end_ms": 24000,
+      "matched": 48,
+      "median_abs_offset_ms": 8.0,
+      "offset_stddev_ms": 11.158
+    },
+    {
+      "start_ms": 24000,
+      "end_ms": 32000,
+      "matched": 33,
+      "median_abs_offset_ms": 6.0,
+      "offset_stddev_ms": 8.765
+    },
+    {
+      "start_ms": 32000,
+      "end_ms": 40000,
+      "matched": 22,
+      "median_abs_offset_ms": 8.5,
+      "offset_stddev_ms": 10.263
+    },
+    {
+      "start_ms": 40000,
+      "end_ms": 48000,
+      "matched": 26,
+      "median_abs_offset_ms": 7.0,
+      "offset_stddev_ms": 9.171
+    },
+    {
+      "start_ms": 48000,
+      "end_ms": 56000,
+      "matched": 30,
+      "median_abs_offset_ms": 7.0,
+      "offset_stddev_ms": 9.408
+    },
+    {
+      "start_ms": 56000,
+      "end_ms": 64000,
+      "matched": 45,
+      "median_abs_offset_ms": 10.0,
+      "offset_stddev_ms": 14.067
+    },
+    {
+      "start_ms": 64000,
+      "end_ms": 72000,
+      "matched": 39,
+      "median_abs_offset_ms": 5.0,
+      "offset_stddev_ms": 8.872
+    },
+    {
+      "start_ms": 72000,
+      "end_ms": 80000,
+      "matched": 43,
+      "median_abs_offset_ms": 7.0,
+      "offset_stddev_ms": 12.708
+    },
+    {
+      "start_ms": 80000,
+      "end_ms": 88000,
+      "matched": 50,
+      "median_abs_offset_ms": 5.5,
+      "offset_stddev_ms": 7.92
+    },
+    {
+      "start_ms": 88000,
+      "end_ms": 96000,
+      "matched": 47,
+      "median_abs_offset_ms": 7.0,
+      "offset_stddev_ms": 8.135
+    },
+    {
+      "start_ms": 96000,
+      "end_ms": 104000,
+      "matched": 23,
+      "median_abs_offset_ms": 11.0,
+      "offset_stddev_ms": 12.206
+    },
+    {
+      "start_ms": 104000,
+      "end_ms": 112000,
+      "matched": 32,
+      "median_abs_offset_ms": 5.5,
+      "offset_stddev_ms": 8.047
+    },
+    {
+      "start_ms": 112000,
+      "end_ms": 120000,
+      "matched": 41,
+      "median_abs_offset_ms": 3.0,
+      "offset_stddev_ms": 5.021
+    },
+    {
+      "start_ms": 120000,
+      "end_ms": 128000,
+      "matched": 45,
+      "median_abs_offset_ms": 5.0,
+      "offset_stddev_ms": 7.179
+    },
+    {
+      "start_ms": 128000,
+      "end_ms": 136000,
+      "matched": 50,
+      "median_abs_offset_ms": 7.5,
+      "offset_stddev_ms": 10.074
+    },
+    {
+      "start_ms": 136000,
+      "end_ms": 144000,
+      "matched": 39,
+      "median_abs_offset_ms": 6.0,
+      "offset_stddev_ms": 7.952
+    },
+    {
+      "start_ms": 144000,
+      "end_ms": 152000,
+      "matched": 44,
+      "median_abs_offset_ms": 10.0,
+      "offset_stddev_ms": 9.721
+    },
+    {
+      "start_ms": 152000,
+      "end_ms": 160000,
+      "matched": 54,
+      "median_abs_offset_ms": 5.0,
+      "offset_stddev_ms": 8.893
+    },
+    {
+      "start_ms": 160000,
+      "end_ms": 168000,
+      "matched": 38,
+      "median_abs_offset_ms": 9.0,
+      "offset_stddev_ms": 15.367
+    },
+    {
+      "start_ms": 168000,
+      "end_ms": 176000,
+      "matched": 33,
+      "median_abs_offset_ms": 6.0,
+      "offset_stddev_ms": 8.914
+    },
+    {
+      "start_ms": 176000,
+      "end_ms": 184000,
+      "matched": 25,
+      "median_abs_offset_ms": 7.0,
+      "offset_stddev_ms": 9.715
+    },
+    {
+      "start_ms": 184000,
+      "end_ms": 192000,
+      "matched": 7,
+      "median_abs_offset_ms": 12.0,
+      "offset_stddev_ms": 3.417
+    },
+    {
+      "start_ms": 192000,
+      "end_ms": 200000,
+      "matched": 8,
+      "median_abs_offset_ms": 6.0,
+      "offset_stddev_ms": 4.973
+    },
+    {
+      "start_ms": 200000,
+      "end_ms": 208000,
+      "matched": 35,
+      "median_abs_offset_ms": 13.0,
+      "offset_stddev_ms": 12.092
+    },
+    {
+      "start_ms": 208000,
+      "end_ms": 216000,
+      "matched": 28,
+      "median_abs_offset_ms": 8.0,
+      "offset_stddev_ms": 9.994
+    },
+    {
+      "start_ms": 216000,
+      "end_ms": 224000,
+      "matched": 47,
+      "median_abs_offset_ms": 6.0,
+      "offset_stddev_ms": 9.5
+    },
+    {
+      "start_ms": 224000,
+      "end_ms": 232000,
+      "matched": 54,
+      "median_abs_offset_ms": 6.5,
+      "offset_stddev_ms": 9.773
+    },
+    {
+      "start_ms": 232000,
+      "end_ms": 240000,
+      "matched": 43,
+      "median_abs_offset_ms": 7.0,
+      "offset_stddev_ms": 9.756
+    },
+    {
+      "start_ms": 240000,
+      "end_ms": 248000,
+      "matched": 45,
+      "median_abs_offset_ms": 7.0,
+      "offset_stddev_ms": 18.479
+    }
+  ],
+  "limitations": [
+    "Only unmodded Standard scores are currently supported.",
+    "Slider heads are approximated as one object; slider ticks and repeats are not judged.",
+    "Press-to-object matching is greedy within 150 ms; ambiguous matches need improved alignment.",
+    "Reading/stamina/finger-control are not directly labeled by these features."
+  ]
+}

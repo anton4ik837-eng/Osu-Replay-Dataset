@@ -1,0 +1,77 @@
+{
+  "schema_version": 2,
+  "replay_id": "std_000018",
+  "mode": "standard",
+  "parser_version": "standard-map-join-0.1.0",
+  "beatmap_md5": "6e9de6826b2410197ab20eddeaf7ec8a",
+  "feature_provenance": "verified_osu_hitobjects_and_osr_frames",
+  "features": {
+    "object_count": 158,
+    "matched_count": 158,
+    "match_ratio": 1.0,
+    "median_abs_offset_ms": 9.0,
+    "mean_offset_ms": -1.981012658227848,
+    "offset_stddev_ms": 13.895391968629927,
+    "early_ratio": 0.5316455696202531,
+    "late_ratio": 0.43670886075949367,
+    "mean_aim_error_px": 13.628702696383396,
+    "p95_aim_error_px": 27.37960043987858,
+    "stream_offset_stddev_ms": 11.406798684406255,
+    "burst_offset_stddev_ms": 13.775493938204393,
+    "median_object_gap_ms": 149,
+    "circle_size": 3.8,
+    "approach_rate": 9.0,
+    "overall_difficulty": 8.0,
+    "bpm_estimate": 202.54000000000005
+  },
+  "sections": [
+    {
+      "start_ms": 8000,
+      "end_ms": 16000,
+      "matched": 26,
+      "median_abs_offset_ms": 10.5,
+      "offset_stddev_ms": 11.541
+    },
+    {
+      "start_ms": 16000,
+      "end_ms": 24000,
+      "matched": 32,
+      "median_abs_offset_ms": 9.0,
+      "offset_stddev_ms": 12.139
+    },
+    {
+      "start_ms": 24000,
+      "end_ms": 32000,
+      "matched": 28,
+      "median_abs_offset_ms": 6.0,
+      "offset_stddev_ms": 9.206
+    },
+    {
+      "start_ms": 32000,
+      "end_ms": 40000,
+      "matched": 36,
+      "median_abs_offset_ms": 9.0,
+      "offset_stddev_ms": 11.098
+    },
+    {
+      "start_ms": 40000,
+      "end_ms": 48000,
+      "matched": 31,
+      "median_abs_offset_ms": 16.0,
+      "offset_stddev_ms": 14.459
+    },
+    {
+      "start_ms": 48000,
+      "end_ms": 56000,
+      "matched": 5,
+      "median_abs_offset_ms": 10.0,
+      "offset_stddev_ms": 6.419
+    }
+  ],
+  "limitations": [
+    "Only unmodded Standard scores are currently supported.",
+    "Slider heads are approximated as one object; slider ticks and repeats are not judged.",
+    "Press-to-object matching is greedy within 150 ms; ambiguous matches need improved alignment.",
+    "Reading/stamina/finger-control are not directly labeled by these features."
+  ]
+}

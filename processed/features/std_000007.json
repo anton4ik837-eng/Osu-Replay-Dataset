@@ -1,0 +1,70 @@
+{
+  "schema_version": 2,
+  "replay_id": "std_000007",
+  "mode": "standard",
+  "parser_version": "standard-map-join-0.1.0",
+  "beatmap_md5": "11d3b0c92d5fa9c5e7a6980b570ca3c1",
+  "feature_provenance": "verified_osu_hitobjects_and_osr_frames",
+  "features": {
+    "object_count": 139,
+    "matched_count": 139,
+    "match_ratio": 1.0,
+    "median_abs_offset_ms": 10.0,
+    "mean_offset_ms": -5.654676258992806,
+    "offset_stddev_ms": 12.414723348929027,
+    "early_ratio": 0.6474820143884892,
+    "late_ratio": 0.33093525179856115,
+    "mean_aim_error_px": 15.48797742373996,
+    "p95_aim_error_px": 31.206176944758873,
+    "stream_offset_stddev_ms": 13.850403194097032,
+    "burst_offset_stddev_ms": 10.441548408149158,
+    "median_object_gap_ms": 167.0,
+    "circle_size": 3.4,
+    "approach_rate": 9.0,
+    "overall_difficulty": 8.8,
+    "bpm_estimate": 180.0000000000002
+  },
+  "sections": [
+    {
+      "start_ms": 0,
+      "end_ms": 8000,
+      "matched": 31,
+      "median_abs_offset_ms": 4.0,
+      "offset_stddev_ms": 8.244
+    },
+    {
+      "start_ms": 8000,
+      "end_ms": 16000,
+      "matched": 27,
+      "median_abs_offset_ms": 10.0,
+      "offset_stddev_ms": 11.732
+    },
+    {
+      "start_ms": 16000,
+      "end_ms": 24000,
+      "matched": 33,
+      "median_abs_offset_ms": 12.0,
+      "offset_stddev_ms": 11.846
+    },
+    {
+      "start_ms": 24000,
+      "end_ms": 32000,
+      "matched": 36,
+      "median_abs_offset_ms": 9.0,
+      "offset_stddev_ms": 12.128
+    },
+    {
+      "start_ms": 32000,
+      "end_ms": 40000,
+      "matched": 12,
+      "median_abs_offset_ms": 12.0,
+      "offset_stddev_ms": 9.631
+    }
+  ],
+  "limitations": [
+    "Only unmodded Standard scores are currently supported.",
+    "Slider heads are approximated as one object; slider ticks and repeats are not judged.",
+    "Press-to-object matching is greedy within 150 ms; ambiguous matches need improved alignment.",
+    "Reading/stamina/finger-control are not directly labeled by these features."
+  ]
+}

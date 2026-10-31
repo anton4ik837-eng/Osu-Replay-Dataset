@@ -1,0 +1,161 @@
+{
+  "schema_version": 2,
+  "replay_id": "std_000003",
+  "mode": "standard",
+  "parser_version": "standard-map-join-0.1.0",
+  "beatmap_md5": "515ebb93c2b1f9b5efd52006aea96065",
+  "feature_provenance": "verified_osu_hitobjects_and_osr_frames",
+  "features": {
+    "object_count": 599,
+    "matched_count": 594,
+    "match_ratio": 0.991652754590985,
+    "median_abs_offset_ms": 13.0,
+    "mean_offset_ms": 6.515151515151516,
+    "offset_stddev_ms": 22.479109779797657,
+    "early_ratio": 0.39225589225589225,
+    "late_ratio": 0.5875420875420876,
+    "mean_aim_error_px": 16.860623558475762,
+    "p95_aim_error_px": 35.77867459195352,
+    "stream_offset_stddev_ms": 24.480282419903514,
+    "burst_offset_stddev_ms": 19.000784868116348,
+    "median_object_gap_ms": 162,
+    "circle_size": 4.1,
+    "approach_rate": 9.4,
+    "overall_difficulty": 8.8,
+    "bpm_estimate": 185.0000000000002
+  },
+  "sections": [
+    {
+      "start_ms": 0,
+      "end_ms": 8000,
+      "matched": 29,
+      "median_abs_offset_ms": 12.0,
+      "offset_stddev_ms": 18.772
+    },
+    {
+      "start_ms": 8000,
+      "end_ms": 16000,
+      "matched": 36,
+      "median_abs_offset_ms": 14.0,
+      "offset_stddev_ms": 26.268
+    },
+    {
+      "start_ms": 16000,
+      "end_ms": 24000,
+      "matched": 43,
+      "median_abs_offset_ms": 12.0,
+      "offset_stddev_ms": 17.908
+    },
+    {
+      "start_ms": 24000,
+      "end_ms": 32000,
+      "matched": 38,
+      "median_abs_offset_ms": 16.0,
+      "offset_stddev_ms": 32.081
+    },
+    {
+      "start_ms": 32000,
+      "end_ms": 40000,
+      "matched": 46,
+      "median_abs_offset_ms": 16.5,
+      "offset_stddev_ms": 16.131
+    },
+    {
+      "start_ms": 40000,
+      "end_ms": 48000,
+      "matched": 36,
+      "median_abs_offset_ms": 9.5,
+      "offset_stddev_ms": 12.223
+    },
+    {
+      "start_ms": 48000,
+      "end_ms": 56000,
+      "matched": 38,
+      "median_abs_offset_ms": 14.0,
+      "offset_stddev_ms": 12.672
+    },
+    {
+      "start_ms": 56000,
+      "end_ms": 64000,
+      "matched": 35,
+      "median_abs_offset_ms": 11.0,
+      "offset_stddev_ms": 12.148
+    },
+    {
+      "start_ms": 64000,
+      "end_ms": 72000,
+      "matched": 24,
+      "median_abs_offset_ms": 12.0,
+      "offset_stddev_ms": 19.739
+    },
+    {
+      "start_ms": 72000,
+      "end_ms": 80000,
+      "matched": 27,
+      "median_abs_offset_ms": 9.0,
+      "offset_stddev_ms": 12.253
+    },
+    {
+      "start_ms": 80000,
+      "end_ms": 88000,
+      "matched": 40,
+      "median_abs_offset_ms": 26.0,
+      "offset_stddev_ms": 36.179
+    },
+    {
+      "start_ms": 88000,
+      "end_ms": 96000,
+      "matched": 29,
+      "median_abs_offset_ms": 16.0,
+      "offset_stddev_ms": 18.266
+    },
+    {
+      "start_ms": 96000,
+      "end_ms": 104000,
+      "matched": 36,
+      "median_abs_offset_ms": 8.0,
+      "offset_stddev_ms": 12.572
+    },
+    {
+      "start_ms": 104000,
+      "end_ms": 112000,
+      "matched": 46,
+      "median_abs_offset_ms": 7.5,
+      "offset_stddev_ms": 16.618
+    },
+    {
+      "start_ms": 112000,
+      "end_ms": 120000,
+      "matched": 28,
+      "median_abs_offset_ms": 22.0,
+      "offset_stddev_ms": 22.371
+    },
+    {
+      "start_ms": 120000,
+      "end_ms": 128000,
+      "matched": 36,
+      "median_abs_offset_ms": 20.0,
+      "offset_stddev_ms": 20.608
+    },
+    {
+      "start_ms": 128000,
+      "end_ms": 136000,
+      "matched": 26,
+      "median_abs_offset_ms": 11.0,
+      "offset_stddev_ms": 15.311
+    },
+    {
+      "start_ms": 136000,
+      "end_ms": 144000,
+      "matched": 1,
+      "median_abs_offset_ms": 29.0,
+      "offset_stddev_ms": null
+    }
+  ],
+  "limitations": [
+    "Only unmodded Standard scores are currently supported.",
+    "Slider heads are approximated as one object; slider ticks and repeats are not judged.",
+    "Press-to-object matching is greedy within 150 ms; ambiguous matches need improved alignment.",
+    "Reading/stamina/finger-control are not directly labeled by these features."
+  ]
+}
