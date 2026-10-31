@@ -66,8 +66,17 @@ configured. Otherwise it falls back to replay IDs and records
 ```bash
 python training/coach_video_model.py --data-root . \
   --predict-event-file processed/events/std_000089.json \
+  --start-ms 42000 --end-ms 51000
+
+# Optional: limit output to one skill
+python training/coach_video_model.py --data-root . \
+  --predict-event-file processed/events/std_000089.json \
   --skill stream_stability --start-ms 42000 --end-ms 51000
 ```
+
+Without --skill, prediction checks all six skills and separates likely strengths
+from weak areas. For a weak area, it retrieves a short recommendation from the
+nearest permissioned weak training example of the same skill.
 
 The model is an experimental estimate, not a replacement for checking the
 actual replay. Add examples from multiple coaches and players, and review
