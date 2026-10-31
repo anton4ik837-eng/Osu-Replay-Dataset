@@ -2,8 +2,8 @@
   "schema_version": 1,
   "source": "official_osu_api_v2",
   "lookup_key": "beatmap_md5",
-  "requested_unique_checksums": 21,
-  "resolved": 21,
+  "requested_unique_checksums": 23,
+  "resolved": 23,
   "not_found": 0,
   "beatmaps": {
     "11d3b0c92d5fa9c5e7a6980b570ca3c1": {
@@ -362,6 +362,40 @@
       "count_circles": 575,
       "count_sliders": 374,
       "count_spinners": 4
+    },
+    "6789f3c667fe6f9c2e892a555813c236": {
+      "id": 4437059,
+      "beatmapset_id": 1540170,
+      "mode": "osu",
+      "version": "PaRaDogi's INFINITE",
+      "difficulty_rating": 5.53955,
+      "total_length": 118,
+      "hit_length": 111,
+      "bpm": 301,
+      "cs": 4,
+      "ar": 9.3,
+      "accuracy": 8,
+      "drain": 5,
+      "count_circles": 174,
+      "count_sliders": 244,
+      "count_spinners": 10
+    },
+    "d063d8fed8599727a5d8677fb5dfaa85": {
+      "id": 5143167,
+      "beatmapset_id": 2379887,
+      "mode": "osu",
+      "version": "Reform's Extra",
+      "difficulty_rating": 5.27085,
+      "total_length": 63,
+      "hit_length": 58,
+      "bpm": 177,
+      "cs": 3.8,
+      "ar": 9.1,
+      "accuracy": 9,
+      "drain": 5,
+      "count_circles": 116,
+      "count_sliders": 87,
+      "count_spinners": 0
     }
   },
   "limitations": [
