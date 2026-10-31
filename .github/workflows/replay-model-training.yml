@@ -96,6 +96,8 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Rebase concurrent source commits while preserving freshly generated model files.
+          git pull --rebase --autostash origin main
           git add models/replay-encoder.json models/replay-reference-index.json
           if ! git diff --cached --quiet; then
             git commit -m "Pretrain replay event encoder"
