@@ -133,6 +133,8 @@ jobs:
           fi
       - name: Train beatmap-aware diagnostic model
         run: python training/train_diagnostic_model.py --data-root . --output models/replay-diagnostic-model.json --segments-output processed/diagnostic_segments.jsonl --epochs 600
+      - name: Smoke-test diagnostic model inference on a matched Standard replay
+        run: python training/train_diagnostic_model.py --model models/replay-diagnostic-model.json --predict-event-file processed/events/std_000001.json --predict-matched-file processed/matched/std_000001.json --predict-beatmap-file processed/beatmaps/f00e9aaa1ec5c7167c331a5ced024a77.json
       - name: Smoke-test evidence-based replay coach
         run: python training/coach_replay.py --event-file processed/events/std_000001.json
       - name: Run coach across every indexed replay
