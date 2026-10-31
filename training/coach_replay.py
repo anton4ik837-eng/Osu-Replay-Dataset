@@ -178,7 +178,10 @@ def coach(event):
         advice.append("Сохрани текущий темп и проверь следующий реплей на более сложном участке: этот файл не даёт достаточных оснований назначать узкую тренировку.")
 
     mode = event.get("mode")
-    unavailable = ["Точность aim относительно объектов", "Реальные ранние/поздние hit offsets", "Reading и сложность паттернов", "Отдельная стабильность streams и bursts"]
+    if mode == "standard":
+        unavailable = ["Точность aim относительно объектов", "Реальные ранние/поздние hit offsets", "Reading и сложность паттернов", "Отдельная стабильность streams и bursts"]
+    else:
+        unavailable = ["Реальные ранние/поздние hit offsets по каждой lane", "Reading и сложность lane-паттернов", "Отдельная стабильность jack/stream-паттернов"]
     return {
         "report_version": "0.1.0",
         "replay_id": event.get("replay_id"),
