@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from create_splits import assign_groups, load_player_groups
+from training.create_player_splits import assign_groups, load_player_groups
 
 
 class PlayerSplitTests(unittest.TestCase):
