@@ -63,7 +63,7 @@ Run inference on a new replay after its exact map join and object matching:
 
     python training/train_diagnostic_model.py --model models/replay-diagnostic-model.json --predict-event-file processed/events/std_000001.json --predict-matched-file processed/matched/std_000001.json --predict-beatmap-file processed/beatmaps/<beatmap-md5>.json
 
-The report returns per-segment model estimates, measured replay evidence, and short recommendations. Replace the sample replay paths with the new replay's matching files.
+The report returns per-segment model estimates, measured replay evidence, evidence-based strengths/weaknesses, and short recommendations. Strength/weakness labels are limited to the tested segment and use explicit thresholds; they are not permanent player ratings. Replace the sample replay paths with the new replay's matching files.
 
 This is the first learned diagnostic layer, not a calibrated overall-skill score and not an expert coach. The measured segment outcomes are objective training targets; recommendations must still cite the replay evidence and distinguish measured values from model estimates. Human-reviewed skill ratings remain a separate future training task.
 
