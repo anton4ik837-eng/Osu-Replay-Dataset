@@ -114,7 +114,7 @@ def parse_osu(raw, filename):
             if beat > 0 and uninherited:
                 timing.append((at, beat, 1.0))
             elif beat < 0:
-                timing.append((at, None, max(0.1, min(10.0, -100.0 / beat)))
+                timing.append((at, None, max(0.1, min(10.0, -100.0 / beat))))
         except (ValueError, IndexError):
             continue
     timing.sort(key=lambda item: item[0])
