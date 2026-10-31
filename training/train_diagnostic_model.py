@@ -345,6 +345,39 @@ def train(x,y,mask,xv,yv,mv,epochs,seed,hidden=32):
     return best,best_epoch,best_loss
 
 
+def assess_segment(measured, mode):
+    """Describe objectively strong/weak indicators without inventing skill ratings."""
+    rules = {
+        "timing_abs_median_ms": (20.0, 40.0, "Точный тайминг", "Большая ошибка тайминга"),
+        "timing_offset_std_ms": (20.0, 35.0, "Ровный тайминг", "Нестабильный тайминг"),
+        "miss_rate": (0.01, 0.03, "Мало пропусков", "Повышенное число пропусков"),
+    }
+    if mode == "standard":
+        rules["aim_error_radius_ratio"] = (0.20, 0.35, "Точное позиционирование", "Неточный контроль курсора")
+    if mode == "mania":
+        rules["hold_release_abs_median_ms"] = (30.0, 50.0, "Хороший контроль отпускания hold", "Неточное отпускание hold")
+        rules["hold_release_miss_rate"] = (0.01, 0.05, "Стабильное отпускание hold", "Частые ошибки отпускания hold")
+    strengths, weaknesses, mixed = [], [], []
+    labels = {
+        "timing_abs_median_ms": ("Точный тайминг", "Большая ошибка тайминга"),
+        "timing_offset_std_ms": ("Ровный тайминг", "Нестабильный тайминг"),
+        "miss_rate": ("Мало пропусков", "Повышенное число пропусков"),
+        "aim_error_radius_ratio": ("Точное позиционирование", "Неточный контроль курсора"),
+        "hold_release_abs_median_ms": ("Хороший контроль отпускания hold", "Неточное отпускание hold"),
+        "hold_release_miss_rate": ("Стабильное отпускание hold", "Частые ошибки отпускания hold"),
+    }
+    for name,(good,weak,_,_) in rules.items():
+        value=measured.get(name)
+        if not finite(value): continue
+        positive,negative=labels[name]
+        if value <= good: strengths.append(positive)
+        elif value >= weak: weaknesses.append(negative)
+        else: mixed.append(name)
+    return {"strengths":strengths,"weaknesses":weaknesses,
+            "mixed_or_inconclusive":mixed,
+            "basis":"Измерения этого участка; это не постоянная оценка навыка игрока."}
+
+
 def predict_report(event, match, beatmap, model):
     if event.get("mode") != match.get("mode") or event.get("mode") != beatmap.get("mode"):
         raise ValueError("Replay, matched data and beatmap modes differ.")
@@ -390,13 +423,14 @@ def predict_report(event, match, beatmap, model):
             advice.append("Проверь отпускание hold-нот и удержание до конца")
         output.append({"segment_ms":[start,end],"objects":len(local_rows),
                        "model_estimates":estimates,"measured_replay_evidence":measured,
+                       "assessment":assess_segment(measured,event.get("mode")),
                        "recommendations":advice})
     if not output:
         raise ValueError("No sufficiently populated diagnostic segments in this replay.")
     return {"replay_id":event.get("replay_id"),"mode":event.get("mode"),
             "model":model.get("model_name"),"model_version":model.get("model_version"),
             "segments":output,
-            "note":"Model estimates are predictions of measurable outcomes, not calibrated player-skill scores. Recommendations are grounded in the measured values for this replay."}
+            "note":"Model estimates are predictions of measurable outcomes, not calibrated player-skill scores. Strengths and weaknesses are objective segment-level indicators; recommendations are grounded in the measured values for this replay."}
 
 
 def main():
