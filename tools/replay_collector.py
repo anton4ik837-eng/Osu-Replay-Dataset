@@ -63,7 +63,9 @@ def load_consent(path):
         uid = row.get("user_id")
         if not isinstance(uid, int) or uid <= 0:
             continue
-        if row.get("consent") is not True or not row.get("consent_date"):
+        if (row.get("consent") is not True or not row.get("consent_date")
+                or row.get("consent_scope") != "replay_download_and_ml_training"
+                or row.get("consent_withdrawn") is True):
             continue
         modes = [m for m in row.get("modes", ["osu", "mania"]) if m in MODES]
         if modes:
