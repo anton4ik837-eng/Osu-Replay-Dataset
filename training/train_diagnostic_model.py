@@ -113,7 +113,15 @@ def rising_edges(event, mode, keys):
     return times, lanes, coords, intervals, switches
 
 
-def feature_vector(event, beatmap, objects, start, end):
+def bucket_frames(event):
+    result={}
+    for frame in event.get("frames") or []:
+        if finite(frame.get("time")):
+            result.setdefault(int(float(frame["time"])//8000),[]).append(frame)
+    return result
+
+
+def feature_vector(event, beatmap, objects, start, end, frame_subset=None):
     mode = event["mode"]
     keys = beatmap.get("keys") or 0
     local = [o for o in objects if start <= float(o.get("time", -1)) < end]
@@ -142,19 +150,19 @@ def feature_vector(event, beatmap, objects, start, end):
         lane_changes = sum(a != b for a,b in zip(cols, cols[1:])) / max(len(cols)-1, 1)
     jump_med, jump_iqr, jump_cv = stats(jump)
 
-    all_times, all_lanes, all_coords, frame_intervals, switches = rising_edges(event, mode, keys)
-    press_times = [t for t in all_times if start <= t < end]
+    if frame_subset is None:
+        frame_subset = [f for f in (event.get("frames") or [])
+                        if finite(f.get("time")) and start <= float(f["time"]) < end]
+    all_times, all_lanes, all_coords, frame_intervals, switches = rising_edges({"frames":frame_subset}, mode, keys)
+    press_times = all_times
     press_gaps = [b-a for a,b in zip(press_times, press_times[1:]) if b > a]
     pg_med, pg_iqr, pg_cv = stats(press_gaps)
-    frame_subset = [f for f in (event.get("frames") or [])
-                    if finite(f.get("time")) and start <= float(f["time"]) < end]
     local_intervals = [float(f["interval"]) for f in frame_subset
                        if finite(f.get("interval")) and float(f["interval"]) > 0]
-    coord_times = [p[0] for p in all_coords if start <= p[0] < end]
-    coords = [(x,y) for t,x,y in all_coords if start <= t < end]
+    coords = [(x,y) for t,x,y in all_coords]
     steps, speeds = [], []
     for a,b in zip(all_coords, all_coords[1:]):
-        if start <= b[0] < end and b[0] > a[0]:
+        if b[0] > a[0]:
             dt = (b[0]-a[0])/1000.0
             dist = math.hypot(b[1]-a[1], b[2]-a[2])/512.0
             steps.append(dist)
@@ -227,6 +235,7 @@ def build_dataset(root):
         objects=beatmap.get("objects") or []
         if not rows or not objects:
             counts["skipped"]+=1; continue
+        frame_bins=bucket_frames(event)
         row_by_bin={}
         for row in rows:
             if finite(row.get("time")):
@@ -240,7 +249,7 @@ def build_dataset(root):
         replay_samples=0
         for bucket in range(max_bin+1):
             start,end=bucket*8000,(bucket+1)*8000
-            result=feature_vector(event,beatmap,objects,start,end)
+            result=feature_vector(event,beatmap,objects,start,end,frame_bins.get(bucket,[]))
             if result is None:
                 continue
             vec,radius,local=result
@@ -346,9 +355,10 @@ def predict_report(event, match, beatmap, model):
     weights={k:np.asarray(v,dtype=float) for k,v in model["weights"].items()}
     active=model.get("target_names") or []
     output=[]
+    frame_bins=bucket_frames(event)
     for bucket in range(int(max(float(o.get("time",0)) for o in objects)//8000)+1):
         start,end=bucket*8000,(bucket+1)*8000
-        result=feature_vector(event,beatmap,objects,start,end)
+        result=feature_vector(event,beatmap,objects,start,end,frame_bins.get(bucket,[]))
         local_rows=[r for r in rows if finite(r.get("time")) and start<=float(r["time"])<end]
         if result is None or len(local_rows)<5:
             continue
