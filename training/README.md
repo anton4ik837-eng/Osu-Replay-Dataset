@@ -23,6 +23,24 @@ Defaults require at least 20 labelled training examples and 5 validation and tes
 
 Do not call the model trained until independent test metrics beat the baseline. Synthetic data is not training data.
 
-## Current status
+## Experimental model available
 
-There are raw replays but no extracted feature JSON, reviewed labels, or populated splits yet. A real training run is therefore correctly blocked until the parser and annotation stages are ready.
+The repository now builds a usable unsupervised replay-behaviour prototype from parsed event sequences:
+
+- `models/replay-encoder.json`: neural sequence encoder trained without skill labels.
+- `models/replay-reference-index.json`: normalized embeddings and observable replay statistics for reference replays.
+- `training/analyze_replay.py`: builds the index or compares a new parsed replay with its nearest same-mode neighbours.
+
+Build the index:
+
+    python training/analyze_replay.py --build-index
+
+Analyse an extracted replay event file:
+
+    python training/analyze_replay.py --event-file processed/events/std_000001.json
+
+The output includes measurable frame/cursor/button statistics and nearest-neighbour similarity. Similarity is not a skill score, rank, accuracy estimate, or proof that one player is better. Standard aim quality, hit timing, reading, streams and bursts still require verified beatmap matching and reviewed labels.
+
+## Supervised skill scorer status
+
+The six-target supervised MLP remains blocked until feature extraction, human-reviewed labels, and player-disjoint train/validation/test splits exist. Do not treat the experimental behaviour encoder as a calibrated skill model.
