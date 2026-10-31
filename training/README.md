@@ -23,6 +23,21 @@ Defaults require at least 20 labelled training examples and 5 validation and tes
 
 Do not call the model trained until independent test metrics beat the baseline. Synthetic data is not training data.
 
+## Replay result evaluator
+
+The event extractor now preserves the score header from each `.osr` file without exporting player-identifying fields:
+
+- official accuracy and rank (when available);
+- 300/100/50/Geki/Katu/miss counts;
+- total score, max combo, full-combo flag, pass state, and mods;
+- ruleset-aware accuracy fallback when the parser does not provide accuracy.
+
+Run the lightweight evaluator (Python standard library only):
+
+    python training/evaluate_replay.py --event-file processed/events/std_000001.json
+
+It reports the recorded score outcome plus descriptive key-press timing statistics. These are facts about that play, not a model-generated estimate of the player's general skill. Aim error and hit offsets still require the exact matching beatmap.
+
 ## Experimental model available
 
 The repository now builds a usable unsupervised replay-behaviour prototype from parsed event sequences:
@@ -39,8 +54,8 @@ Analyse an extracted replay event file:
 
     python training/analyze_replay.py --event-file processed/events/std_000001.json
 
-The output includes measurable frame/cursor/button statistics and nearest-neighbour similarity. Similarity is not a skill score, rank, accuracy estimate, or proof that one player is better. Standard aim quality, hit timing, reading, streams and bursts still require verified beatmap matching and reviewed labels.
+The output includes the recorded score result, measurable frame/cursor/button statistics, and nearest-neighbour similarity. Similarity is behavioural resemblance, not a skill score or proof that one player is better. For a compact score-result report, use `training/evaluate_replay.py`. Standard aim quality, hit timing, reading, streams and bursts still require verified beatmap matching and reviewed labels.
 
 ## Supervised skill scorer status
 
-The six-target supervised MLP remains blocked until feature extraction, human-reviewed labels, and player-disjoint train/validation/test splits exist. Do not treat the experimental behaviour encoder as a calibrated skill model.
+The six-target supervised MLP remains blocked until feature extraction, human-reviewed labels, and player-disjoint train/validation/test splits exist. The current evaluator can report what happened in a play, but it does not yet rate a player's general aim, reading, timing, stream, or burst skill.
