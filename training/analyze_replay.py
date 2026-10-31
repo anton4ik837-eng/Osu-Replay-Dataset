@@ -131,6 +131,8 @@ def build_index(root, encoder_path, output):
         matrix = frame_matrix(event)
         entries.append({
             "replay_id": event["replay_id"], "mode": event["mode"],
+            "beatmap_id": event.get("beatmap_id"), "beatmap_md5": event.get("beatmap_md5"),
+            "duration_ms": event.get("duration_ms"),
             "embedding": encode(matrix, model).tolist(),
             "metrics": metrics(event, matrix),
             "score_result": score_result(event),
@@ -175,6 +177,7 @@ def query_index(event_path, index_path, encoder_path, limit=5):
     candidates.sort(key=lambda x: x["similarity"], reverse=True)
     return {
         "replay_id": event["replay_id"], "mode": event["mode"],
+        "beatmap_id": event.get("beatmap_id"), "beatmap_md5": event.get("beatmap_md5"),
         "model": "Replay Lab neural behaviour encoder 0.1.0",
         "metrics": metrics(event, matrix),
         "score_result": score_result(event),
