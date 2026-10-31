@@ -17,7 +17,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-API = "https://osu.ppy.sh/api/v2"
+API = "https://osu.ppy.sh/api/v2"\nAPP_BEATMAP_PROXY = "https://osu-daily-tracker-oauth.anton4ik837.workers.dev/api/me/beatmapset-by-checksum"
 DOWNLOADS = (
     lambda set_id: (f"https://osu.ppy.sh/beatmapsets/{set_id}/download", True),
     lambda set_id: (f"https://catboy.best/d/{set_id}", False),
@@ -194,6 +194,23 @@ def parse_osu(raw, filename):
     }
 
 
+def download_osz_by_checksum(checksum, token=None):
+    if token:
+        beatmap = lookup(checksum, token)
+        if not beatmap or not beatmap.get("beatmapset_id"):
+            return None
+        return download_osz(beatmap["beatmapset_id"], token)
+    url = APP_BEATMAP_PROXY + "?" + urllib.parse.urlencode({"checksum": checksum})
+    try:
+        raw, _ = request(url, {"Accept": "application/octet-stream", "User-Agent": "OsuReplayDataset/1.0"})
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", "replace")[:240]
+        raise RuntimeError(f"app beatmap proxy HTTP {error.code}: {detail}") from error
+    if raw[:2] != b"PK":
+        raise RuntimeError("app beatmap proxy did not return an .osz archive: " + raw[:240].decode("utf-8", "replace"))
+    return raw
+
+
 def load_local_maps(map_dir):
     if not map_dir or not map_dir.exists():
         return {}
@@ -246,7 +263,7 @@ def main():
     if missing and client_id and client_secret:
         token = oauth_token(client_id, client_secret)
     elif missing:
-        print("NOTICE: osu! OAuth secrets are not configured; only local .osu/.osz files can be joined.")
+        print("NOTICE: osu! OAuth secrets are not configured; will use the same checksum-download proxy as Replay Lab.")
 
     joined = already = not_found = failed = 0
     for checksum, replay_rows in checksums.items():
@@ -257,12 +274,11 @@ def main():
         source = local.get(checksum)
         if source is None and token:
             try:
-                beatmap = lookup(checksum, token)
-                if not beatmap or not beatmap.get("beatmapset_id"):
+                archive_bytes = download_osz_by_checksum(checksum, token)
+                if archive_bytes is None:
                     not_found += 1
                     print("NOT_FOUND", checksum)
                     continue
-                archive_bytes = download_osz(beatmap["beatmapset_id"], token)
                 with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
                     for name in archive.namelist():
                         if not name.lower().endswith(".osu"):
