@@ -1,0 +1,39 @@
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+import replay_collector as collector
+
+
+class ReplayCollectorTests(unittest.TestCase):
+    def test_consent_registry_filters_non_opted_in_and_invalid_modes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "consent.json"
+            path.write_text(json.dumps({"players": [
+                {"user_id": 10, "consent": True, "consent_date": "2026-10-01",
+                 "modes": ["osu", "mania", "taiko"]},
+                {"user_id": 11, "consent": False, "consent_date": "2026-10-01"},
+                {"user_id": 0, "consent": True, "consent_date": "2026-10-01"},
+            ]}))
+            rows = collector.load_consent(path)
+            self.assertEqual(rows, [{"user_id": 10, "modes": ["osu", "mania"]}])
+
+    def test_replay_ids_are_sequential_and_mode_specific(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "std_000003.osr").write_bytes(b"x")
+            (folder / "std_000001.osr").write_bytes(b"x")
+            (folder / "mania_000099.osr").write_bytes(b"x")
+            self.assertEqual(collector.next_id(folder, "std_"), 4)
+            self.assertEqual(collector.next_id(folder, "mania_"), 100)
+
+    def test_mode_mapping_is_explicit(self):
+        self.assertEqual(collector.MODES["osu"], ("standard", "std_", 0))
+        self.assertEqual(collector.MODES["mania"], ("mania", "mania_", 3))
+
+
+if __name__ == "__main__":
+    unittest.main()
