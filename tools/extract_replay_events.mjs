@@ -14,7 +14,7 @@ const INPUTS = [
   { dir: path.join(ROOT, 'replays', 'mania'), prefix: 'mania_', mode: 'mania', byte: 3 },
 ];
 const OUTPUT = path.join(ROOT, 'processed', 'events');
-const PARSER_VERSION = 'osu-parsers-4.1.7-events-v2';
+const PARSER_VERSION = 'osu-parsers-4.1.7-events-v3';
 const PLAYER_SALT = process.env.REPLAY_PLAYER_SALT || '';
 
 function finite(value) {
@@ -23,6 +23,16 @@ function finite(value) {
 }
 
 function readButtonState(frame) {
+  const raw = Number(frame?.buttonState);
+  if (Number.isFinite(raw)) {
+    return {
+      left1: Boolean(raw & 1),
+      right1: Boolean(raw & 2),
+      left2: Boolean(raw & 4),
+      right2: Boolean(raw & 8),
+      smoke: Boolean(raw & 16),
+    };
+  }
   const state = frame?.buttonState;
   if (!state || typeof state !== 'object') return null;
   const result = {};
