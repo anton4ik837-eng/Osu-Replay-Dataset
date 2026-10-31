@@ -27,9 +27,10 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -r training/requirements.txt
-      - run: python -m py_compile training/train_model.py training/pretrain_encoder.py
+      - run: python -m py_compile training/train_model.py training/pretrain_encoder.py training/create_player_splits.py
       - run: python training/train_model.py --help
       - run: python training/pretrain_encoder.py --help
+      - run: python training/create_player_splits.py --help
       - run: python -m unittest discover -s training/tests -v
 
   extract-replay-events:
