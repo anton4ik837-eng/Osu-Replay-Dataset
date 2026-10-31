@@ -118,6 +118,11 @@ def prepare_batch(inbox: Path, repo: Path, wait_seconds: float, write_files: boo
     added: list[tuple[Path, Path, str]] = []
     duplicates: list[tuple[Path, str]] = []
     for src in files:
+        # Keep each Git commit small; watch mode will pick up the next batch
+        # on the following polling cycle.
+        if len(added) >= 5:
+            print("Достигнут лимит пакета: 5 новых реплеев. Остальные будут обработаны следующим циклом.")
+            break
         if not stable(src, wait_seconds):
             print(f"ПРОПУСК (файл ещё записывается или пуст): {src.name}")
             continue
