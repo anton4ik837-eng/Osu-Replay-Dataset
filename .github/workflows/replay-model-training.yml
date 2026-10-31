@@ -50,9 +50,10 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Rebase before staging generated files; pull --rebase refuses a dirty index.
+          git pull --rebase origin main
           git add processed/events/
           if ! git diff --cached --quiet; then
-            git pull --rebase origin main
             git commit -m "Extract replay frame events"
             git push
           else
