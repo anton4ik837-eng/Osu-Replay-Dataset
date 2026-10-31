@@ -1,3 +1,4 @@
+# OAuth credentials are supplied through repository Actions secrets.
 name: Standard replay map-aligned features
 
 on:
