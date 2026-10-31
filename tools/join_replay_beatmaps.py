@@ -196,10 +196,12 @@ def parse_osu(raw, filename):
 
 def download_osz_by_checksum(checksum, token=None):
     if token:
-        beatmap = lookup(checksum, token)
-        if not beatmap or not beatmap.get("beatmapset_id"):
-            return None
-        return download_osz(beatmap["beatmapset_id"], token)
+        try:
+            beatmap = lookup(checksum, token)
+            if beatmap and beatmap.get("beatmapset_id"):
+                return download_osz(beatmap["beatmapset_id"], token)
+        except Exception as error:
+            print("NOTICE: direct osu! download failed; trying Replay Lab proxy:", str(error)[:160])
     url = APP_BEATMAP_PROXY + "?" + urllib.parse.urlencode({"checksum": checksum})
     try:
         raw, _ = request(url, {"Accept": "application/octet-stream", "User-Agent": "OsuReplayDataset/1.0"})
