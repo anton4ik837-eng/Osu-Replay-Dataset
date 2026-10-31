@@ -1,5 +1,4 @@
 name: Replay model training checks
-# Event extraction is serialized to prevent concurrent pushes to main.
 
 on:
   push:
@@ -15,6 +14,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: replay-model-pipeline-main
+  cancel-in-progress: false
+
 jobs:
   validate:
     runs-on: ubuntu-latest
@@ -24,8 +27,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -r training/requirements.txt
-      - run: python -m py_compile training/train_model.py
+      - run: python -m py_compile training/train_model.py training/pretrain_encoder.py
       - run: python training/train_model.py --help
+      - run: python training/pretrain_encoder.py --help
       - run: python -m unittest discover -s training/tests -v
 
   extract-replay-events:
@@ -38,6 +42,8 @@ jobs:
       - name: Install replay parser
         run: npm install --no-save osu-parsers@4.1.7 osu-classes@3.1.0
       - name: Extract privacy-minimised replay events
+        env:
+          REPLAY_PLAYER_SALT: ${{ secrets.REPLAY_PLAYER_SALT }}
         run: node tools/extract_replay_events.mjs
       - name: Commit extracted events
         run: |
@@ -45,8 +51,36 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add processed/events/
           if ! git diff --cached --quiet; then
+            git pull --rebase origin main
             git commit -m "Extract replay frame events"
             git push
           else
             echo "No new or changed replay event files."
+          fi
+
+  pretrain-encoder:
+    needs: [validate, extract-replay-events]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install training dependencies
+        run: python -m pip install -r training/requirements.txt
+      - name: Pretrain self-supervised replay encoder
+        run: python training/pretrain_encoder.py --data-root . --output models/replay-encoder.json --epochs 80
+      - name: Commit encoder artifact
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git pull --rebase origin main
+          git add models/replay-encoder.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Pretrain replay event encoder"
+            git push
+          else
+            echo "Encoder artifact unchanged."
           fi
