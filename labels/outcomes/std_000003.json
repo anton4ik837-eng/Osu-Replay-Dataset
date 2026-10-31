@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "replay_id": "std_000003",
+  "mode": "standard",
+  "label_type": "observed_score_outcome",
+  "source": "osu_replay_score_header",
+  "targets": {
+    "accuracy_percent": 85.777778,
+    "passed": false,
+    "rank": "F",
+    "max_combo": 117,
+    "miss_count": 24,
+    "judgement_count_total": 600
+  },
+  "validation": {
+    "judgement_counts_sum_matches_total_hits": true,
+    "total_hits": 600,
+    "accuracy_is_fraction": true
+  },
+  "skill_targets": {
+    "timing_level": null,
+    "rhythm_stability": null,
+    "aim_control": null,
+    "reading_consistency": null,
+    "stream_stability": null,
+    "burst_control": null
+  },
+  "skill_annotation_status": "pending_verified_beatmap_and_timing_evidence",
+  "confidence": "high",
+  "evidence": "Observed score-header values only. These outcomes are ground truth for this play, not skill ratings; skill targets intentionally remain null."
+}
