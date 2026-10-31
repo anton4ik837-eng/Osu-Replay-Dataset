@@ -59,3 +59,17 @@ The output includes the recorded score result, measurable frame/cursor/button st
 ## Supervised skill scorer status
 
 The six-target supervised MLP remains blocked until feature extraction, human-reviewed labels, and player-disjoint train/validation/test splits exist. The current evaluator can report what happened in a play, but it does not yet rate a player's general aim, reading, timing, stream, or burst skill.
+
+## Evidence-based replay coach (experimental)
+
+Run a replay report:
+
+    python training/coach_replay.py --event-file processed/events/std_000001.json
+
+Optionally save the JSON report:
+
+    python training/coach_replay.py --event-file processed/events/std_000001.json --output reports/std_000001.json
+
+The coach summarizes the recorded score, press-onset intervals, their variability, long gaps, and changes between 8-second sections. It separates observed strengths from weaker areas and attaches the measurements used for each conclusion. Chords count as one onset. Recommendations are deliberately conservative and ask for beatmap review when a cause cannot be identified from the replay alone.
+
+This is a rules-based, evidence-backed coach, not the supervised neural skill model. It does not claim to measure aim accuracy, true hit offsets, reading difficulty, or stream/burst skill without a verified beatmap join. It does not use rank or accuracy alone as a diagnosis. The report's section comparisons are within this replay, not calibrated comparisons against all players.
