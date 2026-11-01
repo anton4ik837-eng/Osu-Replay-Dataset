@@ -190,10 +190,10 @@ jobs:
               champion.write_bytes(current.read_bytes())
               print("Preserved pre-existing model as historical champion.")
           state_path.parent.mkdir(parents=True, exist_ok=True)
-          state_path.write_text(json.dumps({"training_cycles": cycle, "comparison_due_at": 6}, indent=2) + "\\n")
+          state_path.write_text(json.dumps({"training_cycles": cycle, "comparison_due_at": 6}, indent=2) + "\n")
           print(f"Evaluator training cycle: {cycle}/6")
           with open(__import__("os").environ["GITHUB_OUTPUT"], "a") as output:
-              output.write(f"cycle={cycle}\\n")
+              output.write(f"cycle={cycle}\n")
           PY
       - name: Publish initial evaluator during learning cycles 1-5
         if: steps.train-diagnostic.outcome == 'success' && steps.training-cycle.outputs.cycle < 6
