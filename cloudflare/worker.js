@@ -435,7 +435,7 @@ async function runNightScheduler(env) {
     const windowDate=cfg.start_time<cfg.end_time||local.clock>=cfg.start_time?local.date:
       localClockParts(new Date(now-86400000),cfg.timezone).date;
     const runs=await githubWorkflowRuns(env);
-    const nightly=runs.filter(run=>String(run.name||"").toLowerCase().includes("nightly ai training"));
+    const nightly=runs.filter(run=>String(run.display_title||"").toLowerCase().includes("nightly ai training"));
     const latest=nightly.sort((a,b)=>new Date(b.created_at)-new Date(a.created_at))[0];
     if (!latest) {
       if (cfg.last_window_date===windowDate) return;
@@ -444,7 +444,7 @@ async function runNightScheduler(env) {
         .bind(windowDate,iso,iso).run();
       return;
     }
-    if (latest.status!=="completed") return;
+    if (latest.status!=="completed") return;\n    if (latest.conclusion!=="success") {\n      await env.DB.prepare("UPDATE night_training_schedule SET last_run_id=?,updated_at=? WHERE id=1").bind(String(latest.id),iso).run();\n      return;\n    }
     if (cfg.last_run_id===String(latest.id)) {
       if (cfg.last_window_date!==windowDate) {
         await env.DB.prepare("UPDATE night_training_schedule SET last_window_date=?,last_dispatch_at=NULL,last_run_id=NULL WHERE id=1")
