@@ -3,6 +3,10 @@ name: Server-side opted-in replay collection
 on:
   schedule:
     - cron: "17 */6 * * *"
+  push:
+    paths:
+      - "tools/replay_collector.py"
+      - ".github/workflows/server-replay-collector.yml"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -48,8 +52,13 @@ jobs:
           REPLAY_CONSENT_TOKEN: ${{ secrets.REPLAY_CONSENT_TOKEN }}
         run: |
           FLAGS="--download"
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
+          # Only scheduled runs download. Manual runs default to dry-run;
+          # code/workflow pushes also run a safe diagnostic dry-run.
+          if [ "${{ github.event_name }}" != "schedule" ]; then
             FLAGS=""
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "false" ]; then
+              FLAGS="--download"
+            fi
           fi
           python tools/replay_collector.py --consent-url "$REPLAY_CONSENT_URL" --consent-token "$REPLAY_CONSENT_TOKEN" --state-file metadata/replay_collector_state.json --manifest-file "$RUNNER_TEMP/replay-manifest.json" --limit 30 --max-downloads 25 $FLAGS
       - name: Commit new replay files and collector state
