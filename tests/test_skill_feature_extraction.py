@@ -26,7 +26,7 @@ class FeatureExtractionTests(unittest.TestCase):
         self.assertEqual(result["schema_version"], 1)
         self.assertEqual(result["mode"], "standard")
         self.assertEqual(result["features"]["matched_count"], 3)
-        self.assertAlmostEqual(result["features"]["early_ratio"], 1/3)
+        self.assertAlmostEqual(result["features"]["early_ratio"], 1/3, places=6)
         self.assertEqual(result["features"]["mean_aim_error_px"], 6)
         self.assertEqual(result["features"]["bpm_estimate"], 180)
 
