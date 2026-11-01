@@ -45,6 +45,10 @@ def request(url, token=None, data=None, binary=False, api_version=None):
             # Let the download loop classify 404 as unavailable and continue.
             if exc.code == 404:
                 raise
+            if exc.code == 429 and attempt == 4:
+                # Preserve HTTPError so the collector can stop cleanly and save
+                # any replays already downloaded in this batch.
+                raise
             if exc.code not in (429, 500, 502, 503, 504) or attempt == 4:
                 # Surface safe upstream diagnostics in Actions logs. Never print
                 # request headers or credentials; redact the bearer token from body.
@@ -140,7 +144,7 @@ def main():
                     help="scores to inspect per player and mode (1-100)")
     ap.add_argument("--types", nargs="+", choices=["best", "recent"],
                     default=["best", "recent"])
-    ap.add_argument("--delay", type=float, default=1.0)
+    ap.add_argument("--delay", type=float, default=2.0)
     ap.add_argument("--download", action="store_true",
                     help="actually download replay files; otherwise discovery-only")
     ap.add_argument("--max-downloads", type=int, default=25)
@@ -180,6 +184,7 @@ def main():
     token = get_token(client_id, client_secret)
 
     candidates, errors = [], 0
+    rate_limited = False
     for player in players:
         for mode in player["modes"]:
             for score_type in args.types:
@@ -189,6 +194,7 @@ def main():
                     print(f"API_ERROR mode={mode} type={score_type} HTTP={exc.code}")
                     errors += 1
                     if exc.code in (401, 403, 429):
+                        rate_limited = exc.code == 429
                         break
                     continue
                 for score in scores if isinstance(scores, list) else []:
@@ -197,6 +203,10 @@ def main():
                         continue
                     candidates.append((sid, mode, score_type, player["user_id"]))
                 time.sleep(max(0.5, args.delay))
+            if rate_limited:
+                break
+        if rate_limited:
+            break
 
     unique = {}
     for item in candidates:
@@ -248,7 +258,8 @@ def main():
                 failures += 1
                 print(f"DOWNLOAD_ERROR score={sid} HTTP={exc.code}")
                 if exc.code == 429:
-                    time.sleep(max(10.0, args.delay * 10))
+                    print("RATE_LIMIT_STOP: preserving this batch and stopping further requests.")
+                    break
         except (OSError, ValueError) as exc:
             failures += 1
             print(f"DOWNLOAD_ERROR score={sid} reason={exc}")
