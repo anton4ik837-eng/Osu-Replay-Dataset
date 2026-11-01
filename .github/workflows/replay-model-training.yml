@@ -1,5 +1,5 @@
 name: Replay model training checks
-run-name: ${{ inputs.nightly == 'true' && 'Nightly AI training cycle' || 'Manual AI training' }}
+run-name: ${{ inputs.nightly == true && 'Nightly AI training cycle' || 'Manual AI training' }}
 
 on:
   push:
