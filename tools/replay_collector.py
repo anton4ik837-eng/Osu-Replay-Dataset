@@ -23,7 +23,7 @@ MODES = {"osu": ("standard", "std_", 0), "mania": ("mania", "mania_", 3)}
 def next_id(directory, prefix):
     """Find the next numeric ID, including files with a digest suffix."""
     pattern = re.compile(
-        rf"^{re.escape(prefix)}(\\d{{6}})(?:_[a-f0-9]{{12}})?\\.osr$",
+        rf"^{re.escape(prefix)}(\d{{6}})(?:_[a-f0-9]{{12}})?\.osr$",
         re.I,
     )
     highest = 0
