@@ -1,0 +1,77 @@
+name: Experimental replay diagnostic model v1
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - experimental/new-diagnostic-model
+    paths:
+      - "training/train_experimental_diagnostic_model.py"
+      - "training/tests/test_experimental_trainer.py"
+      - ".github/workflows/experimental-replay-model-training.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: experimental-replay-model-v1
+  cancel-in-progress: false
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout experimental model branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Checkout latest accumulated replay dataset from main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: main-data
+          sparse-checkout: |
+            processed/events
+            processed/matched
+            processed/beatmaps
+      - name: Use latest replay dataset snapshot
+        run: |
+          mkdir -p processed
+          cp -a main-data/processed/events processed/
+          cp -a main-data/processed/matched processed/
+          cp -a main-data/processed/beatmaps processed/
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install training dependencies
+        run: python -m pip install -r training/requirements.txt
+      - name: Run experimental model tests
+        run: python -m unittest training.tests.test_experimental_trainer -v
+      - name: Train independent model from random initialization
+        run: |
+          python training/train_experimental_diagnostic_model.py \
+            --data-root . \
+            --output models/experimental/replay-diagnostic-model-v1.json \
+            --segments-output processed/experimental-diagnostic-segments.jsonl \
+            --report-output models/experimental/training-report.json \
+            --epochs 600 --trials 5 --seed 42
+      - name: Archive experimental model and report
+        uses: actions/upload-artifact@v4
+        with:
+          name: experimental-replay-diagnostic-v1-${{ github.run_id }}
+          path: |
+            models/experimental/
+            processed/experimental-diagnostic-segments.jsonl
+          if-no-files-found: error
+          retention-days: 90
+      - name: Commit experimental checkpoint to this branch only
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+users.noreply.github.com"
+          git add models/experimental/ processed/experimental-diagnostic-segments.jsonl
+          if ! git diff --cached --quiet; then
+            git commit -m "Archive experimental diagnostic model v1 training"
+            git push origin HEAD:${{ github.ref_name }}
+          else
+            echo "No experimental artifacts to commit."
+          fi
