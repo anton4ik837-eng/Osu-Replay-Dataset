@@ -127,7 +127,14 @@ jobs:
           request = urllib.request.Request(
               "https://osu-daily-tracker-oauth.anton4ik837.workers.dev/api/internal/replay-files",
               data=body,
-              headers={"Authorization": "Bearer " + os.environ["REPLAY_CONSENT_TOKEN"], "Content-Type": "application/json"},
+              headers={
+                  "Authorization": "Bearer " + os.environ["REPLAY_CONSENT_TOKEN"],
+                  "Content-Type": "application/json",
+                  "Accept": "application/json",
+                  # Match the explicit server-side UA used by the collector's
+                  # osu!/consent requests; Cloudflare can block urllib defaults.
+                  "User-Agent": "OsuReplayDatasetCollector/1.0 (+https://github.com/anton4ik837-eng/Osu-Replay-Dataset)",
+              },
               method="POST",
           )
           try:
