@@ -75,7 +75,7 @@ jobs:
           TELEMETRY_INGEST_TOKEN: ${{ secrets.TELEMETRY_INGEST_TOKEN }}
         run: |
           python - <<'PY'
-          import json, os, urllib.request
+          import json, os, urllib.request, urllib.error
           with open('models/training-telemetry.json', encoding='utf-8') as stream:
               saved = json.load(stream)
           latest = saved.get('latest') or {}
@@ -84,7 +84,12 @@ jobs:
               raise SystemExit('No saved epoch history found; refusing to publish empty chart data.')
           payload = {'event':'completed','run_id':str(latest.get('run_id') or ''),'run_attempt':int(latest.get('run_attempt') or 1),'trial':1,'cycle':latest.get('cycle'),'epoch':latest.get('epoch'),'total_epochs':latest.get('total_epochs'),'best_epoch':latest.get('best_epoch'),'train_loss':history[-1].get('train_loss'),'validation_loss':latest.get('validation_loss'),'started_at':latest.get('started_at'),'run_url':latest.get('run_url'),'replay_count':latest.get('replay_count'),'segment_count':latest.get('segment_count'),'warm_started':latest.get('warm_started'),'epoch_history':history}
           request = urllib.request.Request(os.environ['TELEMETRY_URL'].rstrip('/')+'/api/telemetry', data=json.dumps(payload).encode(), headers={'Content-Type':'application/json','Authorization':'Bearer '+os.environ['TELEMETRY_INGEST_TOKEN']}, method='POST')
-          with urllib.request.urlopen(request, timeout=20) as response:
-              print(response.read().decode())
+          try:
+              with urllib.request.urlopen(request, timeout=20) as response:
+                  print(response.read().decode())
+          except urllib.error.HTTPError as error:
+              print('Worker response status:', error.code)
+              print('Worker response body:', error.read().decode('utf-8', errors='replace')[:2000])
+              raise
           print('Published '+str(len(history))+' real training epochs for run '+payload['run_id']+'.')
           PY
