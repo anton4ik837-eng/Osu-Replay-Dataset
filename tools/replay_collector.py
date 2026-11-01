@@ -114,6 +114,7 @@ def get_scores(user_id, mode, score_type, token, limit):
 def safe_download(score_id, mode, token, legacy_score_id=None):
     # Stable scores expose a separate legacy_score_id. The ruleset-qualified
     # endpoint must receive that ID; lazer scores use their regular score ID.
+    # See the osu! API v2 Score schema for the legacy_score_id distinction.
     if legacy_score_id:
         url = f"{API}/scores/{mode}/{urllib.parse.quote(str(legacy_score_id), safe='')}/download"
     else:
