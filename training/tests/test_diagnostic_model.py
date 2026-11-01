@@ -136,6 +136,31 @@ class DiagnosticModelTests(unittest.TestCase):
         self.assertAlmostEqual(targets["hold_release_miss_rate"], .5)
 
 
+    def test_player_split_balances_independent_groups(self):
+        samples = []
+        groups = {}
+        for index in range(20):
+            replay_id = f"replay_{index:03d}"
+            group = f"player_hash_{index:03d}"
+            groups[group] = {"ids": [replay_id], "modes": {"standard": 1, "mania": 0}}
+            samples.append({
+                "replay_id": replay_id, "group": group, "mode": "standard",
+                "targets": {"timing_abs_median_ms": float(index)}
+            })
+        splits, player_disjoint = dm.split_groups(samples, groups, seed=42)
+        self.assertTrue(player_disjoint)
+        split_groups = {
+            name: {sample["group"] for sample in rows}
+            for name, rows in splits.items()
+        }
+        self.assertGreaterEqual(len(split_groups["validation"]), 2)
+        self.assertGreaterEqual(len(split_groups["test"]), 2)
+        self.assertGreaterEqual(len(split_groups["train"]), 10)
+        self.assertEqual(sum(map(len, split_groups.values())), len(groups))
+        self.assertFalse(split_groups["train"] & split_groups["validation"])
+        self.assertFalse(split_groups["train"] & split_groups["test"])
+        self.assertFalse(split_groups["validation"] & split_groups["test"])
+
     def test_optimizer_learns_synthetic_regression(self):
         rng = np.random.default_rng(7)
         x = rng.normal(size=(240, 6))
