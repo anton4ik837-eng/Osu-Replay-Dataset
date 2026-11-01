@@ -30,6 +30,33 @@ class FeatureExtractionTests(unittest.TestCase):
         self.assertEqual(result["features"]["mean_aim_error_px"], 6)
         self.assertEqual(result["features"]["bpm_estimate"], 180)
 
+
+    def test_mania_chords_count_as_single_onsets(self):
+        rows = [
+            {"time": 0, "offset_ms": 1},
+            {"time": 0, "offset_ms": -1},
+            {"time": 100, "offset_ms": 2},
+            {"time": 200, "offset_ms": -2},
+            {"time": 200, "offset_ms": 1},
+            {"time": 300, "offset_ms": 0},
+            {"time": 400, "offset_ms": 1},
+        ]
+        streams, bursts = run_groups(rows)
+        self.assertEqual(len(streams), 1)
+        self.assertEqual(len(streams[0]), 7)
+        self.assertEqual(bursts, [])
+
+    def test_two_onset_burst_with_chord(self):
+        rows = [
+            {"time": 0, "offset_ms": 1},
+            {"time": 0, "offset_ms": -1},
+            {"time": 100, "offset_ms": 2},
+        ]
+        streams, bursts = run_groups(rows)
+        self.assertEqual(streams, [])
+        self.assertEqual(len(bursts), 1)
+        self.assertEqual(len(bursts[0]), 3)
+
     def test_rejects_non_exact_join(self):
         with self.assertRaises(ValueError):
             extract({"match_method": "fuzzy", "beatmap_md5": "abc"}, {"beatmap_md5": "abc"})
