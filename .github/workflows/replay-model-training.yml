@@ -179,8 +179,11 @@ jobs:
           if [ -f models/replay-diagnostic-last-trained.json ]; then
             INIT_ARGS+=(--init-model models/replay-diagnostic-last-trained.json)
             echo "Continuing from the previous training checkpoint."
+          elif [ -f models/replay-diagnostic-model.json ]; then
+            INIT_ARGS+=(--init-model models/replay-diagnostic-model.json)
+            echo "Seeding the first continued cycle from the currently published evaluator."
           else
-            echo "No previous training checkpoint; initializing the evaluator."
+            echo "No previous evaluator checkpoint; initializing the evaluator."
           fi
           python training/train_diagnostic_model.py --data-root . --output models/replay-diagnostic-model.candidate.json --segments-output processed/diagnostic_segments.jsonl --epochs 600 "${INIT_ARGS[@]}"
       - name: Save weights for the next training cycle
