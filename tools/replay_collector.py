@@ -20,21 +20,6 @@ TOKEN_URL = "https://osu.ppy.sh/oauth/token"
 MODES = {"osu": ("standard", "std_", 0), "mania": ("mania", "mania_", 3)}
 
 
-def next_id(directory, prefix):
-    """Find the next numeric ID, including files with a digest suffix."""
-    pattern = re.compile(
-        rf"^{re.escape(prefix)}(\d{{6}})(?:_[a-f0-9]{{12}})?\.osr$",
-        re.I,
-    )
-    highest = 0
-    if directory.exists():
-        for path in directory.iterdir():
-            match = pattern.fullmatch(path.name)
-            if match:
-                highest = max(highest, int(match.group(1)))
-    return highest + 1
-
-
 def request(url, token=None, data=None, binary=False, api_version=None):
     body = json.dumps(data).encode() if data is not None else None
     headers = {
@@ -290,13 +275,9 @@ def main():
                 continue
             directory = Path("replays") / folder
             directory.mkdir(parents=True, exist_ok=True)
-            # Use the same 32-hex ID format already accepted by the replay
-            # extractor and used by the parallel anonymised ingestion service.
-            # Content-derived names avoid sequential-allocation races.
-            number = next_id(directory, prefix)
-            # Keep the established numeric prefix and append a digest to avoid
-            # collisions. next_id() includes old suffixed names, so IDs advance.
-            destination = directory / f"{prefix}{number:06d}_{digest[:12]}.osr"
+            # Content-addressed names match the parallel ingestion service and
+            # avoid sequential ID races between independent collectors.
+            destination = directory / replay_filename(prefix, digest)
             if destination.exists():
                 duplicates += 1
                 continue
