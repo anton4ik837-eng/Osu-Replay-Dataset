@@ -41,6 +41,10 @@ def request(url, token=None, data=None, binary=False, api_version=None):
             with urllib.request.urlopen(req, timeout=45) as response:
                 return response.read() if binary else json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
+            # A score can retain has_replay=true after its replay becomes unavailable.
+            # Let the download loop classify 404 as unavailable and continue.
+            if exc.code == 404:
+                raise
             if exc.code not in (429, 500, 502, 503, 504) or attempt == 4:
                 # Surface safe upstream diagnostics in Actions logs. Never print
                 # request headers or credentials; redact the bearer token from body.
@@ -256,7 +260,7 @@ def main():
     args.state_file.write_text(json.dumps({
         "schema_version": 1, "seen_score_ids": sorted(seen_scores),
         "sha256": sorted(seen_hashes),
-    }, indent=2) + "\\n", encoding="utf-8")
+    }, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({
         "downloaded": downloaded, "duplicates": duplicates,
         "replay_unavailable": unavailable, "failures": failures,
