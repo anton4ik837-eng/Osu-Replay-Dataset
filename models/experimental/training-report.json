@@ -1,0 +1,130 @@
+{
+  "model_version": "1.0.0",
+  "model_family": "experimental_replay_diagnostic_v1",
+  "initialized_from": "random",
+  "dataset": {
+    "matched_replays": 214,
+    "segments": 2739,
+    "skipped": 0,
+    "standard_segments": 1941,
+    "mania_segments": 798
+  },
+  "groups": 20,
+  "player_disjoint": true,
+  "split_mode": "player-disjoint",
+  "splits": {
+    "train": {
+      "segments": 2400,
+      "replays": 197
+    },
+    "validation": {
+      "segments": 73,
+      "replays": 4
+    },
+    "test": {
+      "segments": 266,
+      "replays": 13
+    }
+  },
+  "best_epoch": 29,
+  "selected_seed": 44,
+  "trials": 5,
+  "active_targets": [
+    "timing_abs_median_ms",
+    "timing_offset_std_ms",
+    "timing_bias_ms",
+    "miss_rate",
+    "early_ratio",
+    "hold_release_abs_median_ms",
+    "hold_release_miss_rate"
+  ],
+  "validation_metrics": {
+    "timing_abs_median_ms": {
+      "segments": 73,
+      "mae": 4.879,
+      "baseline_mae": 2.3425,
+      "beats_baseline": false
+    },
+    "timing_offset_std_ms": {
+      "segments": 73,
+      "mae": 8.4305,
+      "baseline_mae": 5.2133,
+      "beats_baseline": false
+    },
+    "timing_bias_ms": {
+      "segments": 73,
+      "mae": 16.7473,
+      "baseline_mae": 4.857,
+      "beats_baseline": false
+    },
+    "miss_rate": {
+      "segments": 73,
+      "mae": 0.0249,
+      "baseline_mae": 0.0081,
+      "beats_baseline": false
+    },
+    "early_ratio": {
+      "segments": 73,
+      "mae": 0.1336,
+      "baseline_mae": 0.1225,
+      "beats_baseline": false
+    },
+    "hold_release_abs_median_ms": {
+      "segments": 34,
+      "mae": 37.08,
+      "baseline_mae": 14.8088,
+      "beats_baseline": false
+    },
+    "hold_release_miss_rate": {
+      "segments": 34,
+      "mae": 0.0731,
+      "baseline_mae": 0.0071,
+      "beats_baseline": false
+    }
+  },
+  "test_metrics": {
+    "timing_abs_median_ms": {
+      "test_segments": 266,
+      "mae": 7.7959,
+      "baseline_mae": 2.9211,
+      "beats_baseline": false
+    },
+    "timing_offset_std_ms": {
+      "test_segments": 266,
+      "mae": 6.7375,
+      "baseline_mae": 6.9483,
+      "beats_baseline": true
+    },
+    "timing_bias_ms": {
+      "test_segments": 266,
+      "mae": 10.3418,
+      "baseline_mae": 4.6275,
+      "beats_baseline": false
+    },
+    "miss_rate": {
+      "test_segments": 266,
+      "mae": 0.0335,
+      "baseline_mae": 0.0068,
+      "beats_baseline": false
+    },
+    "early_ratio": {
+      "test_segments": 266,
+      "mae": 0.1032,
+      "baseline_mae": 0.1019,
+      "beats_baseline": false
+    },
+    "hold_release_abs_median_ms": {
+      "test_segments": 115,
+      "mae": 33.0324,
+      "baseline_mae": 19.0435,
+      "beats_baseline": false
+    },
+    "hold_release_miss_rate": {
+      "test_segments": 115,
+      "mae": 0.0569,
+      "baseline_mae": 0.005,
+      "beats_baseline": false
+    }
+  },
+  "note": "No first-run improvement over the champion is required. These metrics establish the independent model baseline."
+}
