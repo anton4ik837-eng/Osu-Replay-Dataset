@@ -444,7 +444,11 @@ async function runNightScheduler(env) {
         .bind(windowDate,iso,iso).run();
       return;
     }
-    if (latest.status!=="completed") return;\n    if (latest.conclusion!=="success") {\n      await env.DB.prepare("UPDATE night_training_schedule SET last_run_id=?,updated_at=? WHERE id=1").bind(String(latest.id),iso).run();\n      return;\n    }
+    if (latest.status!=="completed") return;
+    if (latest.conclusion!=="success") {
+      await env.DB.prepare("UPDATE night_training_schedule SET last_run_id=?,updated_at=? WHERE id=1").bind(String(latest.id),iso).run();
+      return;
+    }
     if (cfg.last_run_id===String(latest.id)) {
       if (cfg.last_window_date!==windowDate) {
         await env.DB.prepare("UPDATE night_training_schedule SET last_window_date=?,last_dispatch_at=NULL,last_run_id=NULL WHERE id=1")
@@ -484,7 +488,8 @@ async function dispatchTraining(request,env) {
 }
 
 export default {
-  async scheduled(controller, env, ctx) { ctx.waitUntil(runNightScheduler(env)); },\n  async fetch(request, env) {
+  async scheduled(controller, env, ctx) { ctx.waitUntil(runNightScheduler(env)); },
+  async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/auth/github/start") return oauthStart(env);
     if (request.method === "GET" && url.pathname === "/auth/github/callback") {
@@ -494,7 +499,13 @@ export default {
       try { return await exchangeTicket(request,env); } catch(e) { return json({error:"Ticket exchange failed"},500); }
     }
     if (request.method === "GET" && url.pathname === "/api/auth/me") return authMe(request,env);
-    if (request.method === "GET" && url.pathname === "/api/admin/night-training") {\n      try { return await adminNightSchedule(request,env,false); } catch(e) { return json({error:"Schedule read failed",detail:String(e)},500); }\n    }\n    if (request.method === "POST" && url.pathname === "/api/admin/night-training") {\n      try { return await adminNightSchedule(request,env,true); } catch(e) { return json({error:"Schedule save failed",detail:String(e)},500); }\n    }\n    if (request.method === "POST" && url.pathname === "/api/admin/training/dispatch") {
+    if (request.method === "GET" && url.pathname === "/api/admin/night-training") {
+      try { return await adminNightSchedule(request,env,false); } catch(e) { return json({error:"Schedule read failed",detail:String(e)},500); }
+    }
+    if (request.method === "POST" && url.pathname === "/api/admin/night-training") {
+      try { return await adminNightSchedule(request,env,true); } catch(e) { return json({error:"Schedule save failed",detail:String(e)},500); }
+    }
+    if (request.method === "POST" && url.pathname === "/api/admin/training/dispatch") {
       try { return await dispatchTraining(request,env); } catch(e) { return json({error:"Training dispatch failed"},500); }
     }
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
