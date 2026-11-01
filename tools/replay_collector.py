@@ -190,7 +190,8 @@ def main():
         return
 
     downloaded = duplicates = unavailable = failures = 0
-    for sid, mode, source in candidates:
+    manifest = []
+    for sid, mode, source, user_id in candidates:
         if downloaded >= args.max_downloads:
             break
         folder, prefix, mode_byte = MODES[mode]
@@ -212,7 +213,7 @@ def main():
                 stream.write(payload)
             seen_hashes.add(digest)
             downloaded += 1
-            manifest.append({"user_id": user_id, "path": str(destination).replace("\\\\", "/"), "sha256": digest})
+            manifest.append({"user_id": user_id, "path": str(destination).replace("\\", "/"), "sha256": digest})
             print(f"DOWNLOADED {destination.name} bytes={len(payload)} sha256={digest[:12]}")
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
