@@ -44,7 +44,7 @@ jobs:
       - name: Extract numeric replay features
         run: |
           python -m py_compile tools/extract_skill_features.py
-          python -m unittest tests.test_skill_feature_extraction -v
+          python -m unittest discover -s tests -p 'test_skill_feature_extraction.py' -v
           python tools/extract_skill_features.py --data-root .
       - name: Generate independent Gemini annotations
         env:
