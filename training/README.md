@@ -57,7 +57,7 @@ Run locally:
 
     python training/train_diagnostic_model.py --data-root . --output models/replay-diagnostic-model.json --segments-output processed/diagnostic_segments.jsonl --epochs 600
 
-The trainer splits by player pseudonym when `REPLAY_PLAYER_SALT` has populated `player_group`; otherwise it splits by replay ID and marks the artifact as not player-disjoint. It evaluates every target against a train-median baseline on held-out replays and exports only target heads that beat that baseline. A failed baseline comparison stops model export.
+The trainer splits by player pseudonym when `REPLAY_PLAYER_SALT` has populated `player_group`; otherwise it splits by replay ID and marks the artifact as not player-disjoint. It evaluates every target against a train-median baseline on held-out replays and exposes only target heads that beat that baseline. Failed heads remain in the evaluation report but are excluded from inference; training stops if no head beats the baseline.
 
 Run inference on a new replay after its exact map join and object matching:
 
