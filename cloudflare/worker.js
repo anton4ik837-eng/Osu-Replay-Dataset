@@ -59,9 +59,16 @@ async function readTelemetry(db) {
       note: "Live telemetry endpoint is ready. Waiting for the next training run." };
   }
 
-  const epochs = await db.prepare(
-    "SELECT trial, epoch, train_loss, validation_loss FROM training_epochs WHERE run_id = ? AND run_attempt = ? AND trial = ? ORDER BY epoch"
-  ).bind(current.run_id, current.run_attempt, current.trial || 1).all();
+  const epochs = await db.prepare(`
+    SELECT e.run_id, e.trial, e.epoch, e.train_loss, e.validation_loss, r.cycle
+    FROM training_epochs e
+    LEFT JOIN training_runs r ON r.run_id = e.run_id AND r.run_attempt = e.run_attempt
+    WHERE e.run_id IN (
+      SELECT run_id FROM training_runs ORDER BY updated_at DESC LIMIT 5
+    )
+    AND e.trial = COALESCE(r.trial, 1)
+    ORDER BY r.cycle ASC, e.epoch ASC
+  `).all();
 
   const historyResult = await db.prepare(
     "SELECT run_id, run_attempt, status, started_at, updated_at, cycle, replay_count, segment_count, warm_started, validation_loss FROM training_runs ORDER BY updated_at DESC LIMIT 50"
@@ -74,7 +81,7 @@ async function readTelemetry(db) {
     run_attempt: current.run_attempt,
     run_url: current.run_url,
     started_at: current.started_at,
-    finished_at: current.status === "trained" ? current.updated_at : null,
+    finished_at: payload.finished_at || (current.status === "trained" ? current.updated_at : null),
     cycle: current.cycle,
     epoch: current.epoch,
     total_epochs: current.total_epochs,
@@ -86,6 +93,7 @@ async function readTelemetry(db) {
     warm_started: current.warm_started === null ? null : Boolean(current.warm_started),
     player_disjoint: current.player_disjoint === null ? null : Boolean(current.player_disjoint),
     epoch_history: (epochs.results || []).map(row => ({
+      run_id: row.run_id, cycle: row.cycle, trial: row.trial,
       epoch: row.epoch, train_loss: row.train_loss, validation_loss: row.validation_loss
     })),
     status: current.status
