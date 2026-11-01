@@ -126,6 +126,8 @@ async function ingest(request, env) {
     return json({ error: "Invalid run_id, run_attempt, or event." }, 400);
   }
 
+  if (!env.DB) return json({ error: "D1 binding DB is not configured." }, 503);
+
   await ensureSchema(env.DB);
   const previous = await env.DB.prepare(
     "SELECT * FROM training_runs WHERE run_id = ? AND run_attempt = ?"
@@ -193,6 +195,7 @@ export default {
         ingest_secret_configured: Boolean(env.INGEST_TOKEN) });
     }
     if (request.method === "GET" && url.pathname === "/api/telemetry") {
+      if (!env.DB) return json({ error: "D1 binding DB is not configured." }, 503);
       try { return json(await readTelemetry(env.DB)); }
       catch (error) { return json({ error: "Telemetry read failed.", detail: String(error) }, 500); }
     }
