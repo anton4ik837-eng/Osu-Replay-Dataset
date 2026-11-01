@@ -289,7 +289,7 @@ def split_groups(samples,groups,seed):
         vector["segments"]=len(selected)
         for sample in selected:
             vector[f"mode:{sample['mode']}"]+=1
-            for target,value in sample["targets"].items():
+            for target,value in sample.get("targets",{}).items():
                 if value is not None:
                     vector[f"target:{target}"]+=1
         group_vectors[group]=vector
