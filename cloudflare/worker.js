@@ -270,7 +270,7 @@ async function ingest(request, env) {
 
 
 const APP_ORIGIN = "https://anton4ik837-eng.github.io";
-const TRACKER_URL = APP_ORIGIN + "/Osu-Daliy-Tracker/training-live.html";
+const TRACKER_URL = APP_ORIGIN + "/Osu-Daliy-Tracker/training.html";
 const OWNER = "anton4ik837-eng";
 const DATA_REPO = "anton4ik837-eng/Osu-Replay-Dataset";
 const TRAINING_WORKFLOW = "replay-model-training.yml";
