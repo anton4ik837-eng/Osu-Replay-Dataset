@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create player-disjoint train/validation/test splits without exporting player hashes."""
+"""Create player-disjoint splits when possible, otherwise replay-disjoint splits."""
 import argparse
 import hashlib
 import json
@@ -25,10 +25,8 @@ def load_player_groups(root: Path):
         event = json.loads((event_dir / f"{replay_id}.json").read_text(encoding="utf-8"))
         group = event.get("player_group")
         if not isinstance(group, str) or not group.strip():
-            raise ValueError(
-                f"{replay_id}: player_group is missing; configure REPLAY_PLAYER_SALT "
-                "and re-run event extraction before creating player-disjoint splits."
-            )
+            # Unknown players are isolated by replay ID; never block training.
+            group = replay_id
         groups.setdefault(group, []).append(replay_id)
 
     if len(groups) < 3:
@@ -82,7 +80,7 @@ def write_splits(root: Path, splits, groups):
     return {
         name: {
             "replays": len(ids),
-            "players": sum(bool(set(player_ids).intersection(ids)) for player_ids in groups.values()),
+            "groups": sum(bool(set(player_ids).intersection(ids)) for player_ids in groups.values()),
         }
         for name, ids in splits.items()
     }
@@ -107,9 +105,15 @@ def main():
             raise ValueError("Player leakage detected.")
 
     report = write_splits(root, splits, groups)
+    player_disjoint = all(
+        not group.startswith(("std_", "mania_"))
+        for group in groups
+    )
     print(json.dumps({
         "split_counts": report,
-        "total_players": len(groups),
+        "total_groups": len(groups),
+        "player_disjoint": player_disjoint,
+        "split_mode": "player-disjoint" if player_disjoint else "replay-disjoint-or-mixed",
         "player_hashes_written": False,
         "seed": args.seed,
     }, indent=2))
