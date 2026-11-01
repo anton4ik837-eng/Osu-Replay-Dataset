@@ -281,13 +281,14 @@ def split_groups(samples,groups,seed):
     ratios={"train":0.70,"validation":0.15,"test":0.15}
     modes=("standard","mania")
     targets=tuple(TARGETS)
-    dimensions=("segments",)+tuple(f"mode:{m}" for m in modes)+tuple(f"target:{t}" for t in targets)
+    dimensions=("groups","segments")+tuple(f"mode:{m}" for m in modes)+tuple(f"target:{t}" for t in targets)
     group_vectors={}
     group_sizes={}
     for group,data in groups.items():
         ids=set(data["ids"])
         selected=[s for s in samples if s["replay_id"] in ids]
         vector={key:0 for key in dimensions}
+        vector["groups"]=1
         vector["segments"]=len(selected)
         for sample in selected:
             vector[f"mode:{sample['mode']}"]+=1
@@ -303,7 +304,11 @@ def split_groups(samples,groups,seed):
     # be represented in all three splits; keep the limitation explicit.
     weights={}
     for key in dimensions:
-        if key=="segments":
+        if key=="groups":
+            # Keep validation/test representative in independent players, not just segments.
+            # A handful of prolific players must not monopolize the held-out splits.
+            weights[key]=2.0
+        elif key=="segments":
             weights[key]=0.35
         elif key.startswith("mode:"):
             weights[key]=0.75
@@ -436,7 +441,7 @@ def train(x,y,mask,xv,yv,mv,epochs,seed,hidden=32,initial_params=None,patience=2
     adam_m={k:np.zeros_like(v) for k,v in p.items()}
     adam_v={k:np.zeros_like(v) for k,v in p.items()}
     step=0
-    learning_rate=0.0005
+    learning_rate=0.00025
     batch_size=min(64,max(16,len(x)))
     for epoch in range(1,epochs+1):
         order=rng.permutation(len(x))
@@ -461,6 +466,8 @@ def train(x,y,mask,xv,yv,mv,epochs,seed,hidden=32,initial_params=None,patience=2
                 mh=adam_m[k]/(1-.9**step)
                 vh=adam_v[k]/(1-.999**step)
                 p[k]-=learning_rate*mh/(np.sqrt(vh)+1e-8)
+                if k in ("w1","w2"):
+                    p[k]*=(1.0-learning_rate*1e-4)
         _,zt=forward(x,p)
         train_loss=float((((zt-y)*mask)**2).sum()/max(float(mask.sum()),1.0))
         _,zv=forward(xv,p)
