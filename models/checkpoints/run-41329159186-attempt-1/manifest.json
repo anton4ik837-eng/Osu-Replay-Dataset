@@ -1,0 +1,323 @@
+{
+  "run_id": "41329159186",
+  "run_attempt": 1,
+  "source_commit": "21bbc6d518448cd883f403af52c6b25ef4860079",
+  "run_started_at": "",
+  "model_version": "0.1.2",
+  "model_name": "Replay Lab replay outcome evaluator",
+  "model_type": "objective_replay_outcome_evaluator",
+  "model_stage": "incremental_composite",
+  "trained": true,
+  "player_disjoint": true,
+  "split_mode": "player-disjoint",
+  "architecture": {
+    "hidden": 32,
+    "activation": "tanh",
+    "output": "linear"
+  },
+  "training": {
+    "seed": 42,
+    "trials": 1,
+    "best_epoch": 7,
+    "validation_loss": 0.050323125500040755,
+    "epoch_history": [
+      {
+        "epoch": 1,
+        "train_loss": 0.021067457535757703,
+        "validation_loss": 0.06865617034541914,
+        "learning_rate": 0.0005
+      },
+      {
+        "epoch": 2,
+        "train_loss": 0.01600163880596327,
+        "validation_loss": 0.060987630379861386,
+        "learning_rate": 0.0005
+      },
+      {
+        "epoch": 3,
+        "train_loss": 0.013847414099981083,
+        "validation_loss": 0.055650110322645024,
+        "learning_rate": 0.0005
+      },
+      {
+        "epoch": 4,
+        "train_loss": 0.012536065659314165,
+        "validation_loss": 0.0545498501716849,
+        "learning_rate": 0.0005
+      },
+      {
+        "epoch": 5,
+        "train_loss": 0.011602523331203539,
+        "validation_loss": 0.050657259544585206,
+        "learning_rate": 0.0005
+      },
+      {
+        "epoch": 6,
+        "train_loss": 0.010835611023943698,
+        "validation_loss": 0.05187864921430701,
+        "learning_rate": 0.0005
+      },
+      {
+        "epoch": 7,
+        "train_loss": 0.010308085728247419,
+        "validation_loss": 0.050323125500040755,
+        "learning_rate": 0.0005
+      },
+      {
+        "epoch": 8,
+        "train_loss": 0.009838840825315233,
+        "validation_loss": 0.05143644108102089,
+        "learning_rate": 0.0005
+      },
+      {
+        "epoch": 9,
+        "train_loss": 0.009482545513073508,
+        "validation_loss": 0.05144871662462176,
+        "learning_rate": 0.0005
+      },
+      {
+        "epoch": 10,
+        "train_loss": 0.009195946894259146,
+        "validation_loss": 0.05065797998468733,
+        "learning_rate": 0.0005
+      },
+      {
+        "epoch": 11,
+        "train_loss": 0.008910825803675637,
+        "validation_loss": 0.050735910869302916,
+        "learning_rate": 0.0005
+      },
+      {
+        "epoch": 12,
+        "train_loss": 0.008659757139255216,
+        "validation_loss": 0.051946507824384675,
+        "learning_rate": 0.0005
+      },
+      {
+        "epoch": 13,
+        "train_loss": 0.00847219767911373,
+        "validation_loss": 0.05317596001850436,
+        "learning_rate": 0.0005
+      },
+      {
+        "epoch": 14,
+        "train_loss": 0.008360111878618353,
+        "validation_loss": 0.052043340239389266,
+        "learning_rate": 0.00025
+      },
+      {
+        "epoch": 15,
+        "train_loss": 0.008286030252451884,
+        "validation_loss": 0.05226362282443453,
+        "learning_rate": 0.00025
+      },
+      {
+        "epoch": 16,
+        "train_loss": 0.008204861476554349,
+        "validation_loss": 0.05202792575022504,
+        "learning_rate": 0.00025
+      },
+      {
+        "epoch": 17,
+        "train_loss": 0.008121657432450054,
+        "validation_loss": 0.05228002428759589,
+        "learning_rate": 0.00025
+      },
+      {
+        "epoch": 18,
+        "train_loss": 0.008084469148723572,
+        "validation_loss": 0.051974068874889146,
+        "learning_rate": 0.00025
+      },
+      {
+        "epoch": 19,
+        "train_loss": 0.00798023824126954,
+        "validation_loss": 0.0519503352285957,
+        "learning_rate": 0.00025
+      },
+      {
+        "epoch": 20,
+        "train_loss": 0.007930229758879113,
+        "validation_loss": 0.05091815303535494,
+        "learning_rate": 0.00025
+      },
+      {
+        "epoch": 21,
+        "train_loss": 0.007881289920848125,
+        "validation_loss": 0.05175218156271743,
+        "learning_rate": 0.000125
+      },
+      {
+        "epoch": 22,
+        "train_loss": 0.007853198185489917,
+        "validation_loss": 0.05222511072427963,
+        "learning_rate": 0.000125
+      },
+      {
+        "epoch": 23,
+        "train_loss": 0.007819864959487133,
+        "validation_loss": 0.05192800950710832,
+        "learning_rate": 0.000125
+      },
+      {
+        "epoch": 24,
+        "train_loss": 0.0077915234994678315,
+        "validation_loss": 0.05193527721442303,
+        "learning_rate": 0.000125
+      },
+      {
+        "epoch": 25,
+        "train_loss": 0.007769207370358285,
+        "validation_loss": 0.05229281431195941,
+        "learning_rate": 0.000125
+      },
+      {
+        "epoch": 26,
+        "train_loss": 0.007733954163285682,
+        "validation_loss": 0.05151302011700322,
+        "learning_rate": 0.000125
+      },
+      {
+        "epoch": 27,
+        "train_loss": 0.007702462031970221,
+        "validation_loss": 0.051867123616135484,
+        "learning_rate": 0.000125
+      }
+    ],
+    "warm_started": true,
+    "initial_checkpoint": "/home/runner/work/Osu-Replay-Dataset/Osu-Replay-Dataset/models/replay-diagnostic-last-trained.json",
+    "segment_counts": {
+      "train": 2666,
+      "validation": 35,
+      "test": 249
+    },
+    "replay_counts": {
+      "train": 210,
+      "validation": 3,
+      "test": 12
+    },
+    "player_disjoint": true,
+    "validation_head_selection": {
+      "timing_abs_median_ms": {
+        "segments": 35,
+        "mae": 14.6541,
+        "baseline_mae": 18.0286,
+        "beats_baseline": true
+      },
+      "timing_offset_std_ms": {
+        "segments": 35,
+        "mae": 23.8978,
+        "baseline_mae": 28.7864,
+        "beats_baseline": true
+      },
+      "timing_bias_ms": {
+        "segments": 35,
+        "mae": 11.0212,
+        "baseline_mae": 8.829,
+        "beats_baseline": false
+      },
+      "miss_rate": {
+        "segments": 35,
+        "mae": 0.0441,
+        "baseline_mae": 0.0481,
+        "beats_baseline": true
+      },
+      "early_ratio": {
+        "segments": 35,
+        "mae": 0.1586,
+        "baseline_mae": 0.0918,
+        "beats_baseline": false
+      },
+      "aim_error_radius_ratio": {
+        "segments": 7,
+        "mae": 0.245,
+        "baseline_mae": 0.1213,
+        "beats_baseline": false
+      },
+      "hold_release_abs_median_ms": {
+        "segments": 28,
+        "mae": 18.3216,
+        "baseline_mae": 19.5,
+        "beats_baseline": true
+      },
+      "hold_release_miss_rate": {
+        "segments": 28,
+        "mae": 0.0299,
+        "baseline_mae": 0.0264,
+        "beats_baseline": false
+      }
+    },
+    "objective_test_metrics": {
+      "timing_abs_median_ms": {
+        "test_segments": 249,
+        "mae": 6.8463,
+        "baseline_mae": 6.4076,
+        "beats_baseline": false
+      },
+      "timing_offset_std_ms": {
+        "test_segments": 249,
+        "mae": 9.1455,
+        "baseline_mae": 8.7915,
+        "beats_baseline": false
+      },
+      "timing_bias_ms": {
+        "test_segments": 249,
+        "mae": 7.2009,
+        "baseline_mae": 7.3394,
+        "beats_baseline": true
+      },
+      "miss_rate": {
+        "test_segments": 249,
+        "mae": 0.0291,
+        "baseline_mae": 0.0135,
+        "beats_baseline": false
+      },
+      "early_ratio": {
+        "test_segments": 249,
+        "mae": 0.1133,
+        "baseline_mae": 0.1237,
+        "beats_baseline": true
+      },
+      "aim_error_radius_ratio": {
+        "test_segments": 32,
+        "mae": 0.3665,
+        "baseline_mae": 0.064,
+        "beats_baseline": false
+      },
+      "hold_release_abs_median_ms": {
+        "test_segments": 93,
+        "mae": 23.6991,
+        "baseline_mae": 14.3091,
+        "beats_baseline": false
+      },
+      "hold_release_miss_rate": {
+        "test_segments": 93,
+        "mae": 0.0093,
+        "baseline_mae": 0.0069,
+        "beats_baseline": false
+      }
+    },
+    "limitations": [
+      "Training continues from the previous checkpoint when one is available; otherwise weights are initialized from scratch.",
+      "The historical champion comparison is scheduled after five continued training cycles.",
+      "Targets are measured replay outcomes, not expert skill ratings.",
+      "Recommendations must distinguish measured evidence from model estimates.",
+      "Player-disjoint evaluation requires a stable player_group; legacy replays without one are isolated by replay ID.",
+      "A single replay is not a permanent player-skill rating."
+    ],
+    "composite_heads": {
+      "hold_release_abs_median_ms": "incumbent",
+      "timing_offset_std_ms": "candidate"
+    }
+  },
+  "baseline_wins": [
+    "hold_release_abs_median_ms",
+    "timing_offset_std_ms"
+  ],
+  "files": [
+    "replay-diagnostic-model.json",
+    "replay-encoder.json",
+    "replay-reference-index.json",
+    "quality-gate-report.json"
+  ]
+}
