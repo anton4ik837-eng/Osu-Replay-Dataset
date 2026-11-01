@@ -91,12 +91,14 @@ def load_events(root, max_frames_per_replay=5000):
         if path.name == "README.md":
             continue
         event = json.loads(path.read_text(encoding="utf-8"))
-        # Train on Standard only, and only when the event ID matches a
-        # filename format accepted by the raw .osr extractor.
-        if event.get("mode") != "standard":
-            continue
+        # Include every extracted replay from both supported modes.
+        # Only malformed IDs, mismatched filenames, and unsupported modes
+        # are excluded; player metadata is optional.
         replay_id = event.get("replay_id")
-        if not is_valid_replay_id(replay_id, "standard") or replay_id != path.stem:
+        mode = event.get("mode")
+        if mode not in ("standard", "mania"):
+            continue
+        if not is_valid_replay_id(replay_id, mode) or replay_id != path.stem:
             continue
         if replay_id in events:
             raise ValueError(f"duplicate replay ID: {replay_id}")
@@ -107,18 +109,25 @@ def load_events(root, max_frames_per_replay=5000):
 
 
 def split_replays(events):
-    # Deterministic per-mode holdout. Splits are replay-disjoint; player-disjoint
-    # evaluation is not claimed until stable player pseudonyms are available.
+    # Deterministic holdout within each mode so both Standard and Mania
+    # contribute to training and validation whenever enough files exist.
     train_ids, validation_ids = [], []
-    ids = sorted(rid for rid in events if rid.startswith("std_"))
-    for mode in ("standard",):
-        if len(ids) < 2:
-            raise ValueError(f"Need at least two {mode} replays for pretraining validation.")
+    for prefix in ("std_", "mania_"):
+        ids = sorted(rid for rid in events if rid.startswith(prefix))
+        if not ids:
+            continue
+        if len(ids) == 1:
+            train_ids.extend(ids)
+            continue
         held = set(ids[::5])
         if len(held) == len(ids):
             held = {ids[-1]}
         validation_ids.extend(sorted(held))
         train_ids.extend(rid for rid in ids if rid not in held)
+    if len(events) < 2:
+        raise ValueError("Need at least two valid replays for pretraining validation.")
+    if not validation_ids and train_ids:
+        validation_ids.append(train_ids.pop())
     if not train_ids or not validation_ids:
         raise ValueError("Could not construct train/validation replay split.")
     if set(train_ids) & set(validation_ids):
