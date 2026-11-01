@@ -268,7 +268,7 @@ const TRAINING_WORKFLOW = "replay-model-training.yml";
 
 function b64url(bytes) {
   let s = ""; for (const b of new Uint8Array(bytes)) s += String.fromCharCode(b);
-  return btoa(s).replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+  return btoa(s).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
 }
 function fromB64url(s) {
   s = s.replace(/-/g, "+").replace(/_/g, "/");
@@ -284,7 +284,7 @@ async function issueSession(login, secret) {
   return payload + "." + sig;
 }
 async function readSession(request, secret) {
-  const token = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+  const token = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
   const parts = token.split(".");
   if (parts.length !== 2) return null;
   const expected = await hmac(secret, parts[0]);
