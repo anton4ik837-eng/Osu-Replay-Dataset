@@ -19,7 +19,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: opted-in-replay-collector
+  group: dataset-main-writer
   cancel-in-progress: false
 
 jobs:
