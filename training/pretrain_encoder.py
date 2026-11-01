@@ -11,6 +11,11 @@ from pathlib import Path
 
 import numpy as np
 
+try:
+    from .replay_ids import is_valid_replay_id
+except ImportError:  # Direct script execution from the training directory.
+    from replay_ids import is_valid_replay_id
+
 FEATURE_NAMES = [
     "x_norm", "y_norm", "coordinate_present", "interval_log",
     "dx_norm", "dy_norm", "speed_log",
@@ -86,12 +91,13 @@ def load_events(root, max_frames_per_replay=5000):
         if path.name == "README.md":
             continue
         event = json.loads(path.read_text(encoding="utf-8"))
-        # Train this encoder on osu! Standard only; Mania is excluded.
+        # Train on Standard only, and only when the event ID matches a
+        # filename format accepted by the raw .osr extractor.
         if event.get("mode") != "standard":
             continue
         replay_id = event.get("replay_id")
-        if not isinstance(replay_id, str) or replay_id != path.stem:
-            raise ValueError(f"{path}: replay ID mismatch")
+        if not is_valid_replay_id(replay_id, "standard") or replay_id != path.stem:
+            continue
         if replay_id in events:
             raise ValueError(f"duplicate replay ID: {replay_id}")
         events[replay_id] = frame_matrix(event, max_frames_per_replay)
