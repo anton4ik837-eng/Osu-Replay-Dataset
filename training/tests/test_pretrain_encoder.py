@@ -54,7 +54,10 @@ class PretrainEncoderTests(unittest.TestCase):
             self.assertFalse(result["skill_scorer"])
             self.assertEqual(result["architecture"]["latent_size"], 8)
             self.assertIn("beats_validation_baseline", result["training"])
-            self.assertEqual(result.get("replay_count"), 12)
+            used = result["training"]["train_replays"] + result["training"]["validation_replays"]
+            self.assertEqual(len(used), 12)
+            self.assertTrue(any(rid.startswith("std_") for rid in used))
+            self.assertTrue(any(rid.startswith("mania_") for rid in used))
 
 
 if __name__ == "__main__":
