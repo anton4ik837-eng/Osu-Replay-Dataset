@@ -124,6 +124,26 @@ jobs:
           python-version: "3.12"
       - name: Install training dependencies
         run: python -m pip install -r training/requirements.txt
+      - name: Verify player-disjoint replay metadata
+        run: |
+          python - <<'PY'
+          import json, pathlib, sys
+          files = list(pathlib.Path("processed/events").glob("*.json"))
+          total = valid = 0
+          for path in files:
+              try:
+                  event = json.loads(path.read_text(encoding="utf-8"))
+              except Exception:
+                  continue
+              total += 1
+              value = event.get("player_group")
+              if isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value):
+                  valid += 1
+          print(f"Player pseudonyms: {valid}/{total}")
+          if total == 0 or valid < total * 0.90:
+              print("ERROR: REPLAY_PLAYER_SALT is missing or most events lack player_group. Add the repository Actions secret before training.")
+              sys.exit(1)
+          PY
       - name: Pretrain self-supervised replay encoder
         run: python training/pretrain_encoder.py --data-root . --output models/replay-encoder.json --epochs 100
       - name: Build neural replay behaviour index
