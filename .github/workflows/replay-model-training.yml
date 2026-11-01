@@ -270,6 +270,81 @@ jobs:
           target.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
           print(json.dumps({"checkpoint": str(target.parent), "model_version": manifest["model_version"], "baseline_wins": manifest["baseline_wins"]}))
           PY
+      - name: Publish aggregated training telemetry
+        if: steps.train-diagnostic.outcome == 'success'
+        env:
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          RUN_STARTED_AT: ${{ github.run_started_at }}
+          REPOSITORY: ${{ github.repository }}
+          SERVER_URL: ${{ github.server_url }}
+        run: |
+          python - <<'PY'
+          import json, os, pathlib
+          model_path = pathlib.Path("models/replay-diagnostic-model.candidate.json")
+          model = json.loads(model_path.read_text(encoding="utf-8"))
+          training = model.get("training", {})
+          state_path = pathlib.Path("models/replay-diagnostic-training-state.json")
+          state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {}
+          metrics = {}
+          for name, item in training.get("objective_test_metrics", {}).items():
+              metrics[name] = {
+                  "mae": item.get("mae"),
+                  "baseline_mae": item.get("baseline_mae"),
+                  "beats_baseline": item.get("beats_baseline"),
+                  "test_segments": item.get("test_segments")
+              }
+          telemetry_path = pathlib.Path("models/training-telemetry.json")
+          previous = json.loads(telemetry_path.read_text(encoding="utf-8")) if telemetry_path.exists() else {}
+          run_id = os.environ["RUN_ID"]
+          latest = {
+              "run_id": run_id,
+              "run_attempt": int(os.environ["RUN_ATTEMPT"]),
+              "run_url": f'{os.environ["SERVER_URL"]}/{os.environ["REPOSITORY"]}/actions/runs/{run_id}',
+              "started_at": os.environ.get("RUN_STARTED_AT"),
+              "finished_at": None,
+              "cycle": int(state.get("training_cycles", 0)),
+              "epoch": training.get("best_epoch"),
+              "total_epochs": len(training.get("epoch_history", [])),
+              "best_epoch": training.get("best_epoch"),
+              "validation_loss": training.get("validation_loss"),
+              "warm_started": training.get("warm_started"),
+              "checkpoint": training.get("initial_checkpoint"),
+              "replay_count": sum(training.get("replay_counts", {}).values()),
+              "segment_count": sum(training.get("segment_counts", {}).values()),
+              "replay_counts": training.get("replay_counts", {}),
+              "segment_counts": training.get("segment_counts", {}),
+              "player_disjoint": training.get("player_disjoint"),
+              "epoch_history": training.get("epoch_history", []),
+              "metrics": metrics,
+              "status": "trained"
+          }
+          history = [item for item in previous.get("history", []) if str(item.get("run_id")) != run_id]
+          history.append({
+              "run_id": run_id,
+              "cycle": latest["cycle"],
+              "started_at": latest["started_at"],
+              "finished_at": latest["finished_at"],
+              "replay_count": latest["replay_count"],
+              "segment_count": latest["segment_count"],
+              "warm_started": latest["warm_started"],
+              "validation_loss": latest["validation_loss"],
+              "status": "trained"
+          })
+          payload = {
+              "schema_version": 1,
+              "generated_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+              "status": "trained",
+              "training_cycles": latest["cycle"],
+              "comparison_due_at": int(state.get("comparison_due_at", 7)),
+              "latest": latest,
+              "history": history[-50:],
+              "note": "Aggregated training telemetry only. No replay files, player identifiers, or model weights are published."
+          }
+          telemetry_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+          print(f'Published telemetry for cycle {latest["cycle"]}: {len(latest["epoch_history"])} epochs, {latest["replay_count"]} replays.')
+          PY
+
       - name: Upload checkpoint archive
         if: steps.archive-checkpoint.outcome == 'success'
         uses: actions/upload-artifact@v4
@@ -301,7 +376,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git pull --rebase --autostash origin main
-          for artifact in models/replay-encoder.json models/replay-reference-index.json models/replay-diagnostic-model.json processed/diagnostic_segments.jsonl models/quality-gate-report.json models/replay-diagnostic-training-state.json models/replay-diagnostic-champion.json models/replay-diagnostic-last-trained.json; do
+          for artifact in models/replay-encoder.json models/replay-reference-index.json models/replay-diagnostic-model.json models/training-telemetry.json processed/diagnostic_segments.jsonl models/quality-gate-report.json models/replay-diagnostic-training-state.json models/replay-diagnostic-champion.json models/replay-diagnostic-last-trained.json; do
             if [ -f "$artifact" ]; then git add "$artifact"; fi
           done
           if [ -d models/checkpoints ]; then git add models/checkpoints/; fi
