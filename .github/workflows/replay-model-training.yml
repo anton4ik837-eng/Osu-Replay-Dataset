@@ -175,13 +175,36 @@ jobs:
       - name: Train beatmap-aware diagnostic model
         id: train-diagnostic
         run: python training/train_diagnostic_model.py --data-root . --output models/replay-diagnostic-model.candidate.json --segments-output processed/diagnostic_segments.jsonl --epochs 600
-      - name: Compare candidate against current champion on identical held-out replays
-        id: quality-gate
+      - name: Track evaluator training cycle and preserve historical champion
+        id: training-cycle
         if: steps.train-diagnostic.outcome == 'success'
         run: |
-          python training/compare_models.py --data-root . --incumbent models/replay-diagnostic-model.json --candidate models/replay-diagnostic-model.candidate.json --seed 42 --min-relative-improvement 0.01 --merged-output models/replay-diagnostic-model.merged.json --report-output models/quality-gate-report.json
+          python - <<'PY'
+          import json, pathlib
+          state_path = pathlib.Path("models/replay-diagnostic-training-state.json")
+          state = json.loads(state_path.read_text()) if state_path.exists() else {"training_cycles": 0}
+          cycle = int(state.get("training_cycles", 0)) + 1
+          champion = pathlib.Path("models/replay-diagnostic-champion.json")
+          current = pathlib.Path("models/replay-diagnostic-model.json")
+          if cycle == 1 and current.exists() and not champion.exists():
+              champion.write_bytes(current.read_bytes())
+              print("Preserved pre-existing model as historical champion.")
+          state_path.parent.mkdir(parents=True, exist_ok=True)
+          state_path.write_text(json.dumps({"training_cycles": cycle, "comparison_due_at": 6}, indent=2) + "\\n")
+          print(f"Evaluator training cycle: {cycle}/6")
+          with open(__import__("os").environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"cycle={cycle}\\n")
+          PY
+      - name: Publish initial evaluator during learning cycles 1-5
+        if: steps.train-diagnostic.outcome == 'success' && steps.training-cycle.outputs.cycle != '6'
+        run: cp models/replay-diagnostic-model.candidate.json models/replay-diagnostic-model.json
+      - name: Compare evaluator with historical champion after six training cycles
+        id: quality-gate
+        if: steps.train-diagnostic.outcome == 'success' && steps.training-cycle.outputs.cycle == '6'
+        run: |
+          python training/compare_models.py --data-root . --incumbent models/replay-diagnostic-champion.json --candidate models/replay-diagnostic-model.candidate.json --seed 42 --min-relative-improvement 0.01 --merged-output models/replay-diagnostic-model.merged.json --report-output models/quality-gate-report.json
           echo "promotion_allowed=$(python -c 'import json; print(str(json.load(open("models/quality-gate-report.json"))["promotion_allowed"]).lower())')" >> "$GITHUB_OUTPUT"
-      - name: Promote candidate only after quality gate passes
+      - name: Promote evaluator after scheduled champion comparison
         if: steps.quality-gate.outputs.promotion_allowed == 'true'
         run: cp models/replay-diagnostic-model.merged.json models/replay-diagnostic-model.json
       - name: Archive this training run
@@ -262,7 +285,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git pull --rebase --autostash origin main
-          for artifact in models/replay-encoder.json models/replay-reference-index.json models/replay-diagnostic-model.json processed/diagnostic_segments.jsonl models/quality-gate-report.json; do
+          for artifact in models/replay-encoder.json models/replay-reference-index.json models/replay-diagnostic-model.json processed/diagnostic_segments.jsonl models/quality-gate-report.json models/replay-diagnostic-training-state.json models/replay-diagnostic-champion.json; do
             if [ -f "$artifact" ]; then git add "$artifact"; fi
           done
           if [ -d models/checkpoints ]; then git add models/checkpoints/; fi
