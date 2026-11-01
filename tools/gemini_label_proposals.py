@@ -24,15 +24,24 @@ CONFIDENCE = {"low": 0, "medium": 1, "high": 2}
 SCHEMA = {
     "type": "OBJECT",
     "properties": {
-        "targets": {
+        "assessments": {
             "type": "OBJECT",
-            "properties": {name: {"type": "INTEGER", "nullable": True, "minimum": 1, "maximum": 5} for name in TARGETS},
+            "properties": {
+                name: {
+                    "type": "OBJECT",
+                    "properties": {
+                        "score": {"type": "INTEGER", "nullable": True, "minimum": 1, "maximum": 5},
+                        "tested": {"type": "BOOLEAN"},
+                        "confidence": {"type": "STRING", "enum": ["low", "medium", "high"]},
+                        "evidence": {"type": "STRING"},
+                    },
+                    "required": ["score", "tested", "confidence", "evidence"],
+                } for name in TARGETS
+            },
             "required": list(TARGETS),
         },
-        "confidence": {"type": "STRING", "enum": ["low", "medium", "high"]},
-        "evidence": {"type": "STRING"},
     },
-    "required": ["targets", "confidence", "evidence"],
+    "required": ["assessments"],
 }
 
 
@@ -114,6 +123,14 @@ def build_packet(matched, beatmap):
     for key in packet["pattern_runs"]:
         packet["pattern_runs"][key] = packet["pattern_runs"][key][:40]
     packet["sections_8s"] = packet["sections_8s"][:50]
+    packet["skill_eligibility"] = {
+        "timing_level": len(valid) >= 30,
+        "rhythm_stability": len(valid) >= 30 and len(packet["sections_8s"]) >= 3,
+        "aim_control": mode == "standard" and sum(isinstance(r.get("aim_error_px"), (int, float)) for r in valid) >= 30,
+        "reading_consistency": len(beatmap.get("objects") or []) >= 30,
+        "stream_stability": len(packet["pattern_runs"]["stream_like"]) > 0,
+        "burst_control": len(packet["pattern_runs"]["burst_like"]) > 0,
+    }
     return packet
 
 
@@ -159,7 +176,7 @@ Evidence packet:
                 data = json.loads(response.read().decode())
             text = data["candidates"][0]["content"]["parts"][0]["text"]
             result = json.loads(text)
-            validate_result(result, packet["mode"])
+            validate_result(result, packet["mode"], packet)
             return result
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode(errors="replace")[:500]
@@ -177,37 +194,54 @@ Evidence packet:
     raise RuntimeError("Gemini request exhausted retries.")
 
 
-def validate_result(result, mode):
-    if not isinstance(result, dict) or not isinstance(result.get("targets"), dict):
-        raise ValueError("Missing targets object.")
-    if result.get("confidence") not in CONFIDENCE or not isinstance(result.get("evidence"), str):
-        raise ValueError("Invalid confidence/evidence.")
+def validate_result(result, mode, packet):
+    assessments = result.get("assessments") if isinstance(result, dict) else None
+    if not isinstance(assessments, dict):
+        raise ValueError("Missing per-skill assessments.")
     for name in TARGETS:
-        value = result["targets"].get(name)
+        item = assessments.get(name)
+        if not isinstance(item, dict):
+            raise ValueError(f"Missing assessment for {name}.")
+        value = item.get("score")
         if value is not None and (isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 5):
-            raise ValueError(f"Invalid {name}: {value!r}")
-    if mode == "mania" and result["targets"].get("aim_control") is not None:
+            raise ValueError(f"Invalid {name} score: {value!r}")
+        if not isinstance(item.get("tested"), bool) or item.get("confidence") not in CONFIDENCE:
+            raise ValueError(f"Invalid tested/confidence for {name}.")
+        if not isinstance(item.get("evidence"), str) or len(item["evidence"]) > 1200:
+            raise ValueError(f"Invalid evidence for {name}.")
+        if not packet["skill_eligibility"].get(name, False) and (value is not None or item["tested"]):
+            raise ValueError(f"{name} is not eligible from supplied evidence; score must be null and tested=false.")
+        if item["tested"] and value is None:
+            raise ValueError(f"{name}: tested=true requires a score.")
+        if not item["tested"] and value is not None:
+            raise ValueError(f"{name}: tested=false requires a null score.")
+    if mode == "mania" and assessments["aim_control"]["score"] is not None:
         raise ValueError("Mania cannot receive Standard aim_control labels.")
 
 
 def consensus(first, second):
-    targets, disagreements = {}, []
+    targets, assessments, disagreements, agreement = {}, {}, [], []
     for name in TARGETS:
-        a, b = first["targets"][name], second["targets"][name]
-        if a == b:
-            targets[name] = a
-        else:
-            targets[name] = None
+        a, b = first["assessments"][name], second["assessments"][name]
+        same = a["score"] == b["score"] and a["tested"] == b["tested"]
+        accepted = bool(same and a["tested"] and a["score"] is not None)
+        targets[name] = a["score"] if accepted else None
+        if accepted:
+            agreement.append(name)
+        elif a["score"] != b["score"] or a["tested"] != b["tested"]:
             disagreements.append(name)
-    confidence = min((first["confidence"], second["confidence"]), key=lambda x: CONFIDENCE[x])
-    return {
-        "targets": targets,
-        "confidence": confidence,
-        "evidence": "Annotator: " + first["evidence"][:700] + " Auditor: " + second["evidence"][:700],
-        "agreement": [name for name in TARGETS if name not in disagreements],
-        "disagreements": disagreements,
-    }
-
+        assessments[name] = {
+            "score": targets[name],
+            "tested": accepted,
+            "confidence": min((a["confidence"], b["confidence"]), key=lambda x: CONFIDENCE[x]),
+            "annotator_evidence": a["evidence"],
+            "auditor_evidence": b["evidence"],
+            "human_review_required": True,
+        }
+    confidences = [v["confidence"] for v in assessments.values() if v["tested"]]
+    confidence = min(confidences, key=lambda x: CONFIDENCE[x]) if confidences else "low"
+    return {"targets": targets, "assessments": assessments, "confidence": confidence,
+            "agreement": agreement, "disagreements": disagreements}
 
 def main():
     parser = argparse.ArgumentParser()
@@ -266,7 +300,8 @@ def main():
             "annotator": first,
             "auditor": second,
             "consensus": agreed,
-            "warning": "AI-generated proposal only. Never use as trusted training label until human-reviewed and promoted to labels/<replay_id>.json.",
+            "skill_eligibility": packet["skill_eligibility"],
+            "warning": "AI-generated proposal only. Every target requires explicit human review; never train directly from this file.",
         }
         out = proposal_dir / path.name
         out.write_text(json.dumps(output, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
