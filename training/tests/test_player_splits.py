@@ -20,19 +20,21 @@ class PlayerSplitTests(unittest.TestCase):
             self.assertEqual(len({owner[rid] for rid in ids}), 1)
         self.assertEqual(set(owner), {rid for ids in groups.values() for rid in ids})
 
-    def test_missing_player_group_blocks_split_generation(self):
+    def test_missing_player_groups_fall_back_to_replay_ids(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             for folder in ("processed/features", "processed/events", "labels"):
                 (root / folder).mkdir(parents=True)
-            rid = "std_000001"
-            for folder in ("processed/features", "labels"):
-                (root / folder / f"{rid}.json").write_text(json.dumps({"replay_id": rid}))
-            (root / "processed/events" / f"{rid}.json").write_text(
-                json.dumps({"replay_id": rid, "player_group": None})
-            )
-            with self.assertRaisesRegex(ValueError, "REPLAY_PLAYER_SALT"):
-                load_player_groups(root)
+            replay_ids = ["std_000001", "std_000002", "mania_000001"]
+            for rid in replay_ids:
+                for folder in ("processed/features", "labels"):
+                    (root / folder / f"{rid}.json").write_text(json.dumps({"replay_id": rid}))
+                (root / "processed/events" / f"{rid}.json").write_text(
+                    json.dumps({"replay_id": rid, "player_group": None})
+                )
+            groups = load_player_groups(root)
+            self.assertEqual(set(groups), set(replay_ids))
+            self.assertTrue(all(groups[rid] == [rid] for rid in replay_ids))
 
 
 if __name__ == "__main__":
