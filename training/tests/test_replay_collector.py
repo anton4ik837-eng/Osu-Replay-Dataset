@@ -30,15 +30,16 @@ class ReplayCollectorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             collector.replay_filename("std_", "not-a-sha256")
 
-    def test_next_id_counts_existing_digest_suffixed_files(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            folder = Path(tmp)
-            (folder / "std_000175_a1b2c3d4e5f6.osr").write_bytes(b"x")
-            (folder / "std_000174_abcdef012345.osr").write_bytes(b"x")
-            (folder / "std_000099.osr").write_bytes(b"x")
-            (folder / "mania_000082_abcdef012345.osr").write_bytes(b"x")
-            self.assertEqual(collector.next_id(folder, "std_"), 176)
-            self.assertEqual(collector.next_id(folder, "mania_"), 83)
+    def test_replay_filename_is_stable_for_same_content(self):
+        digest = "0123456789abcdef" * 4
+        self.assertEqual(
+            collector.replay_filename("std_", digest),
+            "std_0123456789abcdef0123456789abcdef.osr",
+        )
+        self.assertEqual(
+            collector.replay_filename("mania_", digest),
+            "mania_0123456789abcdef0123456789abcdef.osr",
+        )
 
     def test_extractor_filename_contract_accepts_all_repository_formats(self):
         import re
