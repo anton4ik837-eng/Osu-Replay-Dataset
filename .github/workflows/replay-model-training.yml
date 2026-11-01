@@ -178,13 +178,15 @@ jobs:
       - name: Compare candidate against current champion on identical held-out replays
         id: quality-gate
         if: steps.train-diagnostic.outcome == 'success'
-        run: python training/compare_models.py --data-root . --incumbent models/replay-diagnostic-model.json --candidate models/replay-diagnostic-model.candidate.json --seed 42 --min-relative-improvement 0.01 --merged-output models/replay-diagnostic-model.merged.json --report-output models/quality-gate-report.json
+        run: |
+          python training/compare_models.py --data-root . --incumbent models/replay-diagnostic-model.json --candidate models/replay-diagnostic-model.candidate.json --seed 42 --min-relative-improvement 0.01 --merged-output models/replay-diagnostic-model.merged.json --report-output models/quality-gate-report.json
+          echo "promotion_allowed=$(python -c 'import json; print(str(json.load(open("models/quality-gate-report.json"))["promotion_allowed"]).lower())')" >> "$GITHUB_OUTPUT"
       - name: Promote candidate only after quality gate passes
-        if: steps.quality-gate.outcome == 'success'
+        if: steps.quality-gate.outputs.promotion_allowed == 'true'
         run: cp models/replay-diagnostic-model.merged.json models/replay-diagnostic-model.json
       - name: Archive this training run
         id: archive-checkpoint
-        if: always() && steps.quality-gate.outcome == 'success'
+        if: always() && steps.train-diagnostic.outcome == 'success'
         env:
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
@@ -196,6 +198,7 @@ jobs:
           mkdir -p "$CHECKPOINT"
           cp models/replay-diagnostic-model.json "$CHECKPOINT/replay-diagnostic-model.json"
           if [ -f models/quality-gate-report.json ]; then cp models/quality-gate-report.json "$CHECKPOINT/quality-gate-report.json"; fi
+          if [ -f models/replay-diagnostic-model.candidate.json ]; then cp models/replay-diagnostic-model.candidate.json "$CHECKPOINT/replay-diagnostic-model.candidate.json"; fi
           if [ -f models/replay-encoder.json ]; then cp models/replay-encoder.json "$CHECKPOINT/replay-encoder.json"; fi
           if [ -f models/replay-reference-index.json ]; then cp models/replay-reference-index.json "$CHECKPOINT/replay-reference-index.json"; fi
           python - "$CHECKPOINT/manifest.json" "$CHECKPOINT/replay-diagnostic-model.json" <<'PY'
