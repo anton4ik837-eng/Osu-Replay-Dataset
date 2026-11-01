@@ -64,7 +64,13 @@ jobs:
           fi
           git pull --rebase origin main
           if [ "$STASHED" = "1" ]; then
-            git stash pop
+            # Another queued workflow may already have committed one of these
+            # generated event files. Keep non-conflicting restored files and
+            # continue; a duplicate untracked path is not a training failure.
+            if ! git stash pop; then
+              echo "Some generated event files already exist after pull; keeping available new files."
+              git stash drop
+            fi
           fi
           git add processed/events/
           if ! git diff --cached --quiet; then
