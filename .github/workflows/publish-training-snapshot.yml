@@ -6,6 +6,10 @@ on:
     paths:
       - ".github/workflows/publish-training-snapshot.yml"
   workflow_dispatch:
+  workflow_run:
+    workflows: ["Replay model training checks"]
+    types: [completed]
+    branches: [main]
 
 permissions:
   actions: read
@@ -21,14 +25,19 @@ jobs:
           TELEMETRY_INGEST_TOKEN: ${{ secrets.TELEMETRY_INGEST_TOKEN }}
         with:
           script: |
-            const response = await github.rest.actions.listWorkflowRuns({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              workflow_id: 402580214,
-              branch: 'main',
-              per_page: 1
-            });
-            const run = response.data.workflow_runs[0];
+            let run = context.eventName === 'workflow_run'
+              ? context.payload.workflow_run
+              : null;
+            if (!run) {
+              const response = await github.rest.actions.listWorkflowRuns({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                workflow_id: 402580214,
+                branch: 'main',
+                per_page: 1
+              });
+              run = response.data.workflow_runs[0];
+            }
             if (!run) throw new Error('No training workflow run found.');
             const jobsResult = await github.rest.actions.listJobsForWorkflowRun({
               owner: context.repo.owner,
