@@ -752,6 +752,7 @@ def main():
       "training":{"seed":selected_seed,"trials":args.trials,"best_epoch":epoch,"validation_loss":val_loss,"epoch_history":epoch_history,"warm_started":warm_started,"initial_checkpoint":str(init_path) if warm_started else None,
         "segment_counts":{n:len(splits[n]) for n in splits},
         "replay_counts":{n:len({s["replay_id"] for s in splits[n]}) for n in splits},
+        "player_group_counts":{n:len({s["group"] for s in splits[n]}) for n in splits},
         "player_disjoint":player_disjoint,"validation_head_selection":validation_report,"objective_test_metrics":report,
         "limitations":["Training continues from the previous checkpoint when one is available; otherwise weights are initialized from scratch.","The historical champion comparison is scheduled after five continued training cycles.",
           "Targets are measured replay outcomes, not expert skill ratings.",
