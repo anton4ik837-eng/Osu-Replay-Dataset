@@ -244,14 +244,18 @@ def main():
         print("Dry run only. Re-run with --download after reviewing the candidate count.")
         return
 
-    downloaded = duplicates = unavailable = failures = 0
+    downloaded = download_attempts = duplicates = unavailable = failures = 0
     manifest = []
     for sid, mode, source, user_id in candidates:
-        if downloaded >= args.max_downloads:
+        # Enforce the cap on actual replay-download requests, not only on
+        # successfully saved unique files. Duplicate payloads and 404s count.
+        if download_attempts >= args.max_downloads:
+            print(f"DOWNLOAD_LIMIT_REACHED: attempts={download_attempts} limit={args.max_downloads}", flush=True)
             break
         folder, prefix, mode_byte = MODES[mode]
         try:
-            print(f"DOWNLOAD_START score={sid} mode={mode} user_id={user_id}", flush=True)
+            download_attempts += 1
+            print(f"DOWNLOAD_START {download_attempts}/{args.max_downloads} score={sid} mode={mode} user_id={user_id}", flush=True)
             payload = safe_download(sid, mode, token)
             if len(payload) < 16 or payload[0] != mode_byte:
                 raise ValueError("Downloaded file is empty, truncated, or has wrong mode byte")
@@ -294,7 +298,7 @@ def main():
         "sha256": sorted(seen_hashes),
     }, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({
-        "downloaded": downloaded, "duplicates": duplicates,
+        "download_attempts": download_attempts, "downloaded": downloaded, "duplicates": duplicates,
         "replay_unavailable": unavailable, "failures": failures,
         "state_file": str(args.state_file),
     }, indent=2))
