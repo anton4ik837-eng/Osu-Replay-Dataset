@@ -259,9 +259,118 @@ async function ingest(request, env) {
   return json({ ok: true, event, run_id: runId, run_attempt: attempt });
 }
 
-export default {
+
+const APP_ORIGIN = "https://anton4ik837-eng.github.io";
+const TRACKER_URL = APP_ORIGIN + "/Osu-Daliy-Tracker/training-live.html";
+const OWNER = "anton4ik837-eng";
+const DATA_REPO = "anton4ik837-eng/Osu-Replay-Dataset";
+const TRAINING_WORKFLOW = "replay-model-training.yml";
+
+function b64url(bytes) {
+  let s = ""; for (const b of new Uint8Array(bytes)) s += String.fromCharCode(b);
+  return btoa(s).replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+}
+function fromB64url(s) {
+  s = s.replace(/-/g, "+").replace(/_/g, "/");
+  return Uint8Array.from(atob(s + "=".repeat((4 - s.length % 4) % 4)), c => c.charCodeAt(0));
+}
+async function hmac(secret, value) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), {name:"HMAC",hash:"SHA-256"}, false, ["sign","verify"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value)));
+}
+async function issueSession(login, secret) {
+  const payload = b64url(new TextEncoder().encode(JSON.stringify({login, exp:Math.floor(Date.now()/1000)+3600})));
+  const sig = b64url(await hmac(secret, payload));
+  return payload + "." + sig;
+}
+async function readSession(request, secret) {
+  const token = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const expected = await hmac(secret, parts[0]);
+  const actual = fromB64url(parts[1]);
+  if (expected.length !== actual.length || !crypto.subtle) return null;
+  let ok = false;
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), {name:"HMAC",hash:"SHA-256"}, false, ["verify"]);
+  ok = await crypto.subtle.verify("HMAC", key, actual, new TextEncoder().encode(parts[0]));
+  if (!ok) return null;
+  try { const p=JSON.parse(new TextDecoder().decode(fromB64url(parts[0]))); return p.exp > Date.now()/1000 ? p : null; } catch { return null; }
+}
+async function oauthStart(env) {
+  if (!env.GITHUB_CLIENT_ID) return json({error:"GITHUB_CLIENT_ID is not configured"},503);
+  const state = b64url(crypto.getRandomValues(new Uint8Array(24)));
+  const url = new URL("https://github.com/login/oauth/authorize");
+  url.searchParams.set("client_id", env.GITHUB_CLIENT_ID);
+  url.searchParams.set("redirect_uri", "https://osu-ai-training-telemetry.anton4ik837.workers.dev/auth/github/callback");
+  url.searchParams.set("state", state);
+  const headers = new Headers({Location:url.toString(),"Cache-Control":"no-store"});
+  headers.append("Set-Cookie", "osu_oauth_state="+state+"; HttpOnly; Secure; SameSite=Lax; Path=/auth/github/callback; Max-Age=600");
+  return new Response(null,{status:302,headers});
+}
+async function oauthCallback(request, env) {
+  const url=new URL(request.url), state=url.searchParams.get("state")||"", code=url.searchParams.get("code")||"";
+  const cookie=(request.headers.get("Cookie")||"").split(";").map(x=>x.trim()).find(x=>x.startsWith("osu_oauth_state="))?.slice(16)||"";
+  const clear="osu_oauth_state=; HttpOnly; Secure; SameSite=Lax; Path=/auth/github/callback; Max-Age=0";
+  if (!state || state!==cookie || !code) return new Response("OAuth state validation failed.",{status:400,headers:{"Set-Cookie":clear}});
+  const exchange=await fetch("https://github.com/login/oauth/access_token",{method:"POST",headers:{"Accept":"application/json","Content-Type":"application/json"},body:JSON.stringify({client_id:env.GITHUB_CLIENT_ID,client_secret:env.GITHUB_CLIENT_SECRET,code})});
+  const tokenData=await exchange.json();
+  if (!exchange.ok || !tokenData.access_token) return new Response("GitHub OAuth exchange failed.",{status:502,headers:{"Set-Cookie":clear}});
+  const profileResponse=await fetch("https://api.github.com/user",{headers:{Authorization:"Bearer "+tokenData.access_token,Accept:"application/vnd.github+json","User-Agent":"Osu-AI-Training-Panel"}});
+  const profile=await profileResponse.json();
+  if (!profileResponse.ok || !profile.login) return new Response("Could not verify GitHub identity.",{status:502,headers:{"Set-Cookie":clear}});
+  const ticket=b64url(crypto.getRandomValues(new Uint8Array(32)));
+  const hash=b64url(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(ticket)));
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS oauth_tickets (ticket_hash TEXT PRIMARY KEY, login TEXT NOT NULL, expires_at INTEGER NOT NULL)").run();
+  await env.DB.prepare("INSERT INTO oauth_tickets(ticket_hash,login,expires_at) VALUES(?,?,?)").bind(hash,profile.login,Math.floor(Date.now()/1000)+180).run();
+  return new Response(null,{status:302,headers:{"Location":TRACKER_URL+"?auth_ticket="+encodeURIComponent(ticket),"Cache-Control":"no-store","Set-Cookie":clear}});
+}
+async function exchangeTicket(request, env) {
+  if (!env.DB || !env.SESSION_SECRET) return json({error:"Authentication storage is not configured."},503);
+  let body; try {body=await request.json()} catch {return json({error:"Invalid JSON"},400)}
+  const ticket=String(body.ticket||"");
+  if (ticket.length<30 || ticket.length>200) return json({error:"Invalid ticket"},400);
+  const hash=b64url(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(ticket)));
+  const row=await env.DB.prepare("SELECT login,expires_at FROM oauth_tickets WHERE ticket_hash=?").bind(hash).first();
+  await env.DB.prepare("DELETE FROM oauth_tickets WHERE ticket_hash=?").bind(hash).run();
+  if (!row || row.expires_at<Math.floor(Date.now()/1000)) return json({error:"Login ticket expired"},401);
+  const session=await issueSession(row.login,env.SESSION_SECRET);
+  return json({login:row.login,is_admin:row.login.toLowerCase()===OWNER,session,expires_in:3600});
+}
+async function authMe(request,env) {
+  if (!env.SESSION_SECRET) return json({authenticated:false},200);
+  const s=await readSession(request,env.SESSION_SECRET);
+  return json(s?{authenticated:true,login:s.login,is_admin:s.login.toLowerCase()===OWNER}:{authenticated:false},s?200:401);
+}
+async function dispatchTraining(request,env) {
+  const s=await readSession(request,env.SESSION_SECRET||"");
+  if (!s || s.login.toLowerCase()!==OWNER) return json({error:"Admin access required"},403);
+  if (!env.GITHUB_ACTIONS_TOKEN) return json({error:"GITHUB_ACTIONS_TOKEN is not configured"},503);
+  let b; try {b=await request.json()} catch {return json({error:"Invalid JSON"},400)}
+  const mode=String(b.training_mode||"continue"), epochs=Number(b.epochs), patience=Number(b.patience), trials=Number(b.trials);
+  if (!["continue","fresh"].includes(mode) || !Number.isInteger(epochs)||epochs<50||epochs>400 ||
+      !Number.isInteger(patience)||patience<5||patience>50 || !Number.isInteger(trials)||trials<1||trials>5)
+    return json({error:"Invalid training settings"},400);
+  const response=await fetch("https://api.github.com/repos/"+DATA_REPO+"/actions/workflows/"+TRAINING_WORKFLOW+"/dispatches",{
+    method:"POST",headers:{Authorization:"Bearer "+env.GITHUB_ACTIONS_TOKEN,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","Content-Type":"application/json","User-Agent":"Osu-AI-Training-Panel"},
+    body:JSON.stringify({ref:"main",inputs:{training_mode:mode,epochs:String(epochs),patience:String(patience),trials:String(trials)}})
+  });
+  if(response.status!==204) return json({error:"GitHub workflow dispatch failed",status:response.status,detail:(await response.text()).slice(0,500)},502);
+  return json({ok:true,message:"Training workflow dispatched"});
+}
+\nexport default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname === "/auth/github/start") return oauthStart(env);
+    if (request.method === "GET" && url.pathname === "/auth/github/callback") {
+      try { return await oauthCallback(request,env); } catch(e) { return new Response("OAuth callback failed: "+String(e),{status:500}); }
+    }
+    if (request.method === "POST" && url.pathname === "/api/auth/exchange") {
+      try { return await exchangeTicket(request,env); } catch(e) { return json({error:"Ticket exchange failed"},500); }
+    }
+    if (request.method === "GET" && url.pathname === "/api/auth/me") return authMe(request,env);
+    if (request.method === "POST" && url.pathname === "/api/admin/training/dispatch") {
+      try { return await dispatchTraining(request,env); } catch(e) { return json({error:"Training dispatch failed"},500); }
+    }
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/health")) {
       return json({ ok: true, service: "osu-ai-training-telemetry", database_bound: Boolean(env.DB),
