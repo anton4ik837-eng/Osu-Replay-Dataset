@@ -509,7 +509,7 @@ def main():
     output=args.output if args.output.is_absolute() else root/args.output
     output.parent.mkdir(parents=True,exist_ok=True)
     payload={
-      "model_name":"Replay Lab replay outcome evaluator","model_version":"0.1.1",
+      "model_name":"Replay Lab replay outcome evaluator","model_version":"0.1.2",
       "model_type":"objective_replay_outcome_evaluator","model_stage":"first_trainable_evaluator","trained":True,
       "feature_names":names,"target_names":list(target_names),"active_target_names":active,"target_ranges":RANGES,
       "baseline_wins":active,
@@ -520,7 +520,7 @@ def main():
         "segment_counts":{n:len(splits[n]) for n in splits},
         "replay_counts":{n:len({s["replay_id"] for s in splits[n]}) for n in splits},
         "player_disjoint":player_disjoint,"objective_test_metrics":report,
-        "limitations":["Initial evaluator: predicts measurable replay outcomes; no 20% improvement gate is applied to this first model.",
+        "limitations":["Candidate model must pass the paired held-out incumbent quality gate before promotion.",
           "Targets are measured replay outcomes, not expert skill ratings.",
           "Recommendations must distinguish measured evidence from model estimates.",
           "Player-disjoint evaluation requires a stable player_group; legacy replays without one are isolated by replay ID.",
