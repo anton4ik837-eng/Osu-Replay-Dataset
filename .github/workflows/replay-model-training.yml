@@ -4,10 +4,9 @@ on:
   push:
     branches: [main]
     paths:
-      # Automatically train only when new replay data or trusted labels arrive.
-      # Code/workflow edits are validated manually and must not consume a training cycle.
+      # Only trusted labels trigger automatic training.
+      # Replay collection is independent; training remains manually controlled.
       - "labels/**"
-      - "replays/**"
   workflow_dispatch:
     inputs:
       training_mode:
