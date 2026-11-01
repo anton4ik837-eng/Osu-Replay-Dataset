@@ -133,7 +133,7 @@ def compare_models(root:Path,incumbent_path:Path,candidate_path:Path,
         merged["training"]["composite_heads"]={n:("candidate" if n in accepted else "incumbent") for n in selected}
         if merged_output:
             merged_output.parent.mkdir(parents=True,exist_ok=True)
-            merged_output.write_text(json.dumps(merged,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
+            merged_output.write_text(json.dumps(merged,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
         result["composite_heads"]=merged["training"]["composite_heads"]
     else:
         result["reason"]="No candidate head improved its incumbent or held-out median baseline."
@@ -156,7 +156,7 @@ def main():
     result=compare_models(args.data_root.resolve(),args.incumbent,args.candidate,
                           args.seed,args.min_relative_improvement,args.merged_output)
     args.report_output.parent.mkdir(parents=True,exist_ok=True)
-    args.report_output.write_text(json.dumps(result,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
+    args.report_output.write_text(json.dumps(result,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     if not result["promotion_allowed"]:
         raise SystemExit(3)
 
