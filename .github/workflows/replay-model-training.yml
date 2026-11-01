@@ -196,7 +196,10 @@ jobs:
           python - <<'PY'
           import json, pathlib
           state_path = pathlib.Path("models/replay-diagnostic-training-state.json")
-          state = json.loads(state_path.read_text()) if state_path.exists() else {"training_cycles": 0}
+          raw_state = state_path.read_text(encoding="utf-8").strip() if state_path.exists() else ""
+          if raw_state.endswith(r"\n"):
+              raw_state = raw_state[:-2]
+          state = json.loads(raw_state) if raw_state else {"training_cycles": 0}
           cycle = int(state.get("training_cycles", 0)) + 1
           champion = pathlib.Path("models/replay-diagnostic-champion.json")
           current = pathlib.Path("models/replay-diagnostic-model.json")
