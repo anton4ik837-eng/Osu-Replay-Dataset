@@ -13,6 +13,10 @@
   },
   "paired_test_segments": 266,
   "compared_heads": {},
+  "accepted_candidate_heads": [],
+  "preserved_incumbent_heads": [
+    "hold_release_abs_median_ms"
+  ],
   "promotion_allowed": false,
-  "reason": "No overlapping output head is validated in both incumbent and candidate; the candidate cannot replace the incumbent."
+  "reason": "No candidate head improved its incumbent or held-out median baseline."
 }
