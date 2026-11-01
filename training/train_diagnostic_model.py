@@ -701,9 +701,18 @@ def main():
             stream.write(json.dumps(record,ensure_ascii=False)+"\n")
             stream.flush()
     # Publish measurable dataset/model facts with the live telemetry.
-    raw_replay_files = sum(1 for folder in (root / "replays" / "standard", root / "replays" / "mania")
-                           if folder.exists() for _ in folder.glob("*.osr"))
-    extracted_events = sum(1 for _ in (root / "processed" / "events").glob("*.json"))
+    raw_replay_counts = {
+        mode: sum(1 for _ in folder.glob("*.osr")) if folder.exists() else 0
+        for mode, folder in (("standard", root / "replays" / "standard"),
+                             ("mania", root / "replays" / "mania"))
+    }
+    raw_replay_files = sum(raw_replay_counts.values())
+    event_files = list((root / "processed" / "events").glob("*.json"))
+    extracted_event_counts = {
+        mode: sum(1 for path in event_files if path.stem.startswith(prefix))
+        for mode, prefix in (("standard", "std_"), ("mania", "mania_"))
+    }
+    extracted_events = len(event_files)
     split_summary = {
         name: {
             "replays": len({sample["replay_id"] for sample in rows}),
@@ -738,7 +747,7 @@ def main():
     emit_live("started",total_epochs=args.epochs,trials=args.trials,
               replay_count=counts.get("matched_replays",0),segment_count=counts.get("segments",0),
               warm_started=warm_started,player_disjoint=player_disjoint,
-              raw_replay_files=raw_replay_files,extracted_event_files=extracted_events,
+              raw_replay_files=raw_replay_files,raw_replay_counts=raw_replay_counts,\n              extracted_event_files=extracted_events,extracted_event_counts=extracted_event_counts,
               dataset_counts=counts,split_summary=split_summary,
               player_group_count=len(groups),feature_count=len(FEATURES),
               target_candidate_count=len(all_target_names),target_label_coverage=label_coverage,
