@@ -20,6 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Publish latest training run stages
+        id: publish-run
         uses: actions/github-script@v7
         env:
           TELEMETRY_INGEST_TOKEN: ${{ secrets.TELEMETRY_INGEST_TOKEN }}
@@ -39,6 +40,9 @@ jobs:
               run = response.data.workflow_runs[0];
             }
             if (!run) throw new Error('No training workflow run found.');
+            core.setOutput('run_started_at', run.run_started_at || '');
+            core.setOutput('run_finished_at', run.updated_at || '');
+            core.setOutput('run_id', String(run.id));
             const jobsResult = await github.rest.actions.listJobsForWorkflowRun({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -82,8 +86,8 @@ jobs:
         env:
           TELEMETRY_URL: https://osu-ai-training-telemetry.anton4ik837.workers.dev
           TELEMETRY_INGEST_TOKEN: ${{ secrets.TELEMETRY_INGEST_TOKEN }}
-          RUN_STARTED_AT: ${{ github.event.workflow_run.run_started_at }}
-          RUN_FINISHED_AT: ${{ github.event.workflow_run.updated_at }}
+          RUN_STARTED_AT: ${{ steps.publish-run.outputs.run_started_at }}
+          RUN_FINISHED_AT: ${{ steps.publish-run.outputs.run_finished_at }}
         run: |
           python - <<'PY'
           import json, os, urllib.request, urllib.error
