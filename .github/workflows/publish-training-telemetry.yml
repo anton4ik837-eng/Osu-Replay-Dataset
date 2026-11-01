@@ -1,0 +1,170 @@
+name: Publish training metrics to telemetry
+
+on:
+  workflow_run:
+    workflows:
+      - Deploy training telemetry Worker
+      - Replay model training checks
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build and publish latest aggregate metrics
+        env:
+          TELEMETRY_URL: https://osu-ai-training-telemetry.anton4ik837.workers.dev
+          TELEMETRY_INGEST_TOKEN: ${{ secrets.TELEMETRY_INGEST_TOKEN }}
+        run: |
+          python - <<'PY'
+          import json, os, pathlib, urllib.request
+          root = pathlib.Path(".")
+          source = json.loads((root / "models/training-telemetry.json").read_text(encoding="utf-8"))
+          latest = source.get("latest") or {}
+          run_id = str(latest.get("run_id") or "")
+          attempt = int(latest.get("run_attempt") or 1)
+          if not run_id:
+              raise SystemExit("No completed training run is available to publish.")
+          checkpoint = root / "models/checkpoints" / f"run-{run_id}-attempt-{attempt}"
+          candidate_path = checkpoint / "replay-diagnostic-model.candidate.json"
+          if not candidate_path.exists():
+              candidate_path = root / "models/replay-diagnostic-model.json"
+          model = json.loads(candidate_path.read_text(encoding="utf-8"))
+          training = model.get("training", {})
+          replay_counts = training.get("replay_counts", latest.get("replay_counts", {}))
+          segment_counts = training.get("segment_counts", latest.get("segment_counts", {}))
+          group_counts = training.get("player_group_counts", latest.get("player_group_counts", {}))
+          split_summary = {
+              key: {
+                  "replays": replay_counts.get(key),
+                  "segments": segment_counts.get(key),
+                  "player_groups": group_counts.get(key)
+              } for key in ("train", "validation", "test")
+          }
+          raw_counts = {
+              mode: len(list((root / "replays" / mode).glob("*.osr")))
+              for mode in ("standard", "mania")
+          }
+          event_files = list((root / "processed/events").glob("*.json"))
+          event_counts = {
+              "standard": sum(path.name.startswith("std_") for path in event_files),
+              "mania": sum(path.name.startswith("mania_") for path in event_files)
+          }
+          target_totals = {}
+          mode_segments = {"standard": 0, "mania": 0}
+          segment_path = root / "processed/diagnostic_segments.jsonl"
+          if segment_path.exists():
+              with segment_path.open(encoding="utf-8") as stream:
+                  for line in stream:
+                      try:
+                          row = json.loads(line)
+                      except Exception:
+                          continue
+                      replay_id = str(row.get("replay_id") or "")
+                      mode = "mania" if replay_id.startswith("mania_") else "standard"
+                      mode_segments[mode] += 1
+                      for name, value in (row.get("targets") or {}).items():
+                          if value is not None:
+                              target_totals[name] = target_totals.get(name, 0) + 1
+          validation = latest.get("validation_metrics") or training.get("validation_head_selection", {})
+          test = latest.get("metrics") or training.get("objective_test_metrics", {})
+          coverage = {}
+          for name, total in target_totals.items():
+              val_count = int((validation.get(name) or {}).get("segments") or 0)
+              test_count = int((test.get(name) or {}).get("test_segments") or 0)
+              coverage[name] = {
+                  "train": max(0, total - val_count - test_count),
+                  "validation": val_count,
+                  "test": test_count
+              }
+          encoder = {}
+          encoder_path = root / "models/replay-encoder.json"
+          if encoder_path.exists():
+              encoder_payload = json.loads(encoder_path.read_text(encoding="utf-8"))
+              et = encoder_payload.get("training", {})
+              encoder = {
+                  "model_name": encoder_payload.get("model_name"),
+                  "validation_reconstruction_mse": et.get("validation_reconstruction_mse"),
+                  "validation_mean_baseline_mse": et.get("validation_mean_baseline_mse"),
+                  "beats_validation_baseline": et.get("beats_validation_baseline"),
+                  "train_replays": len(et.get("train_replays", [])),
+                  "validation_replays": len(et.get("validation_replays", [])),
+                  "best_epoch": et.get("best_epoch"),
+                  "epochs": et.get("epochs")
+              }
+          def leaf_count(value):
+              if isinstance(value, list):
+                  return sum(leaf_count(item) for item in value)
+              if isinstance(value, dict):
+                  return sum(leaf_count(item) for item in value.values())
+              return 1 if isinstance(value, (int, float)) else 0
+          weights = model.get("weights", {})
+          features = model.get("feature_names", [])
+          targets = model.get("target_names", [])
+          architecture = model.get("architecture", {})
+          payload = {
+              **latest,
+              "event": "completed",
+              "run_id": run_id,
+              "run_attempt": attempt,
+              "cycle": latest.get("cycle"),
+              "timestamp": latest.get("finished_at"),
+              "finished_at": latest.get("finished_at"),
+              "epoch": latest.get("epoch"),
+              "total_epochs": latest.get("total_epochs"),
+              "replay_count": latest.get("replay_count"),
+              "segment_count": latest.get("segment_count"),
+              "warm_started": latest.get("warm_started"),
+              "player_disjoint": training.get("player_disjoint", latest.get("player_disjoint")),
+              "metrics": latest.get("metrics") or training.get("objective_test_metrics", {}),
+              "validation_metrics": validation,
+              "active_target_names": model.get("active_target_names", latest.get("active_target_names", [])),
+              "epoch_history": training.get("epoch_history", latest.get("epoch_history", [])),
+              "parameter_count": leaf_count(weights),
+              "selected_seed": training.get("seed"),
+              "raw_replay_files": sum(raw_counts.values()),
+              "raw_replay_counts": raw_counts,
+              "extracted_event_files": len(event_files),
+              "extracted_event_counts": event_counts,
+              "dataset_counts": {
+                  "matched_replays": latest.get("replay_count"),
+                  "segments": latest.get("segment_count"),
+                  "standard_segments": mode_segments["standard"],
+                  "mania_segments": mode_segments["mania"]
+              },
+              "split_summary": split_summary,
+              "player_group_count": sum(group_counts.values()) if group_counts else None,
+              "feature_count": len(features),
+              "target_candidate_count": len(targets),
+              "target_label_coverage": coverage,
+              "skipped_targets": training.get("skipped_targets", {}),
+              "encoder": encoder,
+              "architecture": {
+                  "type": "MLP",
+                  "input": len(features),
+                  "hidden": architecture.get("hidden", 32),
+                  "output": len(targets),
+                  "activation": architecture.get("activation", "tanh"),
+                  "output_activation": architecture.get("output", "linear")
+              }
+          }
+          token = os.environ["TELEMETRY_INGEST_TOKEN"]
+          request = urllib.request.Request(
+              os.environ["TELEMETRY_URL"].rstrip("/") + "/api/workflow",
+              data=json.dumps(payload, separators=(",", ":")).encode(),
+              headers={"Content-Type": "application/json", "Authorization": "Bearer " + token},
+              method="POST"
+          )
+          with urllib.request.urlopen(request, timeout=20) as response:
+              print("Telemetry backfill:", response.status, response.read().decode("utf-8", errors="replace"))
+          PY
