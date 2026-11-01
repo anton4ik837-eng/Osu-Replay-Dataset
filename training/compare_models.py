@@ -157,8 +157,8 @@ def main():
                           args.seed,args.min_relative_improvement,args.merged_output)
     args.report_output.parent.mkdir(parents=True,exist_ok=True)
     args.report_output.write_text(json.dumps(result,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
-    if not result["promotion_allowed"]:
-        raise SystemExit(3)
+    # A rejected candidate is an expected quality-gate outcome, not a CI error.
+    # The workflow reads promotion_allowed before deciding whether to replace champion.
 
 
 if __name__=="__main__":
