@@ -1700,7 +1700,7 @@
   },
   "training": {
     "seed": 42,
-    "trials": 5,
+    "trials": 1,
     "best_epoch": 0,
     "validation_loss": 0.006938536815090369,
     "epoch_history": [
