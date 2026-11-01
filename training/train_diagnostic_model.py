@@ -423,6 +423,7 @@ def train(x,y,mask,xv,yv,mv,epochs,seed,hidden=32,initial_params=None):
     best_loss=float((((initial_validation-yv)*mv)**2).sum()/max(float(mv.sum()),1.0))
     best_epoch=0
     best={k:v.copy() for k,v in p.items()}
+    epoch_history=[]
     stale=0
     adam_m={k:np.zeros_like(v) for k,v in p.items()}; adam_v={k:np.zeros_like(v) for k,v in p.items()}; step=0
     for epoch in range(1,epochs+1):
@@ -439,14 +440,17 @@ def train(x,y,mask,xv,yv,mv,epochs,seed,hidden=32,initial_params=None):
                 adam_v[k]=.999*adam_v[k]+.001*(grads[k]**2)
                 mh=adam_m[k]/(1-.9**step); vh=adam_v[k]/(1-.999**step)
                 p[k]-=.003*mh/(np.sqrt(vh)+1e-8)
+        _,zt=forward(x,p)
+        train_loss=float((((zt-y)*mask)**2).sum()/max(float(mask.sum()),1.0))
         _,zv=forward(xv,p)
         loss=float((((zv-yv)*mv)**2).sum()/max(float(mv.sum()),1.0))
+        epoch_history.append({"epoch":epoch,"train_loss":train_loss,"validation_loss":loss})
         if loss<best_loss-1e-7:
             best_loss=loss; best_epoch=epoch; stale=0; best={k:v.copy() for k,v in p.items()}
         else:
             stale+=1
             if stale>=60: break
-    return best,best_epoch,best_loss
+    return best,best_epoch,best_loss,epoch_history
 
 
 def assess_segment(measured, mode):
@@ -630,13 +634,13 @@ def main():
     trials=[]
     for trial in range(args.trials):
         trial_seed=args.seed+trial
-        trial_params,trial_epoch,trial_loss=train(
+        trial_params,trial_epoch,trial_loss,trial_history=train(
             x["train"],y["train"],masks["train"],
             x["validation"],y["validation"],masks["validation"],
             args.epochs,trial_seed,initial_params=initial_params
         )
-        trials.append((trial_loss,trial_seed,trial_params,trial_epoch))
-    val_loss,selected_seed,params,epoch=min(trials,key=lambda item:item[0])
+        trials.append((trial_loss,trial_seed,trial_params,trial_epoch,trial_history))
+    val_loss,selected_seed,params,epoch,epoch_history=min(trials,key=lambda item:item[0])
     # Select heads using validation only. The test split remains untouched
     # until the independent promotion quality gate evaluates the candidate.
     _,val_pred=forward(x["validation"],params)
@@ -677,7 +681,7 @@ def main():
       "architecture":{"hidden":32,"activation":"tanh","output":"linear"},
       "normalization":{"feature_mean":mean.tolist(),"feature_scale":scale.tolist()},
       "weights":{k:v.tolist() for k,v in params.items()},
-      "training":{"seed":selected_seed,"trials":args.trials,"best_epoch":epoch,"validation_loss":val_loss,"warm_started":warm_started,"initial_checkpoint":str(init_path) if warm_started else None,
+      "training":{"seed":selected_seed,"trials":args.trials,"best_epoch":epoch,"validation_loss":val_loss,"epoch_history":epoch_history,"warm_started":warm_started,"initial_checkpoint":str(init_path) if warm_started else None,
         "segment_counts":{n:len(splits[n]) for n in splits},
         "replay_counts":{n:len({s["replay_id"] for s in splits[n]}) for n in splits},
         "player_disjoint":player_disjoint,"validation_head_selection":validation_report,"objective_test_metrics":report,
