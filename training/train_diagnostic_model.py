@@ -386,7 +386,7 @@ def predict_report(event, match, beatmap, model):
     mean=np.asarray(model["normalization"]["feature_mean"],dtype=float)
     scale=np.asarray(model["normalization"]["feature_scale"],dtype=float)
     weights={k:np.asarray(v,dtype=float) for k,v in model["weights"].items()}
-    active=model.get("target_names") or []
+    active=model.get("active_target_names", model.get("baseline_wins", [])) or []
     output=[]
     frame_bins=bucket_frames(event)
     for bucket in range(int(max(float(o.get("time",0)) for o in objects)//8000)+1):
@@ -495,17 +495,17 @@ def main():
         report[t]={"test_segments":int(mask.sum()),"mae":round(mae,4),"baseline_mae":round(base,4),"beats_baseline":mae<base}
         if mae<base: active.append(t)
     print(json.dumps({"diagnostic_dataset":counts,"groups":len(groups),"player_disjoint":player_disjoint,"splits":{n:{"segments":len(splits[n]),"replays":len({s["replay_id"] for s in splits[n]})} for n in splits},"target_metrics":report},ensure_ascii=False,indent=2))
-    # Version 0.1 is the first replay-outcome evaluator. Baseline metrics are
-    # reported transparently, but they are not a release gate: this model is
-    # an initial measurable-output model, not the later skill/advice model.
-    if not report or not any(v["test_segments"] > 0 for v in report.values()):
-        raise ValueError("No usable held-out target measurements; model not exported.")
+    # Export only if at least one target head beats the train-median baseline.
+    # Inference exposes only these validated heads; weak heads remain diagnostic
+    # metrics in the training report and are never presented as model estimates.
+    if not active:
+        raise ValueError("No target head beats the train-median baseline; model not exported.")
     output=args.output if args.output.is_absolute() else root/args.output
     output.parent.mkdir(parents=True,exist_ok=True)
     payload={
-      "model_name":"Replay Lab replay outcome evaluator","model_version":"0.1.0",
+      "model_name":"Replay Lab replay outcome evaluator","model_version":"0.1.1",
       "model_type":"objective_replay_outcome_evaluator","model_stage":"first_trainable_evaluator","trained":True,
-      "feature_names":names,"target_names":list(target_names),"target_ranges":RANGES,
+      "feature_names":names,"target_names":list(target_names),"active_target_names":active,"target_ranges":RANGES,
       "baseline_wins":active,
       "architecture":{"hidden":32,"activation":"tanh","output":"linear"},
       "normalization":{"feature_mean":mean.tolist(),"feature_scale":scale.tolist()},
