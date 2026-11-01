@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - "tools/gemini_label_proposals.py"
+      - "tools/extract_skill_features.py"
+      - "tests/test_skill_feature_extraction.py"
       - ".github/workflows/gemini-label-proposals.yml"
   workflow_dispatch:
     inputs:
