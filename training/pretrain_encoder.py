@@ -224,7 +224,7 @@ def pretrain(root, output, epochs=80, seed=42, hidden=16, latent=8):
         raise ValueError("Pretraining failed to produce finite validation loss.")
     payload = {
         "model_name": "Replay Lab self-supervised event encoder",
-        "model_version": "0.1.0",
+        "model_version": "0.2.0",
         "model_type": "self_supervised_reconstruction_encoder",
         "trained": True,
         "skill_scorer": False,
