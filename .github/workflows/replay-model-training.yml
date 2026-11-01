@@ -302,9 +302,9 @@ jobs:
               "run_attempt": int(os.environ["RUN_ATTEMPT"]),
               "run_url": f'{os.environ["SERVER_URL"]}/{os.environ["REPOSITORY"]}/actions/runs/{run_id}',
               "started_at": os.environ.get("RUN_STARTED_AT"),
-              "finished_at": None,
+              "finished_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
               "cycle": int(state.get("training_cycles", 0)),
-              "epoch": training.get("best_epoch"),
+              "epoch": len(training.get("epoch_history", [])),
               "total_epochs": len(training.get("epoch_history", [])),
               "best_epoch": training.get("best_epoch"),
               "validation_loss": training.get("validation_loss"),
@@ -341,7 +341,7 @@ jobs:
               "history": history[-50:],
               "note": "Aggregated training telemetry only. No replay files, player identifiers, or model weights are published."
           }
-          telemetry_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+          telemetry_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
           print(f'Published telemetry for cycle {latest["cycle"]}: {len(latest["epoch_history"])} epochs, {latest["replay_count"]} replays.')
           PY
 
