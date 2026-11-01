@@ -142,7 +142,8 @@ async function main() {
     for (const name of names) {
       const id = name.slice(0, -4);
       // Accept both legacy sequential IDs and anonymised 128-bit UUID IDs.
-      if (!new RegExp('^' + group.prefix + '(?:\\d{6}|[a-f0-9]{32}|\\d{6}_[a-f0-9]{12})        console.error('SKIP invalid replay filename:', name);
+      if (!new RegExp('^' + group.prefix + '(?:\\d{6}|[a-f0-9]{32}|\\d{6}_[a-f0-9]{12})$', 'i').test(id)) {
+        console.error('SKIP invalid replay filename:', name);
         skipped++;
         continue;
       }
