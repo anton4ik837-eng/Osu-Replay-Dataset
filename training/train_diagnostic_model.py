@@ -681,7 +681,7 @@ def main():
         "segment_counts":{n:len(splits[n]) for n in splits},
         "replay_counts":{n:len({s["replay_id"] for s in splits[n]}) for n in splits},
         "player_disjoint":player_disjoint,"validation_head_selection":validation_report,"objective_test_metrics":report,
-        "limitations":["Training continues from the previous checkpoint when one is available; otherwise weights are initialized from scratch.",
+        "limitations":["Training continues from the previous checkpoint when one is available; otherwise weights are initialized from scratch.","The historical champion comparison is scheduled after five continued training cycles.",
           "Targets are measured replay outcomes, not expert skill ratings.",
           "Recommendations must distinguish measured evidence from model estimates.",
           "Player-disjoint evaluation requires a stable player_group; legacy replays without one are isolated by replay ID.",
