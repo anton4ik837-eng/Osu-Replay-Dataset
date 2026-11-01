@@ -820,7 +820,6 @@ def main():
               player_disjoint=player_disjoint,metrics=report,
               validation_metrics=validation_report,active_target_names=active,
               parameter_count=parameter_count,selected_seed=selected_seed,
-              training_seconds=round(time.time()-run_started,2) if "run_started" in globals() else None,
               status="trained")
     print(json.dumps({"output":str(output),"segments_output":str(seg),"dataset":counts,
       "groups":len(groups),"player_disjoint":player_disjoint,
