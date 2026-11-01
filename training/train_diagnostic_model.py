@@ -19,6 +19,11 @@ from pathlib import Path
 
 import numpy as np
 
+try:
+    from .replay_ids import is_valid_replay_id
+except ImportError:  # Direct script execution from the training directory.
+    from replay_ids import is_valid_replay_id
+
 FEATURES = (
     "mode_standard", "mode_mania", "log_object_count", "object_density_hz",
     "bpm_base", "circle_size", "overall_difficulty", "approach_rate",
@@ -224,14 +229,16 @@ def build_dataset(root):
             continue
         match=json.loads(match_path.read_text(encoding="utf-8"))
         rid=match.get("replay_id")
+        mode=match.get("mode")
+        if not is_valid_replay_id(rid, mode):
+            counts["skipped"]+=1; continue
         event_path=event_dir/f"{rid}.json"
         map_path=map_dir/f"{match.get('beatmap_md5')}.json"
-        if not rid or not event_path.is_file() or not map_path.is_file():
+        if not event_path.is_file() or not map_path.is_file():
             counts["skipped"]+=1; continue
         event=json.loads(event_path.read_text(encoding="utf-8"))
         beatmap=json.loads(map_path.read_text(encoding="utf-8"))
-        mode=event.get("mode")
-        if mode not in ("standard","mania") or match.get("mode")!=mode or beatmap.get("mode")!=mode:
+        if event.get("replay_id")!=rid or event.get("mode")!=mode or mode not in ("standard","mania") or beatmap.get("mode")!=mode:
             counts["skipped"]+=1; continue
         rows=match.get("rows") or []
         objects=beatmap.get("objects") or []
