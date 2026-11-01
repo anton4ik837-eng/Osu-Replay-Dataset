@@ -450,6 +450,7 @@ def main():
     ap.add_argument("--segments-output",type=Path,default=Path("processed/diagnostic_segments.jsonl"))
     ap.add_argument("--epochs",type=int,default=600)
     ap.add_argument("--seed",type=int,default=42)
+    ap.add_argument("--trials",type=int,default=5)
     args=ap.parse_args()
     if args.predict_event_file or args.predict_matched_file or args.predict_beatmap_file:
         if not (args.predict_event_file and args.predict_matched_file and args.predict_beatmap_file):
@@ -487,7 +488,16 @@ def main():
         minimum_test = 2 if t.startswith("hold_release_") else 5
         if ct["train"]<20 or ct["validation"]<3 or ct["test"]<minimum_test:
             raise ValueError(f"Not enough segment labels for {t}: {ct}.")
-    params,epoch,val_loss=train(x["train"],y["train"],masks["train"],x["validation"],y["validation"],masks["validation"],args.epochs,args.seed)
+    trials=[]
+    for trial in range(args.trials):
+        trial_seed=args.seed+trial
+        trial_params,trial_epoch,trial_loss=train(
+            x["train"],y["train"],masks["train"],
+            x["validation"],y["validation"],masks["validation"],
+            args.epochs,trial_seed
+        )
+        trials.append((trial_loss,trial_seed,trial_params,trial_epoch))
+    val_loss,selected_seed,params,epoch=min(trials,key=lambda item:item[0])
     _,pred=forward(x["test"],params); report={}; active=[]
     for j,t in enumerate(target_names):
         mask=masks["test"][:,j]>0
@@ -516,7 +526,7 @@ def main():
       "architecture":{"hidden":32,"activation":"tanh","output":"linear"},
       "normalization":{"feature_mean":mean.tolist(),"feature_scale":scale.tolist()},
       "weights":{k:v.tolist() for k,v in params.items()},
-      "training":{"seed":args.seed,"best_epoch":epoch,"validation_loss":val_loss,
+      "training":{"seed":selected_seed,"trials":args.trials,"best_epoch":epoch,"validation_loss":val_loss,
         "segment_counts":{n:len(splits[n]) for n in splits},
         "replay_counts":{n:len({s["replay_id"] for s in splits[n]}) for n in splits},
         "player_disjoint":player_disjoint,"objective_test_metrics":report,
@@ -533,7 +543,7 @@ def main():
     print(json.dumps({"output":str(output),"segments_output":str(seg),"dataset":counts,
       "groups":len(groups),"player_disjoint":player_disjoint,
       "splits":{n:{"segments":len(splits[n]),"replays":len({s["replay_id"] for s in splits[n]})} for n in splits},
-      "best_epoch":epoch,"active_targets":active,"test_metrics":report},ensure_ascii=False,indent=2))
+      "best_epoch":epoch,"selected_seed":selected_seed,"trials":args.trials,"active_targets":active,"test_metrics":report},ensure_ascii=False,indent=2))
 
 
 if __name__=="__main__":
