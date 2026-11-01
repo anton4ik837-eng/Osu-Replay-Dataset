@@ -4,6 +4,11 @@ import argparse, json, math, sys
 from pathlib import Path
 import numpy as np
 
+try:
+    from .replay_ids import is_valid_replay_id
+except ImportError:
+    from replay_ids import is_valid_replay_id
+
 TARGETS=("timing_level","rhythm_stability","aim_control","reading_consistency","stream_stability","burst_control")
 CONF={"low":0.5,"medium":0.75,"high":1.0}
 
@@ -27,6 +32,7 @@ def load(root):
             if f.get("replay_id")!=rid or l.get("replay_id")!=rid or f.get("schema_version")!=1 or l.get("schema_version")!=1:
                 raise ValueError(f"{rid}: replay ID/schema mismatch.")
             mode=f.get("mode"); raw=f.get("features"); parser_version=f.get("parser_version")
+            if not is_valid_replay_id(rid, mode): raise ValueError(f"{rid}: invalid replay filename ID.")
             if not isinstance(parser_version,str) or not parser_version.strip(): raise ValueError(f"{rid}: parser_version is required.")
             if mode not in ("standard","mania") or not isinstance(raw,dict) or not raw: raise ValueError(f"{rid}: invalid mode/features.")
             feats={}
