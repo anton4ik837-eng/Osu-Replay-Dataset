@@ -22,7 +22,12 @@ MODES = {"osu": ("standard", "std_", 0), "mania": ("mania", "mania_", 3)}
 
 def request(url, token=None, data=None, binary=False):
     body = json.dumps(data).encode() if data is not None else None
-    headers = {"Accept": "application/octet-stream" if binary else "application/json"}
+    headers = {
+        "Accept": "application/octet-stream" if binary else "application/json",
+        # Cloudflare Browser Integrity checks can reject urllib's default
+        # Python signature. Identify this server-side collector explicitly.
+        "User-Agent": "OsuReplayDatasetCollector/1.0 (+https://github.com/anton4ik837-eng/Osu-Replay-Dataset)",
+    }
     if body is not None:
         headers["Content-Type"] = "application/json"
     if token:
@@ -102,7 +107,7 @@ def safe_download(score_id, mode, token):
 
 
 def next_id(directory, prefix):
-    pattern = re.compile(rf"^{re.escape(prefix)}(\d{{6}})\.osr$", re.I)
+    pattern = re.compile(rf"^{re.escape(prefix)}(\\d{{6}})\\.osr$", re.I)
     used = []
     if directory.exists():
         for p in directory.iterdir():
@@ -142,7 +147,7 @@ def main():
         consent_data = request(args.consent_url, token=args.consent_token)
         consent_path = args.consent_file
         consent_path.parent.mkdir(parents=True, exist_ok=True)
-        consent_path.write_text(json.dumps(consent_data, indent=2) + "\n", encoding="utf-8")
+        consent_path.write_text(json.dumps(consent_data, indent=2) + "\\n", encoding="utf-8")
     else:
         if not args.consent_file.exists():
             raise SystemExit(
@@ -226,7 +231,7 @@ def main():
                 stream.write(payload)
             seen_hashes.add(digest)
             downloaded += 1
-            manifest.append({"user_id": user_id, "path": str(destination).replace("\\", "/"), "sha256": digest})
+            manifest.append({"user_id": user_id, "path": str(destination).replace("\\\\", "/"), "sha256": digest})
             print(f"DOWNLOADED {destination.name} bytes={len(payload)} sha256={digest[:12]}")
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
@@ -243,12 +248,12 @@ def main():
         time.sleep(max(0.5, args.delay))
 
     args.manifest_file.parent.mkdir(parents=True, exist_ok=True)
-    args.manifest_file.write_text(json.dumps({"schema_version": 1, "files": manifest}, indent=2) + "\n", encoding="utf-8")
+    args.manifest_file.write_text(json.dumps({"schema_version": 1, "files": manifest}, indent=2) + "\\n", encoding="utf-8")
     args.state_file.parent.mkdir(parents=True, exist_ok=True)
     args.state_file.write_text(json.dumps({
         "schema_version": 1, "seen_score_ids": sorted(seen_scores),
         "sha256": sorted(seen_hashes),
-    }, indent=2) + "\n", encoding="utf-8")
+    }, indent=2) + "\\n", encoding="utf-8")
     print(json.dumps({
         "downloaded": downloaded, "duplicates": duplicates,
         "replay_unavailable": unavailable, "failures": failures,
