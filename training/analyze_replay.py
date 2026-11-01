@@ -135,7 +135,7 @@ def build_index(root, encoder_path, output):
         if path.name == "README.md":
             continue
         event = load_event(path)
-        if event.get("mode") != "standard":
+        if event.get("mode") not in ("standard", "mania"):
             continue
         matrix = frame_matrix(event)
         entries.append({
@@ -169,8 +169,8 @@ def build_index(root, encoder_path, output):
 
 def query_index(event_path, index_path, encoder_path, limit=5):
     event = load_event(event_path)
-    if event.get("mode") != "standard":
-        raise ValueError("This encoder is trained for osu! Standard only.")
+    if event.get("mode") not in ("standard", "mania"):
+        raise ValueError("Unsupported replay mode.")
     matrix = frame_matrix(event)
     model = json.loads(encoder_path.read_text(encoding="utf-8"))
     index = json.loads(index_path.read_text(encoding="utf-8"))
@@ -189,7 +189,7 @@ def query_index(event_path, index_path, encoder_path, limit=5):
     return {
         "replay_id": event["replay_id"], "mode": event["mode"],
         "beatmap_id": event.get("beatmap_id"), "beatmap_md5": event.get("beatmap_md5"),
-        "model": "Replay Lab neural behaviour encoder 0.1.0",
+        "model": "Replay Lab neural behaviour encoder 0.2.0",
         "metrics": metrics(event, matrix),
         "score_result": score_result(event),
         "nearest_replays": candidates[:max(1, limit)],
