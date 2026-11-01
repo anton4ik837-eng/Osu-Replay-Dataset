@@ -1751,7 +1751,7 @@
       },
       {
         "epoch": 3,
-        "train_loss": 0.007684409007483112,
+        "train_loss": 0.00768440900748311,
         "validation_loss": 0.005559114460937834,
         "learning_rate": 0.00025
       },
@@ -1776,13 +1776,13 @@
       {
         "epoch": 7,
         "train_loss": 0.007334949544977319,
-        "validation_loss": 0.005633893195868906,
+        "validation_loss": 0.005633893195868908,
         "learning_rate": 0.000125
       },
       {
         "epoch": 8,
         "train_loss": 0.007302795355914652,
-        "validation_loss": 0.005644172704051536,
+        "validation_loss": 0.005644172704051537,
         "learning_rate": 0.000125
       },
       {
@@ -1812,12 +1812,12 @@
       {
         "epoch": 13,
         "train_loss": 0.007179462437632566,
-        "validation_loss": 0.005667847279614091,
+        "validation_loss": 0.005667847279614092,
         "learning_rate": 0.000125
       },
       {
         "epoch": 14,
-        "train_loss": 0.007167385973414317,
+        "train_loss": 0.007167385973414318,
         "validation_loss": 0.00567253589890753,
         "learning_rate": 6.25e-05
       },
@@ -1853,8 +1853,8 @@
       },
       {
         "epoch": 20,
-        "train_loss": 0.007110047776942898,
-        "validation_loss": 0.00566771150187875,
+        "train_loss": 0.0071100477769429,
+        "validation_loss": 0.005667711501878751,
         "learning_rate": 6.25e-05
       }
     ],
@@ -3507,7 +3507,7 @@
           },
           {
             "epoch": 3,
-            "train_loss": 0.007684409007483112,
+            "train_loss": 0.00768440900748311,
             "validation_loss": 0.005559114460937834,
             "learning_rate": 0.00025
           },
@@ -3532,13 +3532,13 @@
           {
             "epoch": 7,
             "train_loss": 0.007334949544977319,
-            "validation_loss": 0.005633893195868906,
+            "validation_loss": 0.005633893195868908,
             "learning_rate": 0.000125
           },
           {
             "epoch": 8,
             "train_loss": 0.007302795355914652,
-            "validation_loss": 0.005644172704051536,
+            "validation_loss": 0.005644172704051537,
             "learning_rate": 0.000125
           },
           {
@@ -3568,12 +3568,12 @@
           {
             "epoch": 13,
             "train_loss": 0.007179462437632566,
-            "validation_loss": 0.005667847279614091,
+            "validation_loss": 0.005667847279614092,
             "learning_rate": 0.000125
           },
           {
             "epoch": 14,
-            "train_loss": 0.007167385973414317,
+            "train_loss": 0.007167385973414318,
             "validation_loss": 0.00567253589890753,
             "learning_rate": 6.25e-05
           },
@@ -3609,8 +3609,8 @@
           },
           {
             "epoch": 20,
-            "train_loss": 0.007110047776942898,
-            "validation_loss": 0.00566771150187875,
+            "train_loss": 0.0071100477769429,
+            "validation_loss": 0.005667711501878751,
             "learning_rate": 6.25e-05
           }
         ],
@@ -5258,7 +5258,7 @@
           },
           {
             "epoch": 3,
-            "train_loss": 0.007684409007483112,
+            "train_loss": 0.00768440900748311,
             "validation_loss": 0.005559114460937834,
             "learning_rate": 0.00025
           },
@@ -5283,13 +5283,13 @@
           {
             "epoch": 7,
             "train_loss": 0.007334949544977319,
-            "validation_loss": 0.005633893195868906,
+            "validation_loss": 0.005633893195868908,
             "learning_rate": 0.000125
           },
           {
             "epoch": 8,
             "train_loss": 0.007302795355914652,
-            "validation_loss": 0.005644172704051536,
+            "validation_loss": 0.005644172704051537,
             "learning_rate": 0.000125
           },
           {
@@ -5319,12 +5319,12 @@
           {
             "epoch": 13,
             "train_loss": 0.007179462437632566,
-            "validation_loss": 0.005667847279614091,
+            "validation_loss": 0.005667847279614092,
             "learning_rate": 0.000125
           },
           {
             "epoch": 14,
-            "train_loss": 0.007167385973414317,
+            "train_loss": 0.007167385973414318,
             "validation_loss": 0.00567253589890753,
             "learning_rate": 6.25e-05
           },
@@ -5360,8 +5360,8 @@
           },
           {
             "epoch": 20,
-            "train_loss": 0.007110047776942898,
-            "validation_loss": 0.00566771150187875,
+            "train_loss": 0.0071100477769429,
+            "validation_loss": 0.005667711501878751,
             "learning_rate": 6.25e-05
           }
         ],
@@ -7009,7 +7009,7 @@
           },
           {
             "epoch": 3,
-            "train_loss": 0.007684409007483112,
+            "train_loss": 0.00768440900748311,
             "validation_loss": 0.005559114460937834,
             "learning_rate": 0.00025
           },
@@ -7034,13 +7034,13 @@
           {
             "epoch": 7,
             "train_loss": 0.007334949544977319,
-            "validation_loss": 0.005633893195868906,
+            "validation_loss": 0.005633893195868908,
             "learning_rate": 0.000125
           },
           {
             "epoch": 8,
             "train_loss": 0.007302795355914652,
-            "validation_loss": 0.005644172704051536,
+            "validation_loss": 0.005644172704051537,
             "learning_rate": 0.000125
           },
           {
@@ -7070,12 +7070,12 @@
           {
             "epoch": 13,
             "train_loss": 0.007179462437632566,
-            "validation_loss": 0.005667847279614091,
+            "validation_loss": 0.005667847279614092,
             "learning_rate": 0.000125
           },
           {
             "epoch": 14,
-            "train_loss": 0.007167385973414317,
+            "train_loss": 0.007167385973414318,
             "validation_loss": 0.00567253589890753,
             "learning_rate": 6.25e-05
           },
@@ -7111,8 +7111,8 @@
           },
           {
             "epoch": 20,
-            "train_loss": 0.007110047776942898,
-            "validation_loss": 0.00566771150187875,
+            "train_loss": 0.0071100477769429,
+            "validation_loss": 0.005667711501878751,
             "learning_rate": 6.25e-05
           }
         ],
