@@ -129,7 +129,7 @@ def main():
         consent_data = request(args.consent_url, token=args.consent_token)
         consent_path = args.consent_file
         consent_path.parent.mkdir(parents=True, exist_ok=True)
-        consent_path.write_text(json.dumps(consent_data, indent=2) + "\\n", encoding="utf-8")
+        consent_path.write_text(json.dumps(consent_data, indent=2) + "\n", encoding="utf-8")
     else:
         if not args.consent_file.exists():
             raise SystemExit(
@@ -230,7 +230,7 @@ def main():
         time.sleep(max(0.5, args.delay))
 
     args.manifest_file.parent.mkdir(parents=True, exist_ok=True)
-    args.manifest_file.write_text(json.dumps({"schema_version": 1, "files": manifest}, indent=2) + "\\n", encoding="utf-8")
+    args.manifest_file.write_text(json.dumps({"schema_version": 1, "files": manifest}, indent=2) + "\n", encoding="utf-8")
     args.state_file.parent.mkdir(parents=True, exist_ok=True)
     args.state_file.write_text(json.dumps({
         "schema_version": 1, "seen_score_ids": sorted(seen_scores),
