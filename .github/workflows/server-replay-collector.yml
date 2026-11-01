@@ -52,8 +52,8 @@ jobs:
           REPLAY_CONSENT_TOKEN: ${{ secrets.REPLAY_CONSENT_TOKEN }}
         run: |
           FLAGS="--download"
-          # Only scheduled runs download. Manual runs default to dry-run;
-          # code/workflow pushes also run a safe diagnostic dry-run.
+          # Scheduled runs and an explicitly named one-shot commit download.
+          # Other manual/push runs stay in discovery-only mode.
           if [ "${{ github.event_name }}" != "schedule" ]; then
             FLAGS=""
             if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "false" ]; then
