@@ -105,6 +105,12 @@ def main():
                     default=Path("metadata/consented_players.local.json"))
     ap.add_argument("--state-file", type=Path,
                     default=Path("metadata/replay_collector_state.local.json"))
+    ap.add_argument("--consent-url", default=os.environ.get("REPLAY_CONSENT_URL", "").strip(),
+                    help="Protected server endpoint returning the active consent registry")
+    ap.add_argument("--consent-token", default=os.environ.get("REPLAY_CONSENT_TOKEN", "").strip(),
+                    help="Bearer token for the protected consent endpoint")
+    ap.add_argument("--manifest-file", type=Path,
+                    default=Path("metadata/replay_collector_manifest.local.json"))
     ap.add_argument("--limit", type=int, default=30,
                     help="scores to inspect per player and mode (1-100)")
     ap.add_argument("--types", nargs="+", choices=["best", "recent"],
@@ -117,11 +123,19 @@ def main():
 
     if not 1 <= args.limit <= 100 or args.max_downloads < 1:
         raise SystemExit("--limit must be 1..100 and --max-downloads must be positive")
-    if not args.consent_file.exists():
-        raise SystemExit(
-            f"Consent file not found: {args.consent_file}. Copy the example template, "
-            "record explicit opt-in, and keep the local file out of Git."
-        )
+    if args.consent_url:
+        if not args.consent_token:
+            raise SystemExit("Set REPLAY_CONSENT_TOKEN for the protected consent endpoint.")
+        consent_data = request(args.consent_url, token=args.consent_token)
+        consent_path = args.consent_file
+        consent_path.parent.mkdir(parents=True, exist_ok=True)
+        consent_path.write_text(json.dumps(consent_data, indent=2) + "\\n", encoding="utf-8")
+    else:
+        if not args.consent_file.exists():
+            raise SystemExit(
+                f"Consent file not found: {args.consent_file}. Copy the example template, "
+                "record explicit opt-in, and keep the local file out of Git."
+            )
     client_id = os.environ.get("OSU_CLIENT_ID", "").strip()
     client_secret = os.environ.get("OSU_CLIENT_SECRET", "").strip()
     if not client_id or not client_secret:
@@ -156,7 +170,7 @@ def main():
                     sid = str(score.get("id", ""))
                     if not sid or sid in seen_scores or not score.get("has_replay", False):
                         continue
-                    candidates.append((sid, mode, score_type))
+                    candidates.append((sid, mode, score_type, player["user_id"]))
                 time.sleep(max(0.5, args.delay))
 
     unique = {}
@@ -170,7 +184,7 @@ def main():
     }, indent=2))
 
     if not args.download:
-        for sid, mode, source in candidates[:50]:
+        for sid, mode, source, user_id in candidates[:50]:
             print(f"CANDIDATE score={sid} mode={mode} source={source}")
         print("Dry run only. Re-run with --download after reviewing the candidate count.")
         return
@@ -198,6 +212,7 @@ def main():
                 stream.write(payload)
             seen_hashes.add(digest)
             downloaded += 1
+            manifest.append({"user_id": user_id, "path": str(destination).replace("\\\\", "/"), "sha256": digest})
             print(f"DOWNLOADED {destination.name} bytes={len(payload)} sha256={digest[:12]}")
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
@@ -213,6 +228,8 @@ def main():
             print(f"DOWNLOAD_ERROR score={sid} reason={exc}")
         time.sleep(max(0.5, args.delay))
 
+    args.manifest_file.parent.mkdir(parents=True, exist_ok=True)
+    args.manifest_file.write_text(json.dumps({"schema_version": 1, "files": manifest}, indent=2) + "\\n", encoding="utf-8")
     args.state_file.parent.mkdir(parents=True, exist_ok=True)
     args.state_file.write_text(json.dumps({
         "schema_version": 1, "seen_score_ids": sorted(seen_scores),
