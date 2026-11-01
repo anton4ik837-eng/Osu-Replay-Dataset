@@ -36,7 +36,7 @@ def request(url, token=None, data=None, binary=False, api_version=None):
         headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(url, data=body, headers=headers,
                                  method="POST" if body is not None else "GET")
-    for attempt in range(5):
+    for attempt in range(4):
         try:
             with urllib.request.urlopen(req, timeout=45) as response:
                 return response.read() if binary else json.loads(response.read().decode("utf-8"))
@@ -45,11 +45,11 @@ def request(url, token=None, data=None, binary=False, api_version=None):
             # Let the download loop classify 404 as unavailable and continue.
             if exc.code == 404:
                 raise
-            if exc.code == 429 and attempt == 4:
-                # Preserve HTTPError so the collector can stop cleanly and save
-                # any replays already downloaded in this batch.
+            if exc.code == 429:
+                # Do not spend minutes retrying a rate-limited request.
+                # The caller can stop and preserve any completed downloads.
                 raise
-            if exc.code not in (429, 500, 502, 503, 504) or attempt == 4:
+            if exc.code not in (500, 502, 503, 504) or attempt == 3:
                 # Surface safe upstream diagnostics in Actions logs. Never print
                 # request headers or credentials; redact the bearer token from body.
                 raw_error = exc.read(1200).decode("utf-8", errors="replace")
@@ -152,10 +152,12 @@ def main():
 
     if not 1 <= args.limit <= 100 or args.max_downloads < 1:
         raise SystemExit("--limit must be 1..100 and --max-downloads must be positive")
+    print("STAGE: fetching consent registry", flush=True)
     if args.consent_url:
         if not args.consent_token:
             raise SystemExit("Set REPLAY_CONSENT_TOKEN for the protected consent endpoint.")
         consent_data = request(args.consent_url, token=args.consent_token)
+        print("STAGE: consent registry received", flush=True)
         consent_path = args.consent_file
         consent_path.parent.mkdir(parents=True, exist_ok=True)
         consent_path.write_text(json.dumps(consent_data, indent=2) + "\n", encoding="utf-8")
@@ -171,6 +173,7 @@ def main():
         raise SystemExit("Set OSU_CLIENT_ID and OSU_CLIENT_SECRET as environment variables.")
 
     players = load_consent(args.consent_file)
+    print(f"STAGE: active consented players={len(players)}", flush=True)
     if not players:
         raise SystemExit("No valid explicitly consented players in the registry.")
     state = {}
@@ -181,17 +184,33 @@ def main():
             raise SystemExit("Collector state is invalid; inspect it before continuing.")
     seen_scores = set(str(x) for x in state.get("seen_score_ids", []))
     seen_hashes = set(state.get("sha256", []))
+    print("STAGE: requesting osu! API token", flush=True)
     token = get_token(client_id, client_secret)
+    print("STAGE: osu! API token acquired", flush=True)
 
     candidates, errors = [], 0
     rate_limited = False
+    total_queries = sum(len(player["modes"]) * len(args.types) for player in players)
+    query_number = 0
     for player in players:
         for mode in player["modes"]:
             for score_type in args.types:
+                query_number += 1
+                print(
+                    f"DISCOVERY {query_number}/{total_queries}: "
+                    f"user_id={player['user_id']} mode={mode} type={score_type}",
+                    flush=True,
+                )
                 try:
                     scores = get_scores(player["user_id"], mode, score_type, token, args.limit)
+                    print(
+                        f"DISCOVERY_DONE {query_number}/{total_queries}: "
+                        f"user_id={player['user_id']} mode={mode} type={score_type} "
+                        f"scores={len(scores) if isinstance(scores, list) else 0}",
+                        flush=True,
+                    )
                 except urllib.error.HTTPError as exc:
-                    print(f"API_ERROR mode={mode} type={score_type} HTTP={exc.code}")
+                    print(f"API_ERROR user_id={player['user_id']} mode={mode} type={score_type} HTTP={exc.code}", flush=True)
                     errors += 1
                     if exc.code in (401, 403, 429):
                         rate_limited = exc.code == 429
@@ -208,6 +227,7 @@ def main():
         if rate_limited:
             break
 
+    print(f"STAGE: discovery complete raw_candidates={len(candidates)}", flush=True)
     unique = {}
     for item in candidates:
         unique[item[0]] = item
@@ -231,6 +251,7 @@ def main():
             break
         folder, prefix, mode_byte = MODES[mode]
         try:
+            print(f"DOWNLOAD_START score={sid} mode={mode} user_id={user_id}", flush=True)
             payload = safe_download(sid, mode, token)
             if len(payload) < 16 or payload[0] != mode_byte:
                 raise ValueError("Downloaded file is empty, truncated, or has wrong mode byte")
