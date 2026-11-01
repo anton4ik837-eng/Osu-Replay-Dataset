@@ -33,8 +33,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Validate collector syntax
-        run: python -m py_compile tools/replay_collector.py
+      - name: Validate collector and extractor
+        run: |
+          python -m py_compile tools/replay_collector.py
+          node --check tools/extract_replay_events.mjs
+      - name: Test replay filename compatibility
+        run: python -m unittest training.tests.test_replay_collector -v
       - name: Validate required server credentials
         env:
           OSU_CLIENT_ID: ${{ secrets.OSU_CLIENT_ID }}
