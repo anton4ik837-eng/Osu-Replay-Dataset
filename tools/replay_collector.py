@@ -20,7 +20,7 @@ TOKEN_URL = "https://osu.ppy.sh/oauth/token"
 MODES = {"osu": ("standard", "std_", 0), "mania": ("mania", "mania_", 3)}
 
 
-def request(url, token=None, data=None, binary=False):
+def request(url, token=None, data=None, binary=False, api_version=None):
     body = json.dumps(data).encode() if data is not None else None
     headers = {
         "Accept": "application/octet-stream" if binary else "application/json",
@@ -30,6 +30,8 @@ def request(url, token=None, data=None, binary=False):
     }
     if body is not None:
         headers["Content-Type"] = "application/json"
+    if api_version:
+        headers["x-api-version"] = str(api_version)
     if token:
         headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(url, data=body, headers=headers,
@@ -97,7 +99,8 @@ def get_scores(user_id, mode, score_type, token, limit):
         "include_fails": 1 if score_type == "recent" else 0,
     })
     url = f"{API}/users/{user_id}/scores/{score_type}?{params}"
-    return request(url, token=token)
+    # Version 0 returns the legacy `replay` field; 20220705+ returns `has_replay`.
+    return request(url, token=token, api_version="20220705")
 
 
 def safe_download(score_id, mode, token):
