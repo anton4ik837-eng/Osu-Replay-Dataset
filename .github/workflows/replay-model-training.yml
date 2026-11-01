@@ -259,7 +259,9 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git pull --rebase --autostash origin main
-          git add models/replay-encoder.json models/replay-reference-index.json models/replay-diagnostic-model.json processed/diagnostic_segments.jsonl models/quality-gate-report.json
+          for artifact in models/replay-encoder.json models/replay-reference-index.json models/replay-diagnostic-model.json processed/diagnostic_segments.jsonl models/quality-gate-report.json; do
+            if [ -f "$artifact" ]; then git add "$artifact"; fi
+          done
           if [ -d models/checkpoints ]; then git add models/checkpoints/; fi
           if [ -f metadata/beatmap_lookup.json ]; then git add metadata/beatmap_lookup.json; fi
           if ! git diff --cached --quiet; then
