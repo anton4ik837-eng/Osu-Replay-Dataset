@@ -1,0 +1,32 @@
+name: Replay filename validation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "training/replay_ids.py"
+      - "training/pretrain_encoder.py"
+      - "training/train_diagnostic_model.py"
+      - "training/analyze_replay.py"
+      - "training/tests/**"
+      - "tools/extract_replay_events.mjs"
+      - ".github/workflows/replay-id-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install training dependencies
+        run: python -m pip install -r training/requirements.txt
+      - name: Compile training entry points
+        run: python -m py_compile training/pretrain_encoder.py training/train_diagnostic_model.py training/analyze_replay.py training/replay_ids.py
+      - name: Run unit tests without starting training
+        run: python -m unittest discover -s training/tests -v
