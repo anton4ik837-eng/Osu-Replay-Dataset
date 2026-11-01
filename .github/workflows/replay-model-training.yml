@@ -201,12 +201,13 @@ jobs:
               "event": "failed",
               "run_id": run_id,
               "run_attempt": int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")),
+              "cycle": int(os.environ.get("TRAINING_CYCLE", "0")) or None,
               "run_url": f'{os.environ.get("GITHUB_SERVER_URL", "https://github.com")}/{os.environ.get("GITHUB_REPOSITORY", "")}/actions/runs/{run_id}',
               "timestamp": datetime.now(timezone.utc).isoformat(),
               "error": "Training command failed"
           }
           with open(os.environ["TELEMETRY_LOG"], "a", encoding="utf-8") as stream:
-              stream.write(json.dumps(record) + "\\n")
+              stream.write(json.dumps(record) + chr(10))
           PY
             fi
             wait "$UPLOADER_PID" || true
