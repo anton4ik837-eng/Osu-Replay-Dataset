@@ -28,20 +28,32 @@ def deviation(values):
 
 
 def run_groups(rows):
+    """Group consecutive note onsets; simultaneous Mania chords count as one onset."""
     ordered = sorted(rows, key=lambda row: float(row["time"]))
-    groups, current = [], []
+    onsets = []
     for row in ordered:
+        timestamp = float(row["time"])
+        if onsets and timestamp == onsets[-1][0]:
+            onsets[-1][1].append(row)
+        else:
+            onsets.append([timestamp, [row]])
+
+    groups, current = [], []
+    for onset in onsets:
         if current:
-            gap = float(row["time"]) - float(current[-1]["time"])
+            gap = onset[0] - current[-1][0]
             if not 0 < gap <= 250:
                 if len(current) >= 2:
                     groups.append(current)
                 current = []
-        current.append(row)
+        current.append(onset)
     if len(current) >= 2:
         groups.append(current)
-    streams = [g for g in groups if len(g) >= 4]
-    bursts = [g for g in groups if 2 <= len(g) <= 3]
+
+    streams = [[row for _, chord in group for row in chord]
+               for group in groups if len(group) >= 4]
+    bursts = [[row for _, chord in group for row in chord]
+              for group in groups if 2 <= len(group) <= 3]
     return streams, bursts
 
 
