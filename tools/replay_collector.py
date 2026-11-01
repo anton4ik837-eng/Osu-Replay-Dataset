@@ -122,15 +122,11 @@ def safe_download(score_id, mode, token, legacy_score_id=None):
     return request(url, token=token, binary=True)
 
 
-def next_id(directory, prefix):
-    pattern = re.compile(rf"^{re.escape(prefix)}(\d{{6}})\.osr$", re.I)
-    used = []
-    if directory.exists():
-        for p in directory.iterdir():
-            match = pattern.match(p.name)
-            if match:
-                used.append(int(match.group(1)))
-    return max(used, default=0) + 1
+def replay_filename(prefix, digest):
+    """Use the repository's established 32-hex replay ID format."""
+    if not re.fullmatch(r"[a-f0-9]{64}", digest):
+        raise ValueError("Replay digest must be a full SHA-256 hex string")
+    return f"{prefix}{digest[:32]}.osr"
 
 
 def main():
@@ -279,11 +275,10 @@ def main():
                 continue
             directory = Path("replays") / folder
             directory.mkdir(parents=True, exist_ok=True)
-            number = next_id(directory, prefix)
-            # Other ingestion services also allocate sequential six-digit names.
-            # Add the replay digest so independent writers cannot collide even
-            # when they choose the same next number from slightly stale trees.
-            destination = directory / f"{prefix}{number:06d}_{digest[:12]}.osr"
+            # Use the same 32-hex ID format already accepted by the replay
+            # extractor and used by the parallel anonymised ingestion service.
+            # Content-derived names avoid sequential-allocation races.
+            destination = directory / replay_filename(prefix, digest)
             if destination.exists():
                 duplicates += 1
                 continue
