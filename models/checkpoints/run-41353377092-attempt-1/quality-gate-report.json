@@ -1,0 +1,74 @@
+{
+  "quality_gate": "passed",
+  "incumbent_version": "0.1.2",
+  "candidate_version": "0.1.2",
+  "min_relative_improvement_percent": 1.0,
+  "player_disjoint": true,
+  "dataset": {
+    "matched_replays": 311,
+    "segments": 4278,
+    "skipped": 0,
+    "standard_segments": 2267,
+    "mania_segments": 2011
+  },
+  "paired_test_segments": 909,
+  "compared_heads": {
+    "timing_abs_median_ms": {
+      "kind": "new_head_baseline",
+      "test_segments": 909,
+      "candidate_mae": 4.828347,
+      "baseline_mae": 4.089109,
+      "required_max_mae": 4.048218,
+      "relative_improvement_percent": -18.0782,
+      "accepted": false
+    },
+    "timing_offset_std_ms": {
+      "kind": "incumbent_comparison",
+      "test_segments": 909,
+      "incumbent_mae": 8.267808,
+      "candidate_mae": 6.765858,
+      "required_max_mae": 8.18513,
+      "relative_improvement_percent": 18.1662,
+      "accepted": true
+    },
+    "timing_bias_ms": {
+      "kind": "new_head_baseline",
+      "test_segments": 909,
+      "candidate_mae": 5.537435,
+      "baseline_mae": 5.388613,
+      "required_max_mae": 5.334727,
+      "relative_improvement_percent": -2.7618,
+      "accepted": false
+    },
+    "early_ratio": {
+      "kind": "new_head_baseline",
+      "test_segments": 909,
+      "candidate_mae": 0.106946,
+      "baseline_mae": 0.109367,
+      "required_max_mae": 0.108273,
+      "relative_improvement_percent": 2.2132,
+      "accepted": true
+    },
+    "hold_release_abs_median_ms": {
+      "kind": "incumbent_comparison",
+      "test_segments": 405,
+      "incumbent_mae": 27.317432,
+      "candidate_mae": 23.283454,
+      "required_max_mae": 27.044257,
+      "relative_improvement_percent": 14.767,
+      "accepted": true
+    }
+  },
+  "accepted_candidate_heads": [
+    "timing_offset_std_ms",
+    "early_ratio",
+    "hold_release_abs_median_ms"
+  ],
+  "preserved_incumbent_heads": [],
+  "promotion_allowed": true,
+  "composite_heads": {
+    "hold_release_abs_median_ms": "candidate",
+    "timing_offset_std_ms": "candidate",
+    "early_ratio": "candidate"
+  }
+}
