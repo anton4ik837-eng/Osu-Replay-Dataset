@@ -111,7 +111,7 @@ def main():
     result = compare_models(args.data_root.resolve(), args.incumbent, args.candidate,
                             args.seed, args.min_relative_improvement)
     args.report_output.parent.mkdir(parents=True, exist_ok=True)
-    args.report_output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    args.report_output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     if not result["promotion_allowed"]:
         raise SystemExit(3)
 
