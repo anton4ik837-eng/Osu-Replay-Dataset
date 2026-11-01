@@ -644,9 +644,11 @@ def main():
     def emit_live(event, **values):
         if telemetry_path is None:
             return
+        cycle_value=os.environ.get("TRAINING_CYCLE","")
         record={"event":event,"run_id":run_id,"run_attempt":run_attempt,
                 "run_url":(os.environ.get("GITHUB_SERVER_URL","https://github.com")+"/"+
                     os.environ.get("GITHUB_REPOSITORY","")+"/actions/runs/"+run_id) if run_id else None,
+                "cycle":int(cycle_value) if cycle_value.isdigit() else None,
                 "timestamp":datetime.now(timezone.utc).isoformat(),**values}
         telemetry_path.parent.mkdir(parents=True,exist_ok=True)
         with telemetry_path.open("a",encoding="utf-8") as stream:
