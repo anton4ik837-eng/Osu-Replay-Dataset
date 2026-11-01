@@ -34,7 +34,9 @@ class PretrainEncoderTests(unittest.TestCase):
         train, validation = split_replays(events)
         self.assertFalse(set(train) & set(validation))
         self.assertTrue(validation)
-        self.assertTrue(all(x.startswith("std_") for x in train + validation))
+        self.assertEqual(set(train + validation), set(events))
+        self.assertTrue(any(x.startswith("std_") for x in train + validation))
+        self.assertTrue(any(x.startswith("mania_") for x in train + validation))
 
     def test_pretraining_exports_encoder_not_skill_scorer(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -52,6 +54,7 @@ class PretrainEncoderTests(unittest.TestCase):
             self.assertFalse(result["skill_scorer"])
             self.assertEqual(result["architecture"]["latent_size"], 8)
             self.assertIn("beats_validation_baseline", result["training"])
+            self.assertEqual(result.get("replay_count"), 12)
 
 
 if __name__ == "__main__":
