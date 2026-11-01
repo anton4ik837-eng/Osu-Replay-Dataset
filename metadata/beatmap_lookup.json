@@ -2,8 +2,8 @@
   "schema_version": 1,
   "source": "official_osu_api_v2",
   "lookup_key": "beatmap_md5",
-  "requested_unique_checksums": 57,
-  "resolved": 57,
+  "requested_unique_checksums": 58,
+  "resolved": 58,
   "not_found": 0,
   "beatmaps": {
     "11d3b0c92d5fa9c5e7a6980b570ca3c1": {
@@ -974,6 +974,23 @@
       "count_circles": 90,
       "count_sliders": 76,
       "count_spinners": 3
+    },
+    "fd4480a9d8e6025928d56374f5fb23f9": {
+      "id": 4803942,
+      "beatmapset_id": 2253247,
+      "mode": "osu",
+      "version": "Nymphe's ZESTY BURRITO",
+      "difficulty_rating": 5.58008,
+      "total_length": 31,
+      "hit_length": 31,
+      "bpm": 187.5,
+      "cs": 4,
+      "ar": 9.3,
+      "accuracy": 9.2,
+      "drain": 5,
+      "count_circles": 92,
+      "count_sliders": 50,
+      "count_spinners": 0
     }
   },
   "limitations": [
