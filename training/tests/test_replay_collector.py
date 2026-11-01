@@ -23,14 +23,12 @@ class ReplayCollectorTests(unittest.TestCase):
             rows = collector.load_consent(path)
             self.assertEqual(rows, [{"user_id": 10, "modes": ["osu", "mania"]}])
 
-    def test_replay_ids_are_sequential_and_mode_specific(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            folder = Path(tmp)
-            (folder / "std_000003.osr").write_bytes(b"x")
-            (folder / "std_000001.osr").write_bytes(b"x")
-            (folder / "mania_000099.osr").write_bytes(b"x")
-            self.assertEqual(collector.next_id(folder, "std_"), 4)
-            self.assertEqual(collector.next_id(folder, "mania_"), 100)
+    def test_replay_filenames_use_training_compatible_content_ids(self):
+        digest = "a1" * 32
+        self.assertEqual(collector.replay_filename("std_", digest), "std_" + "a1" * 16 + ".osr")
+        self.assertEqual(collector.replay_filename("mania_", digest), "mania_" + "a1" * 16 + ".osr")
+        with self.assertRaises(ValueError):
+            collector.replay_filename("std_", "not-a-sha256")
 
     def test_mode_mapping_is_explicit(self):
         self.assertEqual(collector.MODES["osu"], ("standard", "std_", 0))
