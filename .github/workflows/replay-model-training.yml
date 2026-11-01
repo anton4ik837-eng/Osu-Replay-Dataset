@@ -173,7 +173,39 @@ jobs:
           fi
       - name: Train beatmap-aware diagnostic model
         id: train-diagnostic
+        env:
+          TELEMETRY_URL: https://osu-ai-training-telemetry.anton4ik837.workers.dev
+          TELEMETRY_INGEST_TOKEN: ${{ secrets.TELEMETRY_INGEST_TOKEN }}
         run: |
+          set -euo pipefail
+          TELEMETRY_LOG="$RUNNER_TEMP/osu-training-telemetry.jsonl"
+          export TELEMETRY_LOG
+          python training/stream_training_telemetry.py --log "$TELEMETRY_LOG" --url "$TELEMETRY_URL" &
+          UPLOADER_PID=$!
+          finish_telemetry() {
+            local result=$?
+            if [ "$result" -ne 0 ]; then
+              python - <<'PY'
+          import json, os
+          from datetime import datetime, timezone
+          run_id = os.environ.get("GITHUB_RUN_ID", "")
+          record = {
+              "event": "failed",
+              "run_id": run_id,
+              "run_attempt": int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")),
+              "run_url": f'{os.environ.get("GITHUB_SERVER_URL", "https://github.com")}/{os.environ.get("GITHUB_REPOSITORY", "")}/actions/runs/{run_id}',
+              "timestamp": datetime.now(timezone.utc).isoformat(),
+              "error": "Training command failed"
+          }
+          with open(os.environ["TELEMETRY_LOG"], "a", encoding="utf-8") as stream:
+              stream.write(json.dumps(record) + "\\n")
+          PY
+            fi
+            wait "$UPLOADER_PID" || true
+            return "$result"
+          }
+          trap finish_telemetry EXIT
+
           INIT_ARGS=()
           if [ -f models/replay-diagnostic-last-trained.json ]; then
             INIT_ARGS+=(--init-model models/replay-diagnostic-last-trained.json)
@@ -184,7 +216,7 @@ jobs:
           else
             echo "No previous evaluator checkpoint; initializing the evaluator."
           fi
-          python training/train_diagnostic_model.py --data-root . --output models/replay-diagnostic-model.candidate.json --segments-output processed/diagnostic_segments.jsonl --epochs 200 --patience 20 "${INIT_ARGS[@]}"
+          python training/train_diagnostic_model.py --data-root . --output models/replay-diagnostic-model.candidate.json --segments-output processed/diagnostic_segments.jsonl --epochs 200 --patience 20 --telemetry-log "$TELEMETRY_LOG" "${INIT_ARGS[@]}"
       - name: Save weights for the next training cycle
         if: steps.train-diagnostic.outcome == 'success'
         run: cp models/replay-diagnostic-model.candidate.json models/replay-diagnostic-last-trained.json
