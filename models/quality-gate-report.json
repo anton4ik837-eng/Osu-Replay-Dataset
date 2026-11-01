@@ -1,22 +1,46 @@
 {
-  "quality_gate": "rejected",
+  "quality_gate": "passed",
   "incumbent_version": "0.1.1",
   "candidate_version": "0.1.2",
   "min_relative_improvement_percent": 1.0,
   "player_disjoint": true,
   "dataset": {
-    "matched_replays": 214,
-    "segments": 2739,
+    "matched_replays": 217,
+    "segments": 2774,
     "skipped": 0,
-    "standard_segments": 1941,
-    "mania_segments": 798
+    "standard_segments": 1948,
+    "mania_segments": 826
   },
-  "paired_test_segments": 266,
-  "compared_heads": {},
-  "accepted_candidate_heads": [],
+  "paired_test_segments": 35,
+  "compared_heads": {
+    "timing_offset_std_ms": {
+      "kind": "new_head_baseline",
+      "test_segments": 35,
+      "candidate_mae": 23.989655,
+      "baseline_mae": 29.347681,
+      "required_max_mae": 29.054205,
+      "relative_improvement_percent": 18.2571,
+      "accepted": true
+    },
+    "hold_release_miss_rate": {
+      "kind": "new_head_baseline",
+      "test_segments": 28,
+      "candidate_mae": 0.026389,
+      "baseline_mae": 0.026389,
+      "required_max_mae": 0.026125,
+      "relative_improvement_percent": 0.0,
+      "accepted": false
+    }
+  },
+  "accepted_candidate_heads": [
+    "timing_offset_std_ms"
+  ],
   "preserved_incumbent_heads": [
     "hold_release_abs_median_ms"
   ],
-  "promotion_allowed": false,
-  "reason": "No candidate head improved its incumbent or held-out median baseline."
+  "promotion_allowed": true,
+  "composite_heads": {
+    "hold_release_abs_median_ms": "incumbent",
+    "timing_offset_std_ms": "candidate"
+  }
 }
