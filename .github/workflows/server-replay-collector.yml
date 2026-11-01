@@ -1,0 +1,101 @@
+name: Server-side opted-in replay collection
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only discover eligible scores; do not download"
+        type: boolean
+        required: true
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: opted-in-replay-collector
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate required server credentials
+        env:
+          OSU_CLIENT_ID: ${{ secrets.OSU_CLIENT_ID }}
+          OSU_CLIENT_SECRET: ${{ secrets.OSU_CLIENT_SECRET }}
+          REPLAY_CONSENT_TOKEN: ${{ secrets.REPLAY_CONSENT_TOKEN }}
+        run: |
+          test -n "$OSU_CLIENT_ID" || (echo "Missing OSU_CLIENT_ID"; exit 1)
+          test -n "$OSU_CLIENT_SECRET" || (echo "Missing OSU_CLIENT_SECRET"; exit 1)
+          test -n "$REPLAY_CONSENT_TOKEN" || (echo "Missing REPLAY_CONSENT_TOKEN"; exit 1)
+      - name: Collect from the server consent registry
+        env:
+          OSU_CLIENT_ID: ${{ secrets.OSU_CLIENT_ID }}
+          OSU_CLIENT_SECRET: ${{ secrets.OSU_CLIENT_SECRET }}
+          REPLAY_CONSENT_URL: https://osu-daily-tracker-oauth.anton4ik837.workers.dev/api/internal/replay-consents
+          REPLAY_CONSENT_TOKEN: ${{ secrets.REPLAY_CONSENT_TOKEN }}
+        run: |
+          FLAGS="--download"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
+            FLAGS=""
+          fi
+          python tools/replay_collector.py --consent-url "$REPLAY_CONSENT_URL" --consent-token "$REPLAY_CONSENT_TOKEN" --state-file metadata/replay_collector_state.json --manifest-file "$RUNNER_TEMP/replay-manifest.json" --limit 30 --max-downloads 25 $FLAGS
+      - name: Commit new replay files and collector state
+        id: commit-data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add replays/ metadata/replay_collector_state.json
+          if git diff --cached --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No new replay files or state changes."
+          else
+            git commit -m "Collect consented osu! replays"
+            git push origin HEAD:main
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Register uploaded files against active consent
+        if: steps.commit-data.outputs.changed == 'true' && hashFiles('replays/**/*.osr') != ''
+        env:
+          REPLAY_CONSENT_TOKEN: ${{ secrets.REPLAY_CONSENT_TOKEN }}
+          REPLAY_MANIFEST: ${{ runner.temp }}/replay-manifest.json
+        run: |
+          python - <<'PY'
+          import hashlib, json, os, subprocess, urllib.request
+          manifest_path = os.environ["REPLAY_MANIFEST"]
+          try:
+              manifest = json.load(open(manifest_path, encoding="utf-8"))
+          except FileNotFoundError:
+              print("No replay manifest generated.")
+              raise SystemExit(0)
+          records = []
+          for item in manifest.get("files", []):
+              path = item["path"]
+              blob_sha = subprocess.check_output(["git", "rev-parse", "HEAD:" + path], text=True).strip()
+              records.append({"user_id": item["user_id"], "path": path, "sha": blob_sha})
+          if not records:
+              print("No new replay files to register.")
+              raise SystemExit(0)
+          body = json.dumps({"files": records}).encode()
+          request = urllib.request.Request(
+              "https://osu-daily-tracker-oauth.anton4ik837.workers.dev/api/internal/replay-files",
+              data=body,
+              headers={"Authorization": "Bearer " + os.environ["REPLAY_CONSENT_TOKEN"], "Content-Type": "application/json"},
+              method="POST",
+          )
+          with urllib.request.urlopen(request, timeout=30) as response:
+              result = json.loads(response.read().decode())
+          print(json.dumps(result))
+          if result.get("skipped", 0):
+              raise SystemExit("Some files were not registered because consent was no longer active.")
+          PY
