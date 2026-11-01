@@ -232,29 +232,32 @@ def validate_result(result, mode, packet):
         raise ValueError("Mania cannot receive Standard aim_control labels.")
 
 
-def consensus(first, second):
+def consensus(first, second, third):
     targets, assessments, disagreements, agreement = {}, {}, [], []
     for name in TARGETS:
-        a, b = first["assessments"][name], second["assessments"][name]
-        same = a["score"] == b["score"] and a["tested"] == b["tested"]
-        accepted = bool(same and a["tested"] and a["score"] is not None)
+        a, b, c = (item["assessments"][name] for item in (first, second, third))
+        unanimous = (a["score"] == b["score"] == c["score"] and
+                     a["tested"] == b["tested"] == c["tested"])
+        accepted = bool(unanimous and a["tested"] and a["score"] is not None)
         targets[name] = a["score"] if accepted else None
         if accepted:
             agreement.append(name)
-        elif a["score"] != b["score"] or a["tested"] != b["tested"]:
+        else:
             disagreements.append(name)
         assessments[name] = {
             "score": targets[name],
             "tested": accepted,
-            "confidence": min((a["confidence"], b["confidence"]), key=lambda x: CONFIDENCE[x]),
+            "confidence": min((a["confidence"], b["confidence"], c["confidence"]), key=lambda x: CONFIDENCE[x]),
             "annotator_evidence": a["evidence"],
             "auditor_evidence": b["evidence"],
+            "independent_reviewer_evidence": c["evidence"],
             "human_review_required": True,
         }
     confidences = [v["confidence"] for v in assessments.values() if v["tested"]]
     confidence = min(confidences, key=lambda x: CONFIDENCE[x]) if confidences else "low"
     return {"targets": targets, "assessments": assessments, "confidence": confidence,
-            "agreement": agreement, "disagreements": disagreements}
+            "agreement": agreement, "disagreements": disagreements,
+            "review_policy": "unanimous_three_model_agreement_required"}
 
 def main():
     parser = argparse.ArgumentParser()
@@ -263,9 +266,9 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.limit <= 10:
         parser.error("--limit must be between 1 and 10")
-    keys = [os.getenv("GEMINI_TRAINING_KEY_1", ""), os.getenv("GEMINI_TRAINING_KEY_2", "")]
+    keys = [os.getenv("GEMINI_TRAINING_KEY_1", ""), os.getenv("GEMINI_TRAINING_KEY_2", ""), os.getenv("GEMINI_API_KEY_3", "")]
     if not all(keys):
-        raise SystemExit("Both Gemini training secrets must be configured.")
+        raise SystemExit("GEMINI_TRAINING_KEY_1, GEMINI_TRAINING_KEY_2 and GEMINI_API_KEY_3 must be configured.")
     root = Path(args.data_root)
     match_dir = root / "processed" / "matched"
     map_dir = root / "processed" / "beatmaps"
@@ -296,7 +299,8 @@ def main():
         packet = build_packet(matched, beatmap)
         first = call_gemini(keys[0], packet, "annotator")
         second = call_gemini(keys[1], packet, "auditor")
-        agreed = consensus(first, second)
+        third = call_gemini(keys[2], packet, "auditor")
+        agreed = consensus(first, second, third)
         output = {
             "schema_version": 1,
             "replay_id": matched["replay_id"],
@@ -312,6 +316,7 @@ def main():
             },
             "annotator": first,
             "auditor": second,
+            "independent_reviewer": third,
             "consensus": agreed,
             "skill_eligibility": packet["skill_eligibility"],
             "warning": "AI-generated proposal only. Every target requires explicit human review; never train directly from this file.",
