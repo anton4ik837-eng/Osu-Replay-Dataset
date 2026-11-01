@@ -1,33 +1,33 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-11-01T21:49:15.196413+00:00",
+  "generated_at": "2026-11-01T22:00:04.024668+00:00",
   "status": "trained",
-  "training_cycles": 18,
+  "training_cycles": 19,
   "comparison_due_at": 7,
   "latest": {
-    "run_id": "41353377092",
+    "run_id": "41354457034",
     "run_attempt": 1,
-    "run_url": "https://github.com/anton4ik837-eng/Osu-Replay-Dataset/actions/runs/41353377092",
+    "run_url": "https://github.com/anton4ik837-eng/Osu-Replay-Dataset/actions/runs/41354457034",
     "started_at": "",
-    "finished_at": "2026-11-01T21:49:15.196388+00:00",
-    "cycle": 18,
+    "finished_at": "2026-11-01T22:00:04.024645+00:00",
+    "cycle": 19,
     "epoch": 20,
     "total_epochs": 20,
     "best_epoch": 0,
     "validation_loss": 0.005320766534036745,
     "warm_started": true,
     "checkpoint": "/home/runner/work/Osu-Replay-Dataset/Osu-Replay-Dataset/models/replay-diagnostic-last-trained.json",
-    "replay_count": 311,
-    "segment_count": 4278,
+    "replay_count": 314,
+    "segment_count": 4341,
     "replay_counts": {
       "train": 162,
       "validation": 104,
-      "test": 45
+      "test": 48
     },
     "segment_counts": {
       "train": 2326,
       "validation": 1043,
-      "test": 909
+      "test": 972
     },
     "player_group_counts": {
       "train": 21,
@@ -107,7 +107,7 @@
       },
       {
         "epoch": 3,
-        "train_loss": 0.00768440900748311,
+        "train_loss": 0.007684409007483112,
         "validation_loss": 0.005559114460937834,
         "learning_rate": 0.00025
       },
@@ -132,13 +132,13 @@
       {
         "epoch": 7,
         "train_loss": 0.007334949544977319,
-        "validation_loss": 0.005633893195868908,
+        "validation_loss": 0.005633893195868906,
         "learning_rate": 0.000125
       },
       {
         "epoch": 8,
         "train_loss": 0.007302795355914652,
-        "validation_loss": 0.005644172704051537,
+        "validation_loss": 0.005644172704051536,
         "learning_rate": 0.000125
       },
       {
@@ -168,12 +168,12 @@
       {
         "epoch": 13,
         "train_loss": 0.007179462437632566,
-        "validation_loss": 0.005667847279614092,
+        "validation_loss": 0.005667847279614091,
         "learning_rate": 0.000125
       },
       {
         "epoch": 14,
-        "train_loss": 0.007167385973414318,
+        "train_loss": 0.007167385973414317,
         "validation_loss": 0.00567253589890753,
         "learning_rate": 6.25e-05
       },
@@ -209,41 +209,41 @@
       },
       {
         "epoch": 20,
-        "train_loss": 0.0071100477769429,
-        "validation_loss": 0.005667711501878751,
+        "train_loss": 0.007110047776942898,
+        "validation_loss": 0.00566771150187875,
         "learning_rate": 6.25e-05
       }
     ],
     "metrics": {
       "timing_abs_median_ms": {
-        "mae": 4.8283,
-        "baseline_mae": 4.0891,
+        "mae": 4.7942,
+        "baseline_mae": 4.0617,
         "beats_baseline": false,
-        "test_segments": 909
+        "test_segments": 972
       },
       "timing_offset_std_ms": {
-        "mae": 6.7659,
-        "baseline_mae": 6.3979,
+        "mae": 6.7774,
+        "baseline_mae": 6.5658,
         "beats_baseline": false,
-        "test_segments": 909
+        "test_segments": 972
       },
       "timing_bias_ms": {
-        "mae": 5.5374,
-        "baseline_mae": 5.3886,
+        "mae": 5.4736,
+        "baseline_mae": 5.329,
         "beats_baseline": false,
-        "test_segments": 909
+        "test_segments": 972
       },
       "miss_rate": {
-        "mae": 0.0308,
-        "baseline_mae": 0.0076,
+        "mae": 0.03,
+        "baseline_mae": 0.0079,
         "beats_baseline": false,
-        "test_segments": 909
+        "test_segments": 972
       },
       "early_ratio": {
-        "mae": 0.1069,
-        "baseline_mae": 0.1094,
+        "mae": 0.1056,
+        "baseline_mae": 0.1086,
         "beats_baseline": true,
-        "test_segments": 909
+        "test_segments": 972
       },
       "aim_error_radius_ratio": {
         "mae": 0.286,
@@ -252,16 +252,16 @@
         "test_segments": 32
       },
       "hold_release_abs_median_ms": {
-        "mae": 23.2835,
-        "baseline_mae": 17.5272,
+        "mae": 23.4276,
+        "baseline_mae": 17.5328,
         "beats_baseline": false,
-        "test_segments": 405
+        "test_segments": 427
       },
       "hold_release_miss_rate": {
-        "mae": 0.021,
-        "baseline_mae": 0.0114,
+        "mae": 0.0202,
+        "baseline_mae": 0.0108,
         "beats_baseline": false,
-        "test_segments": 406
+        "test_segments": 429
       }
     },
     "validation_metrics": {
@@ -501,6 +501,17 @@
       "finished_at": "2026-11-01T21:49:15.196388+00:00",
       "replay_count": 311,
       "segment_count": 4278,
+      "warm_started": true,
+      "validation_loss": 0.005320766534036745,
+      "status": "trained"
+    },
+    {
+      "run_id": "41354457034",
+      "cycle": 19,
+      "started_at": "",
+      "finished_at": "2026-11-01T22:00:04.024645+00:00",
+      "replay_count": 314,
+      "segment_count": 4341,
       "warm_started": true,
       "validation_loss": 0.005320766534036745,
       "status": "trained"

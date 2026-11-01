@@ -2,8 +2,8 @@
   "schema_version": 1,
   "source": "official_osu_api_v2",
   "lookup_key": "beatmap_md5",
-  "requested_unique_checksums": 218,
-  "resolved": 218,
+  "requested_unique_checksums": 219,
+  "resolved": 219,
   "not_found": 0,
   "beatmaps": {
     "11d3b0c92d5fa9c5e7a6980b570ca3c1": {
@@ -3710,6 +3710,23 @@
       "drain": 8.2,
       "count_circles": 961,
       "count_sliders": 241,
+      "count_spinners": 0
+    },
+    "23545957a55714f3f5b96661fb4c8168": {
+      "id": 2794755,
+      "beatmapset_id": 1349838,
+      "mode": "mania",
+      "version": "[4K] Ifrit",
+      "difficulty_rating": 5.19639,
+      "total_length": 242,
+      "hit_length": 242,
+      "bpm": 215,
+      "cs": 4,
+      "ar": 5,
+      "accuracy": 8,
+      "drain": 8,
+      "count_circles": 3950,
+      "count_sliders": 36,
       "count_spinners": 0
     }
   },

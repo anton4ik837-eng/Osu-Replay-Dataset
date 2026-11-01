@@ -1751,7 +1751,7 @@
       },
       {
         "epoch": 3,
-        "train_loss": 0.00768440900748311,
+        "train_loss": 0.007684409007483112,
         "validation_loss": 0.005559114460937834,
         "learning_rate": 0.00025
       },
@@ -1776,13 +1776,13 @@
       {
         "epoch": 7,
         "train_loss": 0.007334949544977319,
-        "validation_loss": 0.005633893195868908,
+        "validation_loss": 0.005633893195868906,
         "learning_rate": 0.000125
       },
       {
         "epoch": 8,
         "train_loss": 0.007302795355914652,
-        "validation_loss": 0.005644172704051537,
+        "validation_loss": 0.005644172704051536,
         "learning_rate": 0.000125
       },
       {
@@ -1812,12 +1812,12 @@
       {
         "epoch": 13,
         "train_loss": 0.007179462437632566,
-        "validation_loss": 0.005667847279614092,
+        "validation_loss": 0.005667847279614091,
         "learning_rate": 0.000125
       },
       {
         "epoch": 14,
-        "train_loss": 0.007167385973414318,
+        "train_loss": 0.007167385973414317,
         "validation_loss": 0.00567253589890753,
         "learning_rate": 6.25e-05
       },
@@ -1853,8 +1853,8 @@
       },
       {
         "epoch": 20,
-        "train_loss": 0.0071100477769429,
-        "validation_loss": 0.005667711501878751,
+        "train_loss": 0.007110047776942898,
+        "validation_loss": 0.00566771150187875,
         "learning_rate": 6.25e-05
       }
     ],
@@ -1863,12 +1863,12 @@
     "segment_counts": {
       "train": 2326,
       "validation": 1043,
-      "test": 909
+      "test": 972
     },
     "replay_counts": {
       "train": 162,
       "validation": 104,
-      "test": 45
+      "test": 48
     },
     "player_group_counts": {
       "train": 21,
@@ -1928,33 +1928,33 @@
     },
     "objective_test_metrics": {
       "timing_abs_median_ms": {
-        "test_segments": 909,
-        "mae": 4.8283,
-        "baseline_mae": 4.0891,
+        "test_segments": 972,
+        "mae": 4.7942,
+        "baseline_mae": 4.0617,
         "beats_baseline": false
       },
       "timing_offset_std_ms": {
-        "test_segments": 909,
-        "mae": 6.7659,
-        "baseline_mae": 6.3979,
+        "test_segments": 972,
+        "mae": 6.7774,
+        "baseline_mae": 6.5658,
         "beats_baseline": false
       },
       "timing_bias_ms": {
-        "test_segments": 909,
-        "mae": 5.5374,
-        "baseline_mae": 5.3886,
+        "test_segments": 972,
+        "mae": 5.4736,
+        "baseline_mae": 5.329,
         "beats_baseline": false
       },
       "miss_rate": {
-        "test_segments": 909,
-        "mae": 0.0308,
-        "baseline_mae": 0.0076,
+        "test_segments": 972,
+        "mae": 0.03,
+        "baseline_mae": 0.0079,
         "beats_baseline": false
       },
       "early_ratio": {
-        "test_segments": 909,
-        "mae": 0.1069,
-        "baseline_mae": 0.1094,
+        "test_segments": 972,
+        "mae": 0.1056,
+        "baseline_mae": 0.1086,
         "beats_baseline": true
       },
       "aim_error_radius_ratio": {
@@ -1964,15 +1964,15 @@
         "beats_baseline": false
       },
       "hold_release_abs_median_ms": {
-        "test_segments": 405,
-        "mae": 23.2835,
-        "baseline_mae": 17.5272,
+        "test_segments": 427,
+        "mae": 23.4276,
+        "baseline_mae": 17.5328,
         "beats_baseline": false
       },
       "hold_release_miss_rate": {
-        "test_segments": 406,
-        "mae": 0.021,
-        "baseline_mae": 0.0114,
+        "test_segments": 429,
+        "mae": 0.0202,
+        "baseline_mae": 0.0108,
         "beats_baseline": false
       }
     },
@@ -3507,7 +3507,7 @@
           },
           {
             "epoch": 3,
-            "train_loss": 0.00768440900748311,
+            "train_loss": 0.007684409007483112,
             "validation_loss": 0.005559114460937834,
             "learning_rate": 0.00025
           },
@@ -3532,13 +3532,13 @@
           {
             "epoch": 7,
             "train_loss": 0.007334949544977319,
-            "validation_loss": 0.005633893195868908,
+            "validation_loss": 0.005633893195868906,
             "learning_rate": 0.000125
           },
           {
             "epoch": 8,
             "train_loss": 0.007302795355914652,
-            "validation_loss": 0.005644172704051537,
+            "validation_loss": 0.005644172704051536,
             "learning_rate": 0.000125
           },
           {
@@ -3568,12 +3568,12 @@
           {
             "epoch": 13,
             "train_loss": 0.007179462437632566,
-            "validation_loss": 0.005667847279614092,
+            "validation_loss": 0.005667847279614091,
             "learning_rate": 0.000125
           },
           {
             "epoch": 14,
-            "train_loss": 0.007167385973414318,
+            "train_loss": 0.007167385973414317,
             "validation_loss": 0.00567253589890753,
             "learning_rate": 6.25e-05
           },
@@ -3609,8 +3609,8 @@
           },
           {
             "epoch": 20,
-            "train_loss": 0.0071100477769429,
-            "validation_loss": 0.005667711501878751,
+            "train_loss": 0.007110047776942898,
+            "validation_loss": 0.00566771150187875,
             "learning_rate": 6.25e-05
           }
         ],
@@ -3619,12 +3619,12 @@
         "segment_counts": {
           "train": 2326,
           "validation": 1043,
-          "test": 909
+          "test": 972
         },
         "replay_counts": {
           "train": 162,
           "validation": 104,
-          "test": 45
+          "test": 48
         },
         "player_group_counts": {
           "train": 21,
@@ -3684,33 +3684,33 @@
         },
         "objective_test_metrics": {
           "timing_abs_median_ms": {
-            "test_segments": 909,
-            "mae": 4.8283,
-            "baseline_mae": 4.0891,
+            "test_segments": 972,
+            "mae": 4.7942,
+            "baseline_mae": 4.0617,
             "beats_baseline": false
           },
           "timing_offset_std_ms": {
-            "test_segments": 909,
-            "mae": 6.7659,
-            "baseline_mae": 6.3979,
+            "test_segments": 972,
+            "mae": 6.7774,
+            "baseline_mae": 6.5658,
             "beats_baseline": false
           },
           "timing_bias_ms": {
-            "test_segments": 909,
-            "mae": 5.5374,
-            "baseline_mae": 5.3886,
+            "test_segments": 972,
+            "mae": 5.4736,
+            "baseline_mae": 5.329,
             "beats_baseline": false
           },
           "miss_rate": {
-            "test_segments": 909,
-            "mae": 0.0308,
-            "baseline_mae": 0.0076,
+            "test_segments": 972,
+            "mae": 0.03,
+            "baseline_mae": 0.0079,
             "beats_baseline": false
           },
           "early_ratio": {
-            "test_segments": 909,
-            "mae": 0.1069,
-            "baseline_mae": 0.1094,
+            "test_segments": 972,
+            "mae": 0.1056,
+            "baseline_mae": 0.1086,
             "beats_baseline": true
           },
           "aim_error_radius_ratio": {
@@ -3720,15 +3720,15 @@
             "beats_baseline": false
           },
           "hold_release_abs_median_ms": {
-            "test_segments": 405,
-            "mae": 23.2835,
-            "baseline_mae": 17.5272,
+            "test_segments": 427,
+            "mae": 23.4276,
+            "baseline_mae": 17.5328,
             "beats_baseline": false
           },
           "hold_release_miss_rate": {
-            "test_segments": 406,
-            "mae": 0.021,
-            "baseline_mae": 0.0114,
+            "test_segments": 429,
+            "mae": 0.0202,
+            "baseline_mae": 0.0108,
             "beats_baseline": false
           }
         },
@@ -5258,7 +5258,7 @@
           },
           {
             "epoch": 3,
-            "train_loss": 0.00768440900748311,
+            "train_loss": 0.007684409007483112,
             "validation_loss": 0.005559114460937834,
             "learning_rate": 0.00025
           },
@@ -5283,13 +5283,13 @@
           {
             "epoch": 7,
             "train_loss": 0.007334949544977319,
-            "validation_loss": 0.005633893195868908,
+            "validation_loss": 0.005633893195868906,
             "learning_rate": 0.000125
           },
           {
             "epoch": 8,
             "train_loss": 0.007302795355914652,
-            "validation_loss": 0.005644172704051537,
+            "validation_loss": 0.005644172704051536,
             "learning_rate": 0.000125
           },
           {
@@ -5319,12 +5319,12 @@
           {
             "epoch": 13,
             "train_loss": 0.007179462437632566,
-            "validation_loss": 0.005667847279614092,
+            "validation_loss": 0.005667847279614091,
             "learning_rate": 0.000125
           },
           {
             "epoch": 14,
-            "train_loss": 0.007167385973414318,
+            "train_loss": 0.007167385973414317,
             "validation_loss": 0.00567253589890753,
             "learning_rate": 6.25e-05
           },
@@ -5360,8 +5360,8 @@
           },
           {
             "epoch": 20,
-            "train_loss": 0.0071100477769429,
-            "validation_loss": 0.005667711501878751,
+            "train_loss": 0.007110047776942898,
+            "validation_loss": 0.00566771150187875,
             "learning_rate": 6.25e-05
           }
         ],
@@ -5370,12 +5370,12 @@
         "segment_counts": {
           "train": 2326,
           "validation": 1043,
-          "test": 909
+          "test": 972
         },
         "replay_counts": {
           "train": 162,
           "validation": 104,
-          "test": 45
+          "test": 48
         },
         "player_group_counts": {
           "train": 21,
@@ -5435,33 +5435,33 @@
         },
         "objective_test_metrics": {
           "timing_abs_median_ms": {
-            "test_segments": 909,
-            "mae": 4.8283,
-            "baseline_mae": 4.0891,
+            "test_segments": 972,
+            "mae": 4.7942,
+            "baseline_mae": 4.0617,
             "beats_baseline": false
           },
           "timing_offset_std_ms": {
-            "test_segments": 909,
-            "mae": 6.7659,
-            "baseline_mae": 6.3979,
+            "test_segments": 972,
+            "mae": 6.7774,
+            "baseline_mae": 6.5658,
             "beats_baseline": false
           },
           "timing_bias_ms": {
-            "test_segments": 909,
-            "mae": 5.5374,
-            "baseline_mae": 5.3886,
+            "test_segments": 972,
+            "mae": 5.4736,
+            "baseline_mae": 5.329,
             "beats_baseline": false
           },
           "miss_rate": {
-            "test_segments": 909,
-            "mae": 0.0308,
-            "baseline_mae": 0.0076,
+            "test_segments": 972,
+            "mae": 0.03,
+            "baseline_mae": 0.0079,
             "beats_baseline": false
           },
           "early_ratio": {
-            "test_segments": 909,
-            "mae": 0.1069,
-            "baseline_mae": 0.1094,
+            "test_segments": 972,
+            "mae": 0.1056,
+            "baseline_mae": 0.1086,
             "beats_baseline": true
           },
           "aim_error_radius_ratio": {
@@ -5471,15 +5471,15 @@
             "beats_baseline": false
           },
           "hold_release_abs_median_ms": {
-            "test_segments": 405,
-            "mae": 23.2835,
-            "baseline_mae": 17.5272,
+            "test_segments": 427,
+            "mae": 23.4276,
+            "baseline_mae": 17.5328,
             "beats_baseline": false
           },
           "hold_release_miss_rate": {
-            "test_segments": 406,
-            "mae": 0.021,
-            "baseline_mae": 0.0114,
+            "test_segments": 429,
+            "mae": 0.0202,
+            "baseline_mae": 0.0108,
             "beats_baseline": false
           }
         },
@@ -7009,7 +7009,7 @@
           },
           {
             "epoch": 3,
-            "train_loss": 0.00768440900748311,
+            "train_loss": 0.007684409007483112,
             "validation_loss": 0.005559114460937834,
             "learning_rate": 0.00025
           },
@@ -7034,13 +7034,13 @@
           {
             "epoch": 7,
             "train_loss": 0.007334949544977319,
-            "validation_loss": 0.005633893195868908,
+            "validation_loss": 0.005633893195868906,
             "learning_rate": 0.000125
           },
           {
             "epoch": 8,
             "train_loss": 0.007302795355914652,
-            "validation_loss": 0.005644172704051537,
+            "validation_loss": 0.005644172704051536,
             "learning_rate": 0.000125
           },
           {
@@ -7070,12 +7070,12 @@
           {
             "epoch": 13,
             "train_loss": 0.007179462437632566,
-            "validation_loss": 0.005667847279614092,
+            "validation_loss": 0.005667847279614091,
             "learning_rate": 0.000125
           },
           {
             "epoch": 14,
-            "train_loss": 0.007167385973414318,
+            "train_loss": 0.007167385973414317,
             "validation_loss": 0.00567253589890753,
             "learning_rate": 6.25e-05
           },
@@ -7111,8 +7111,8 @@
           },
           {
             "epoch": 20,
-            "train_loss": 0.0071100477769429,
-            "validation_loss": 0.005667711501878751,
+            "train_loss": 0.007110047776942898,
+            "validation_loss": 0.00566771150187875,
             "learning_rate": 6.25e-05
           }
         ],
@@ -7121,12 +7121,12 @@
         "segment_counts": {
           "train": 2326,
           "validation": 1043,
-          "test": 909
+          "test": 972
         },
         "replay_counts": {
           "train": 162,
           "validation": 104,
-          "test": 45
+          "test": 48
         },
         "player_group_counts": {
           "train": 21,
@@ -7186,33 +7186,33 @@
         },
         "objective_test_metrics": {
           "timing_abs_median_ms": {
-            "test_segments": 909,
-            "mae": 4.8283,
-            "baseline_mae": 4.0891,
+            "test_segments": 972,
+            "mae": 4.7942,
+            "baseline_mae": 4.0617,
             "beats_baseline": false
           },
           "timing_offset_std_ms": {
-            "test_segments": 909,
-            "mae": 6.7659,
-            "baseline_mae": 6.3979,
+            "test_segments": 972,
+            "mae": 6.7774,
+            "baseline_mae": 6.5658,
             "beats_baseline": false
           },
           "timing_bias_ms": {
-            "test_segments": 909,
-            "mae": 5.5374,
-            "baseline_mae": 5.3886,
+            "test_segments": 972,
+            "mae": 5.4736,
+            "baseline_mae": 5.329,
             "beats_baseline": false
           },
           "miss_rate": {
-            "test_segments": 909,
-            "mae": 0.0308,
-            "baseline_mae": 0.0076,
+            "test_segments": 972,
+            "mae": 0.03,
+            "baseline_mae": 0.0079,
             "beats_baseline": false
           },
           "early_ratio": {
-            "test_segments": 909,
-            "mae": 0.1069,
-            "baseline_mae": 0.1094,
+            "test_segments": 972,
+            "mae": 0.1056,
+            "baseline_mae": 0.1086,
             "beats_baseline": true
           },
           "aim_error_radius_ratio": {
@@ -7222,15 +7222,15 @@
             "beats_baseline": false
           },
           "hold_release_abs_median_ms": {
-            "test_segments": 405,
-            "mae": 23.2835,
-            "baseline_mae": 17.5272,
+            "test_segments": 427,
+            "mae": 23.4276,
+            "baseline_mae": 17.5328,
             "beats_baseline": false
           },
           "hold_release_miss_rate": {
-            "test_segments": 406,
-            "mae": 0.021,
-            "baseline_mae": 0.0114,
+            "test_segments": 429,
+            "mae": 0.0202,
+            "baseline_mae": 0.0108,
             "beats_baseline": false
           }
         },
