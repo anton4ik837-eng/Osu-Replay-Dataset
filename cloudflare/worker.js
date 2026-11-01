@@ -109,6 +109,65 @@ async function readTelemetry(db) {
   };
 }
 
+async function readWorkflowSnapshot(db) {
+  await db.prepare(`CREATE TABLE IF NOT EXISTS workflow_snapshots (
+    run_id TEXT NOT NULL,
+    run_attempt INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    conclusion TEXT,
+    run_url TEXT,
+    run_number INTEGER,
+    updated_at TEXT NOT NULL,
+    jobs_json TEXT NOT NULL,
+    PRIMARY KEY (run_id, run_attempt)
+  )`).run();
+  const row = await db.prepare("SELECT * FROM workflow_snapshots ORDER BY updated_at DESC LIMIT 1").first();
+  if (!row) return { status: "unknown", latest: null, generated_at: new Date().toISOString() };
+  let jobs = [];
+  try { jobs = JSON.parse(row.jobs_json || "[]"); } catch {}
+  return { status: row.status, latest: { run_id: row.run_id, run_attempt: row.run_attempt,
+    conclusion: row.conclusion, run_url: row.run_url, run_number: row.run_number,
+    updated_at: row.updated_at, jobs }, generated_at: new Date().toISOString() };
+}
+
+async function ingestWorkflowSnapshot(request, env) {
+  if (!env.INGEST_TOKEN) return json({ error: "INGEST_TOKEN secret is not configured." }, 503);
+  if ((request.headers.get("Authorization") || "") !== `Bearer ${env.INGEST_TOKEN}`)
+    return json({ error: "Unauthorized" }, 401);
+  if (!env.DB) return json({ error: "D1 binding DB is not configured." }, 503);
+  const data = await request.json();
+  const runId = String(data.run_id || "");
+  const attempt = Number(data.run_attempt || 1);
+  if (!runId || !Number.isInteger(attempt) || attempt < 1 || !Array.isArray(data.jobs))
+    return json({ error: "Invalid workflow snapshot." }, 400);
+  if (data.jobs.length > 100) return json({ error: "Too many jobs." }, 400);
+  const jobs = data.jobs.map(job => ({
+    name: String(job.name || "Unnamed job").slice(0, 180),
+    status: String(job.status || "unknown").slice(0, 32),
+    conclusion: job.conclusion ? String(job.conclusion).slice(0, 32) : null,
+    steps: Array.isArray(job.steps) ? job.steps.slice(0, 200).map(step => ({
+      name: String(step.name || "Unnamed step").slice(0, 220),
+      status: String(step.status || "unknown").slice(0, 32),
+      conclusion: step.conclusion ? String(step.conclusion).slice(0, 32) : null
+    })) : []
+  }));
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS workflow_snapshots (
+    run_id TEXT NOT NULL, run_attempt INTEGER NOT NULL, status TEXT NOT NULL,
+    conclusion TEXT, run_url TEXT, run_number INTEGER, updated_at TEXT NOT NULL,
+    jobs_json TEXT NOT NULL, PRIMARY KEY (run_id, run_attempt)
+  )`).run();
+  const now = new Date().toISOString();
+  await env.DB.prepare(`INSERT INTO workflow_snapshots
+    (run_id, run_attempt, status, conclusion, run_url, run_number, updated_at, jobs_json)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(run_id, run_attempt) DO UPDATE SET status=excluded.status,
+    conclusion=excluded.conclusion, run_url=excluded.run_url, run_number=excluded.run_number,
+    updated_at=excluded.updated_at, jobs_json=excluded.jobs_json`)
+    .bind(runId, attempt, String(data.status || "completed"), data.conclusion || null,
+      data.run_url || null, Number(data.run_number || 0), now, JSON.stringify(jobs)).run();
+  return json({ ok: true, run_id: runId, jobs: jobs.length });
+}
+
 async function ingest(request, env) {
   if (!env.INGEST_TOKEN) return json({ error: "INGEST_TOKEN secret is not configured." }, 503);
   const auth = request.headers.get("Authorization") || "";
@@ -193,6 +252,15 @@ export default {
     if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/health")) {
       return json({ ok: true, service: "osu-ai-training-telemetry", database_bound: Boolean(env.DB),
         ingest_secret_configured: Boolean(env.INGEST_TOKEN) });
+    }
+    if (request.method === "GET" && url.pathname === "/api/workflow") {
+      if (!env.DB) return json({ error: "D1 binding DB is not configured." }, 503);
+      try { return json(await readWorkflowSnapshot(env.DB)); }
+      catch (error) { return json({ error: "Workflow snapshot read failed.", detail: String(error) }, 500); }
+    }
+    if (request.method === "POST" && url.pathname === "/api/workflow") {
+      try { return await ingestWorkflowSnapshot(request, env); }
+      catch (error) { return json({ error: "Workflow snapshot ingest failed.", detail: String(error) }, 500); }
     }
     if (request.method === "GET" && url.pathname === "/api/telemetry") {
       if (!env.DB) return json({ error: "D1 binding DB is not configured." }, 503);
