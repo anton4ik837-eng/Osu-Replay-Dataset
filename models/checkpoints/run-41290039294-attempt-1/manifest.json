@@ -1,0 +1,97 @@
+{
+  "run_id": "41290039294",
+  "run_attempt": 1,
+  "source_commit": "e6a55f44b3a9432a1133f9986e346f828a88a9a1",
+  "run_started_at": "",
+  "model_version": "0.1.0",
+  "model_name": "Replay Lab replay outcome evaluator",
+  "model_type": "objective_replay_outcome_evaluator",
+  "model_stage": "first_trainable_evaluator",
+  "trained": true,
+  "architecture": {
+    "hidden": 32,
+    "activation": "tanh",
+    "output": "linear"
+  },
+  "training": {
+    "seed": 42,
+    "best_epoch": 61,
+    "validation_loss": 0.027314816851264145,
+    "segment_counts": {
+      "train": 767,
+      "validation": 563,
+      "test": 540
+    },
+    "replay_counts": {
+      "train": 51,
+      "validation": 42,
+      "test": 34
+    },
+    "player_disjoint": false,
+    "objective_test_metrics": {
+      "timing_abs_median_ms": {
+        "test_segments": 540,
+        "mae": 5.42,
+        "baseline_mae": 4.5648,
+        "beats_baseline": false
+      },
+      "timing_offset_std_ms": {
+        "test_segments": 540,
+        "mae": 8.3587,
+        "baseline_mae": 8.1312,
+        "beats_baseline": false
+      },
+      "timing_bias_ms": {
+        "test_segments": 540,
+        "mae": 13.4553,
+        "baseline_mae": 6.4138,
+        "beats_baseline": false
+      },
+      "miss_rate": {
+        "test_segments": 540,
+        "mae": 0.1482,
+        "baseline_mae": 0.1605,
+        "beats_baseline": true
+      },
+      "early_ratio": {
+        "test_segments": 540,
+        "mae": 0.1757,
+        "baseline_mae": 0.1588,
+        "beats_baseline": false
+      },
+      "aim_error_radius_ratio": {
+        "test_segments": 403,
+        "mae": 0.2701,
+        "baseline_mae": 0.2508,
+        "beats_baseline": false
+      },
+      "hold_release_abs_median_ms": {
+        "test_segments": 36,
+        "mae": 40.8314,
+        "baseline_mae": 29.4444,
+        "beats_baseline": false
+      },
+      "hold_release_miss_rate": {
+        "test_segments": 36,
+        "mae": 0.0264,
+        "baseline_mae": 0.0,
+        "beats_baseline": false
+      }
+    },
+    "limitations": [
+      "Initial evaluator: predicts measurable replay outcomes; no 20% improvement gate is applied to this first model.",
+      "Targets are measured replay outcomes, not expert skill ratings.",
+      "Recommendations must distinguish measured evidence from model estimates.",
+      "Player-disjoint evaluation is guaranteed only when REPLAY_PLAYER_SALT populated player_group.",
+      "A single replay is not a permanent player-skill rating."
+    ]
+  },
+  "baseline_wins": [
+    "miss_rate"
+  ],
+  "files": [
+    "replay-diagnostic-model.json",
+    "replay-encoder.json",
+    "replay-reference-index.json"
+  ]
+}
