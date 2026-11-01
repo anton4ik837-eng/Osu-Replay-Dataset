@@ -380,7 +380,7 @@ async function getNightSchedule(db) {
   const row = await db.prepare("SELECT enabled,start_time,end_time,timezone,last_window_date,last_dispatch_at,last_run_id,updated_at FROM night_training_schedule WHERE id=1").first();
   return {...row, enabled:Boolean(row.enabled)};
 }
-function validClock(value) { return typeof value === "string" && /^(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(value); }
+function validClock(value) { return typeof value === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value); }
 async function adminNightSchedule(request, env, save=false) {
   const auth = await requireAdmin(request,env);
   if (auth.error) return auth.error;
