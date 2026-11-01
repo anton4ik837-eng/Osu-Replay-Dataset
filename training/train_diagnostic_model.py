@@ -330,7 +330,11 @@ def split_groups(samples,groups,seed):
                     expected=totals[key]*ratios[name]
                     proposed=current[name][key]+group_vectors[group][key]
                     score+=weights[key]*((proposed-expected)/max(expected,1.0))**2
-                # Keep splits non-empty and avoid concentrating the largest players.
+                # Seed every split with an independent player group before
+                # optimizing proportions; otherwise greedy placement can starve
+                # validation/test when the first groups are unusually large.
+                if not assigned[name]:
+                    score -= 100000.0
                 score+=0.15*((len(assigned[name])+1)-len(entries)*ratios[name])**2/max(len(entries)*ratios[name],1.0)
                 scores[name]=score
             chosen=min(names,key=lambda n:(scores[n],rng.random()))
@@ -520,7 +524,7 @@ def main():
         raise ValueError(f"Insufficient independent data: {counts}, groups={len(groups)}.")
     splits,player_disjoint=split_groups(samples,groups,args.seed)
     if any(len(splits[n])<8 for n in ("train","validation","test")):
-        raise ValueError("A split has too few diagnostic segments.")
+        raise ValueError(f"Split segment counts: { {name: len(rows) for name, rows in splits.items()} }; player_disjoint={player_disjoint}.")
     names=list(FEATURES); all_target_names=list(TARGETS)
     xraw={n:np.asarray([s["features"] for s in splits[n]],dtype=float) for n in splits}
     yraw={n:np.zeros((len(splits[n]),len(all_target_names))) for n in splits}
