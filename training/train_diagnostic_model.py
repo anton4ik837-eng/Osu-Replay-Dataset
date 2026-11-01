@@ -650,7 +650,7 @@ def main():
                 "timestamp":datetime.now(timezone.utc).isoformat(),**values}
         telemetry_path.parent.mkdir(parents=True,exist_ok=True)
         with telemetry_path.open("a",encoding="utf-8") as stream:
-            stream.write(json.dumps(record,ensure_ascii=False)+"\\n")
+            stream.write(json.dumps(record,ensure_ascii=False)+"\n")
             stream.flush()
     emit_live("started",total_epochs=args.epochs,trials=args.trials,
               replay_count=counts.get("matched_replays",0),segment_count=counts.get("segments",0),
