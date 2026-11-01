@@ -415,6 +415,12 @@ def warm_start_parameters(previous, feature_mean, feature_scale, target_names, s
 
 
 def train(x,y,mask,xv,yv,mv,epochs,seed,hidden=32,initial_params=None,patience=20,on_epoch=None):
+    """Train with conservative Adam updates and validation-safe checkpointing.
+
+    The previous 3e-3 step was too aggressive for warm-started tanh weights:
+    it could move a useful checkpoint away from its starting point before the
+    validation guard had a chance to select a better epoch.
+    """
     rng=np.random.default_rng(seed); n=x.shape[1]; out=y.shape[1]
     if initial_params is None:
         p={"w1":rng.normal(0,math.sqrt(2/(n+hidden)),(n,hidden)),"b1":np.zeros(hidden),
@@ -427,34 +433,56 @@ def train(x,y,mask,xv,yv,mv,epochs,seed,hidden=32,initial_params=None,patience=2
     best={k:v.copy() for k,v in p.items()}
     epoch_history=[]
     stale=0
-    adam_m={k:np.zeros_like(v) for k,v in p.items()}; adam_v={k:np.zeros_like(v) for k,v in p.items()}; step=0
+    adam_m={k:np.zeros_like(v) for k,v in p.items()}
+    adam_v={k:np.zeros_like(v) for k,v in p.items()}
+    step=0
+    learning_rate=0.0005
+    batch_size=min(64,max(16,len(x)))
     for epoch in range(1,epochs+1):
         order=rng.permutation(len(x))
-        for start in range(0,len(order),32):
-            ix=order[start:start+32]
-            h,z=forward(x[ix],p); err=(z-y[ix])*mask[ix]
+        for start in range(0,len(order),batch_size):
+            ix=order[start:start+batch_size]
+            h,z=forward(x[ix],p)
+            err=(z-y[ix])*mask[ix]
             denom=max(float(mask[ix].sum()),1.0)
-            dz=2*err/denom; dh=(dz@p["w2"].T)*(1-h*h)
+            dz=2*err/denom
+            dh=(dz@p["w2"].T)*(1-h*h)
             grads={"w1":x[ix].T@dh,"b1":dh.sum(0),"w2":h.T@dz,"b2":dz.sum(0)}
+            # Clip a whole update to prevent rare sparse-label batches from
+            # producing destructive jumps in the warm-started network.
+            norm=math.sqrt(sum(float(np.sum(g*g)) for g in grads.values()))
+            if norm>1.0:
+                factor=1.0/norm
+                grads={k:g*factor for k,g in grads.items()}
             step+=1
             for k in p:
                 adam_m[k]=.9*adam_m[k]+.1*grads[k]
                 adam_v[k]=.999*adam_v[k]+.001*(grads[k]**2)
-                mh=adam_m[k]/(1-.9**step); vh=adam_v[k]/(1-.999**step)
-                p[k]-=.003*mh/(np.sqrt(vh)+1e-8)
+                mh=adam_m[k]/(1-.9**step)
+                vh=adam_v[k]/(1-.999**step)
+                p[k]-=learning_rate*mh/(np.sqrt(vh)+1e-8)
         _,zt=forward(x,p)
         train_loss=float((((zt-y)*mask)**2).sum()/max(float(mask.sum()),1.0))
         _,zv=forward(xv,p)
         loss=float((((zv-yv)*mv)**2).sum()/max(float(mv.sum()),1.0))
-        epoch_record={"epoch":epoch,"train_loss":train_loss,"validation_loss":loss}
+        epoch_record={"epoch":epoch,"train_loss":train_loss,"validation_loss":loss,
+                      "learning_rate":learning_rate}
         epoch_history.append(epoch_record)
         if on_epoch is not None:
             on_epoch(epoch_record)
-        if loss<best_loss-1e-7:
-            best_loss=loss; best_epoch=epoch; stale=0; best={k:v.copy() for k,v in p.items()}
+        if loss<best_loss-1e-8:
+            best_loss=loss
+            best_epoch=epoch
+            stale=0
+            best={k:v.copy() for k,v in p.items()}
         else:
             stale+=1
-            if stale>=patience: break
+            # Reduce the step size after a plateau instead of stopping while
+            # the optimizer is still taking updates that are too large.
+            if stale in (max(3,patience//3), max(6,2*patience//3)):
+                learning_rate=max(learning_rate*0.5,0.00005)
+            if stale>=patience:
+                break
     return best,best_epoch,best_loss,epoch_history
 
 
