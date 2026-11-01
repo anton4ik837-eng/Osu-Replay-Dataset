@@ -1,0 +1,18 @@
+{
+  "quality_gate": "rejected",
+  "incumbent_version": "0.1.1",
+  "candidate_version": "0.1.2",
+  "min_relative_improvement_percent": 1.0,
+  "player_disjoint": true,
+  "dataset": {
+    "matched_replays": 214,
+    "segments": 2739,
+    "skipped": 0,
+    "standard_segments": 1941,
+    "mania_segments": 798
+  },
+  "paired_test_segments": 266,
+  "compared_heads": {},
+  "promotion_allowed": false,
+  "reason": "No overlapping output head is validated in both incumbent and candidate; the candidate cannot replace the incumbent."
+}
