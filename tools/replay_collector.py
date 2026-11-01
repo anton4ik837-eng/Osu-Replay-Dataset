@@ -35,7 +35,20 @@ def request(url, token=None, data=None, binary=False):
                 return response.read() if binary else json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             if exc.code not in (429, 500, 502, 503, 504) or attempt == 4:
-                raise
+                # Surface safe upstream diagnostics in Actions logs. Never print
+                # request headers or credentials; redact the bearer token from body.
+                raw_error = exc.read(1200).decode("utf-8", errors="replace")
+                if token:
+                    raw_error = raw_error.replace(token, "[REDACTED]")
+                server = exc.headers.get("Server", "unknown")
+                ray_id = exc.headers.get("CF-Ray", "unavailable")
+                request_id = exc.headers.get("X-Request-Id", "unavailable")
+                detail = " ".join(raw_error.split())[:700]
+                raise RuntimeError(
+                    f"HTTP {exc.code} {exc.reason}; server={server}; "
+                    f"cf_ray={ray_id}; request_id={request_id}; "
+                    f"response={detail or '[empty]'}"
+                ) from None
             retry_after = exc.headers.get("Retry-After")
             try:
                 wait = float(retry_after) if retry_after else 2 ** attempt
