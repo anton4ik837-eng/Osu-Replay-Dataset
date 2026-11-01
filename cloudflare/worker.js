@@ -274,6 +274,7 @@ const TRACKER_URL = APP_ORIGIN + "/Osu-Daliy-Tracker/training.html";
 const OWNER = "anton4ik837-eng";
 const DATA_REPO = "anton4ik837-eng/Osu-Replay-Dataset";
 const TRAINING_WORKFLOW = "replay-model-training.yml";
+const COLLECTOR_WORKFLOW = "server-replay-collector.yml";
 
 function b64url(bytes) {
   let s = ""; for (const b of new Uint8Array(bytes)) s += String.fromCharCode(b);
@@ -397,6 +398,61 @@ async function adminNightSchedule(request, env, save=false) {
     .bind(enabled?1:0,start,end,new Date().toISOString()).run();
   return json({ok:true,schedule:await getNightSchedule(env.DB)});
 }
+async function ensureCollectorSchedule(db) {
+  await db.prepare(`CREATE TABLE IF NOT EXISTS replay_collector_schedule (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    last_slot TEXT,
+    lease_until INTEGER NOT NULL DEFAULT 0,
+    last_dispatch_at TEXT,
+    updated_at TEXT NOT NULL
+  )`).run();
+  await db.prepare("INSERT OR IGNORE INTO replay_collector_schedule (id,updated_at) VALUES (1,?)")
+    .bind(new Date().toISOString()).run();
+}
+async function githubCollectorWorkflowRuns(env) {
+  const response=await fetch("https://api.github.com/repos/"+DATA_REPO+"/actions/workflows/"+COLLECTOR_WORKFLOW+"/runs?per_page=20",{
+    headers:{Authorization:"Bearer "+env.GITHUB_ACTIONS_TOKEN,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","User-Agent":"Osu-Replay-Collector-Scheduler"}
+  });
+  if(!response.ok) throw new Error("GitHub collector status query failed: HTTP "+response.status);
+  const data=await response.json();
+  return data.workflow_runs||[];
+}
+async function dispatchReplayCollector(env) {
+  const response=await fetch("https://api.github.com/repos/"+DATA_REPO+"/actions/workflows/"+COLLECTOR_WORKFLOW+"/dispatches",{
+    method:"POST",headers:{Authorization:"Bearer "+env.GITHUB_ACTIONS_TOKEN,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","Content-Type":"application/json","User-Agent":"Osu-Replay-Collector-Scheduler"},
+    body:JSON.stringify({ref:"main",inputs:{dry_run:"false"}})
+  });
+  if(response.status!==204) throw new Error("Replay collector dispatch failed: HTTP "+response.status+" "+(await response.text()).slice(0,300));
+}
+async function runReplayCollectorScheduler(env) {
+  if (!env.DB || !env.GITHUB_ACTIONS_TOKEN) return;
+  await ensureCollectorSchedule(env.DB);
+  const now=Date.now(), iso=new Date(now).toISOString();
+  const lock=await env.DB.prepare("UPDATE replay_collector_schedule SET lease_until=? WHERE id=1 AND lease_until<?")
+    .bind(now+50000,now).run();
+  if (!lock.meta?.changes) return;
+  try {
+    const d=new Date(now), minute=d.getUTCMinutes();
+    const slotMinute=minute>=47?47:minute>=17?17:47;
+    const slotDate=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate(),d.getUTCHours(),slotMinute));
+    if (slotMinute===47 && minute<17) slotDate.setUTCHours(slotDate.getUTCHours()-1);
+    const slot=slotDate.toISOString().slice(0,16);
+    const state=await env.DB.prepare("SELECT last_slot FROM replay_collector_schedule WHERE id=1").first();
+    if (state?.last_slot===slot) return;
+    const runs=await githubCollectorWorkflowRuns(env);
+    const active=runs.find(run=>run.status==="queued"||run.status==="in_progress");
+    if (active) {
+      await env.DB.prepare("UPDATE replay_collector_schedule SET last_slot=?,updated_at=? WHERE id=1")
+        .bind(slot,iso).run();
+      return;
+    }
+    await dispatchReplayCollector(env);
+    await env.DB.prepare("UPDATE replay_collector_schedule SET last_slot=?,last_dispatch_at=?,updated_at=? WHERE id=1")
+      .bind(slot,iso,iso).run();
+  } finally {
+    await env.DB.prepare("UPDATE replay_collector_schedule SET lease_until=0 WHERE id=1").run();
+  }
+}
 async function githubWorkflowRuns(env) {
   const response=await fetch("https://api.github.com/repos/"+DATA_REPO+"/actions/workflows/"+TRAINING_WORKFLOW+"/runs?event=workflow_dispatch&per_page=20",{
     headers:{Authorization:"Bearer "+env.GITHUB_ACTIONS_TOKEN,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","User-Agent":"Osu-AI-Night-Scheduler"}
@@ -434,6 +490,8 @@ async function runNightScheduler(env) {
     if (!inWindow(local.clock,cfg.start_time,cfg.end_time)) return;
     const windowDate=cfg.start_time<cfg.end_time||local.clock>=cfg.start_time?local.date:
       localClockParts(new Date(now-86400000),cfg.timezone).date;
+    const collectorRuns=await githubCollectorWorkflowRuns(env);
+    if (collectorRuns.some(run=>run.status==="queued"||run.status==="in_progress")) return;
     const runs=await githubWorkflowRuns(env);
     const nightly=runs.filter(run=>String(run.display_title||"").toLowerCase().includes("nightly ai training"));
     const latest=nightly.sort((a,b)=>new Date(b.created_at)-new Date(a.created_at))[0];
@@ -488,7 +546,7 @@ async function dispatchTraining(request,env) {
 }
 
 export default {
-  async scheduled(controller, env, ctx) { ctx.waitUntil(runNightScheduler(env)); },
+  async scheduled(controller, env, ctx) { ctx.waitUntil((async()=>{ await runReplayCollectorScheduler(env); await runNightScheduler(env); })()); },
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/auth/github/start") return oauthStart(env);
