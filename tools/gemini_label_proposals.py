@@ -7,6 +7,7 @@ consumed by the supervised trainers as trusted ground truth.
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import json
 import os
 import statistics
@@ -297,9 +298,27 @@ def main():
         return
     for path, matched, beatmap in selected:
         packet = build_packet(matched, beatmap)
-        first = call_gemini(keys[0], packet, "annotator")
-        second = call_gemini(keys[1], packet, "auditor")
-        third = call_gemini(keys[2], packet, "auditor")
+        print(f"{matched['replay_id']}: starting three independent Gemini reviewers", flush=True)
+        started = time.monotonic()
+        roles = (("annotator", keys[0]), ("auditor", keys[1]), ("auditor", keys[2]))
+        results = {}
+        # Run the independent reviewers concurrently: three 240-second API
+        # calls must not serialize into a 12-minute wait for a single replay.
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+            futures = {
+                pool.submit(call_gemini, key, packet, role): index
+                for index, (role, key) in enumerate(roles)
+            }
+            for future in concurrent.futures.as_completed(futures):
+                index = futures[future]
+                role = roles[index][0]
+                results[index] = future.result()
+                print(
+                    f"{matched['replay_id']}: reviewer {index + 1}/3 ({role}) "
+                    f"completed in {time.monotonic() - started:.1f}s",
+                    flush=True,
+                )
+        first, second, third = (results[index] for index in range(3))
         agreed = consensus(first, second, third)
         output = {
             "schema_version": 1,
@@ -323,7 +342,11 @@ def main():
         }
         out = proposal_dir / path.name
         out.write_text(json.dumps(output, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        print(f"{matched['replay_id']}: saved proposal; disagreements={len(agreed['disagreements'])}")
+        print(
+            f"{matched['replay_id']}: saved proposal in {time.monotonic() - started:.1f}s; "
+            f"unanimous={len(agreed['agreement'])}/6; disagreements={len(agreed['disagreements'])}",
+            flush=True,
+        )
     print(f"Created {len(selected)} triple-reviewed proposals; no trusted labels were modified.")
 
 
