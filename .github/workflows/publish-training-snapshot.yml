@@ -66,6 +66,9 @@ jobs:
               throw new Error(`Worker upload failed: HTTP ${uploaded.status} ${await uploaded.text()}`);
             }
             core.info(`Published run #${run.run_number} (${run.status}/${run.conclusion || 'no conclusion'}) with ${payload.jobs.length} jobs.`);
+      - name: Checkout dataset and saved telemetry
+        uses: actions/checkout@v4
+
       - name: Publish stored epoch history to telemetry database
         env:
           TELEMETRY_URL: https://osu-ai-training-telemetry.anton4ik837.workers.dev
