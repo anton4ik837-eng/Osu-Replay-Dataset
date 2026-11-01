@@ -523,7 +523,7 @@ def main():
         "limitations":["Initial evaluator: predicts measurable replay outcomes; no 20% improvement gate is applied to this first model.",
           "Targets are measured replay outcomes, not expert skill ratings.",
           "Recommendations must distinguish measured evidence from model estimates.",
-          "Player-disjoint evaluation is guaranteed only when REPLAY_PLAYER_SALT populated player_group.",
+          "Player-disjoint evaluation requires a stable player_group; legacy replays without one are isolated by replay ID.",
           "A single replay is not a permanent player-skill rating."]}}
     output.write_text(json.dumps(payload,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     seg=args.segments_output if args.segments_output.is_absolute() else root/args.segments_output
