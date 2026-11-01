@@ -45,6 +45,7 @@ jobs:
           test -n "$OSU_CLIENT_SECRET" || (echo "Missing OSU_CLIENT_SECRET"; exit 1)
           test -n "$REPLAY_CONSENT_TOKEN" || (echo "Missing REPLAY_CONSENT_TOKEN"; exit 1)
       - name: Collect from the server consent registry
+        timeout-minutes: 12
         env:
           OSU_CLIENT_ID: ${{ secrets.OSU_CLIENT_ID }}
           OSU_CLIENT_SECRET: ${{ secrets.OSU_CLIENT_SECRET }}
