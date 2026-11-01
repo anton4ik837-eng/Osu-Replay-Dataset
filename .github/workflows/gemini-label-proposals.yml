@@ -41,6 +41,11 @@ jobs:
           test -n "$GEMINI_TRAINING_KEY_1"
           test -n "$GEMINI_TRAINING_KEY_2"
           echo "Both training credentials are configured."
+      - name: Extract numeric replay features
+        run: |
+          python -m py_compile tools/extract_skill_features.py
+          python -m unittest tests.test_skill_feature_extraction -v
+          python tools/extract_skill_features.py --data-root .
       - name: Generate independent Gemini annotations
         env:
           GEMINI_TRAINING_KEY_1: ${{ secrets.GEMINI_TRAINING_KEY_1 }}
@@ -54,9 +59,9 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add labels/ai_proposals/
+          git add labels/ai_proposals/ processed/features/
           if ! git diff --cached --quiet; then
-            git commit -m "Add double-reviewed Gemini replay label proposals"
+            git commit -m "Add replay features and Gemini label proposals"
             git push origin main
           else
             echo "No new proposals were generated."
