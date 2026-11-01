@@ -94,8 +94,6 @@ def compare_models(root: Path, incumbent_path: Path, candidate_path: Path,
         "promotion_allowed": passed,
     }
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    if not passed:
-        raise SystemExit(3)
     return result
 
 
@@ -106,11 +104,16 @@ def main():
     parser.add_argument("--candidate", type=Path, required=True)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--min-relative-improvement", type=float, default=0.01)
+    parser.add_argument("--report-output", type=Path, default=Path("models/quality-gate-report.json"))
     args = parser.parse_args()
     if not 0.0 <= args.min_relative_improvement < 1.0:
         raise ValueError("Minimum relative improvement must be in [0, 1).")
-    compare_models(args.data_root.resolve(), args.incumbent, args.candidate,
-                   args.seed, args.min_relative_improvement)
+    result = compare_models(args.data_root.resolve(), args.incumbent, args.candidate,
+                            args.seed, args.min_relative_improvement)
+    args.report_output.parent.mkdir(parents=True, exist_ok=True)
+    args.report_output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    if not result["promotion_allowed"]:
+        raise SystemExit(3)
 
 
 if __name__ == "__main__":
