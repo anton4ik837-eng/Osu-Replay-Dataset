@@ -214,7 +214,8 @@ async function ingest(request, env) {
      warm_started, player_disjoint, payload)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(run_id, run_attempt) DO UPDATE SET
-      status=excluded.status, updated_at=excluded.updated_at,
+      status=excluded.status, started_at=COALESCE(excluded.started_at, training_runs.started_at),
+      updated_at=excluded.updated_at,
       run_url=COALESCE(excluded.run_url, training_runs.run_url),
       cycle=COALESCE(excluded.cycle, training_runs.cycle),
       trial=excluded.trial, epoch=MAX(training_runs.epoch, excluded.epoch),
