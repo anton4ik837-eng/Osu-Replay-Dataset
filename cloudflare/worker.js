@@ -246,11 +246,14 @@ async function ingest(request, env) {
   if (Array.isArray(data.epoch_history)) {
     const statements = data.epoch_history.filter(row => Number.isInteger(Number(row.epoch)) &&
       Number.isFinite(Number(row.train_loss)) && Number.isFinite(Number(row.validation_loss))).slice(0, 1000)
-      .map(row => env.DB.prepare("INSERT INTO training_epochs
+      .map(row => env.DB.prepare(`INSERT INTO training_epochs
         (run_id, run_attempt, trial, epoch, train_loss, validation_loss, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(run_id, run_attempt, trial, epoch) DO UPDATE SET
-        train_loss=excluded.train_loss, validation_loss=excluded.validation_loss, created_at=excluded.created_at")
-        .bind(runId, attempt, Number(data.trial || 1), Number(row.epoch), Number(row.train_loss), Number(row.validation_loss), now));
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(run_id, run_attempt, trial, epoch) DO UPDATE SET
+          train_loss=excluded.train_loss, validation_loss=excluded.validation_loss,
+          created_at=excluded.created_at`)
+        .bind(runId, attempt, Number(data.trial || 1), Number(row.epoch),
+          Number(row.train_loss), Number(row.validation_loss), now));
     if (statements.length) await env.DB.batch(statements);
   }
   return json({ ok: true, event, run_id: runId, run_attempt: attempt });
