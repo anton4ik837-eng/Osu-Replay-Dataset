@@ -370,10 +370,55 @@ def forward(x,p):
     return h, h@p["w2"]+p["b2"]
 
 
-def train(x,y,mask,xv,yv,mv,epochs,seed,hidden=32):
+def warm_start_parameters(previous, feature_mean, feature_scale, target_names, seed, hidden=32):
+    """Reuse prior weights while adapting normalization and output-head ordering."""
+    rng=np.random.default_rng(seed)
+    n=len(FEATURES); out=len(target_names)
+    p={"w1":rng.normal(0,math.sqrt(2/(n+hidden)),(n,hidden)),
+       "b1":np.zeros(hidden),
+       "w2":rng.normal(0,math.sqrt(2/(hidden+out)),(hidden,out)),
+       "b2":np.zeros(out)}
+    if not previous:
+        return p, False
+    if previous.get("feature_names") != list(FEATURES):
+        raise ValueError("Warm-start checkpoint feature schema differs from the current trainer.")
+    old_targets=list(previous.get("target_names", []))
+    old_norm=previous.get("normalization", {})
+    old_mean=np.asarray(old_norm.get("feature_mean", []),dtype=float)
+    old_scale=np.asarray(old_norm.get("feature_scale", []),dtype=float)
+    old_weights={k:np.asarray(v,dtype=float) for k,v in previous.get("weights",{}).items()}
+    if old_mean.shape!=(n,) or old_scale.shape!=(n,) or any(k not in old_weights for k in ("w1","b1","w2","b2")):
+        raise ValueError("Warm-start checkpoint is missing compatible normalization or weights.")
+    if old_weights["w1"].shape!=(n,hidden) or old_weights["b1"].shape!=(hidden,):
+        raise ValueError("Warm-start checkpoint hidden-layer architecture differs.")
+    old_scale=np.where(old_scale<1e-8,1.0,old_scale)
+    new_scale=np.where(np.asarray(feature_scale,dtype=float)<1e-8,1.0,np.asarray(feature_scale,dtype=float))
+    # Preserve the previous function despite recalculating feature normalization.
+    p["w1"]=(new_scale/old_scale)[:,None]*old_weights["w1"]
+    p["b1"]=old_weights["b1"]+((np.asarray(feature_mean)-old_mean)/old_scale)@old_weights["w1"]
+    p["w2"][:]=0.0
+    p["b2"][:]=0.0
+    old_w2=old_weights["w2"]; old_b2=old_weights["b2"]
+    if old_w2.shape[0]!=hidden or old_w2.shape[1]!=len(old_targets) or old_b2.shape!=(len(old_targets),):
+        raise ValueError("Warm-start checkpoint output heads are incompatible.")
+    old_index={name:i for i,name in enumerate(old_targets)}
+    for j,name in enumerate(target_names):
+        if name in old_index:
+            k=old_index[name]
+            p["w2"][:,j]=old_w2[:,k]
+            p["b2"][j]=old_b2[k]
+        else:
+            p["w2"][:,j]=rng.normal(0,math.sqrt(2/(hidden+out)),hidden)
+    return p, True
+
+
+def train(x,y,mask,xv,yv,mv,epochs,seed,hidden=32,initial_params=None):
     rng=np.random.default_rng(seed); n=x.shape[1]; out=y.shape[1]
-    p={"w1":rng.normal(0,math.sqrt(2/(n+hidden)),(n,hidden)),"b1":np.zeros(hidden),
-       "w2":rng.normal(0,math.sqrt(2/(hidden+out)),(hidden,out)),"b2":np.zeros(out)}
+    if initial_params is None:
+        p={"w1":rng.normal(0,math.sqrt(2/(n+hidden)),(n,hidden)),"b1":np.zeros(hidden),
+           "w2":rng.normal(0,math.sqrt(2/(hidden+out)),(hidden,out)),"b2":np.zeros(out)}
+    else:
+        p={k:np.asarray(v,dtype=float).copy() for k,v in initial_params.items()}
     best=None; best_loss=float("inf"); best_epoch=0; stale=0
     adam_m={k:np.zeros_like(v) for k,v in p.items()}; adam_v={k:np.zeros_like(v) for k,v in p.items()}; step=0
     for epoch in range(1,epochs+1):
@@ -520,6 +565,8 @@ def main():
     ap.add_argument("--epochs",type=int,default=600)
     ap.add_argument("--seed",type=int,default=42)
     ap.add_argument("--trials",type=int,default=5)
+    ap.add_argument("--init-model",type=Path,default=None,
+                    help="Previous training checkpoint to continue from.")
     args=ap.parse_args()
     if args.predict_event_file or args.predict_matched_file or args.predict_beatmap_file:
         if not (args.predict_event_file and args.predict_matched_file and args.predict_beatmap_file):
@@ -565,13 +612,24 @@ def main():
     med=np.median(xraw["train"],axis=0); mean=xraw["train"].mean(0); scale=xraw["train"].std(0); scale[scale<1e-8]=1
     x={n:(xraw[n]-mean)/scale for n in splits}
     y={n:yraw[n] for n in splits}
+    previous_model=None
+    init_path=args.init_model
+    if init_path is not None:
+        init_path=init_path if init_path.is_absolute() else root/init_path
+        if init_path.is_file():
+            previous_model=json.loads(init_path.read_text(encoding="utf-8"))
+            if previous_model.get("model_type")!="objective_replay_outcome_evaluator":
+                raise ValueError("Warm-start file is not a compatible replay evaluator.")
+    initial_params,warm_started=warm_start_parameters(
+        previous_model,mean,scale,target_names,args.seed
+    )
     trials=[]
     for trial in range(args.trials):
         trial_seed=args.seed+trial
         trial_params,trial_epoch,trial_loss=train(
             x["train"],y["train"],masks["train"],
             x["validation"],y["validation"],masks["validation"],
-            args.epochs,trial_seed
+            args.epochs,trial_seed,initial_params=initial_params
         )
         trials.append((trial_loss,trial_seed,trial_params,trial_epoch))
     val_loss,selected_seed,params,epoch=min(trials,key=lambda item:item[0])
@@ -609,17 +667,17 @@ def main():
     output.parent.mkdir(parents=True,exist_ok=True)
     payload={
       "model_name":"Replay Lab replay outcome evaluator","model_version":"0.1.2",
-      "model_type":"objective_replay_outcome_evaluator","model_stage":"first_trainable_evaluator","trained":True,
+      "model_type":"objective_replay_outcome_evaluator","model_stage":"continued_training" if warm_started else "first_trainable_evaluator","trained":True,
       "feature_names":names,"target_names":list(target_names),"active_target_names":active,"target_ranges":RANGES,
       "baseline_wins":active,
       "architecture":{"hidden":32,"activation":"tanh","output":"linear"},
       "normalization":{"feature_mean":mean.tolist(),"feature_scale":scale.tolist()},
       "weights":{k:v.tolist() for k,v in params.items()},
-      "training":{"seed":selected_seed,"trials":args.trials,"best_epoch":epoch,"validation_loss":val_loss,
+      "training":{"seed":selected_seed,"trials":args.trials,"best_epoch":epoch,"validation_loss":val_loss,"warm_started":warm_started,"initial_checkpoint":str(init_path) if warm_started else None,
         "segment_counts":{n:len(splits[n]) for n in splits},
         "replay_counts":{n:len({s["replay_id"] for s in splits[n]}) for n in splits},
         "player_disjoint":player_disjoint,"validation_head_selection":validation_report,"objective_test_metrics":report,
-        "limitations":["Candidate model must pass the paired held-out incumbent quality gate before promotion.",
+        "limitations":["Training continues from the previous checkpoint when one is available; otherwise weights are initialized from scratch.",
           "Targets are measured replay outcomes, not expert skill ratings.",
           "Recommendations must distinguish measured evidence from model estimates.",
           "Player-disjoint evaluation requires a stable player_group; legacy replays without one are isolated by replay ID.",
