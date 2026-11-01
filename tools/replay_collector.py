@@ -113,7 +113,9 @@ def get_scores(user_id, mode, score_type, token, limit):
 
 def safe_download(score_id, mode, token):
     # The ruleset-qualified route supports legacy score identifiers.
-    return request(f"{API}/scores/{mode}/{urllib.parse.quote(str(score_id), safe='')}/download",
+    # The public score download endpoint accepts the score ID directly and
+    # avoids ruleset mismatches between legacy and lazer score records.
+    return request(f"{API}/scores/{urllib.parse.quote(str(score_id), safe='')}/download",
                    token=token, binary=True)
 
 
@@ -184,6 +186,11 @@ def main():
             raise SystemExit("Collector state is invalid; inspect it before continuing.")
     seen_scores = set(str(x) for x in state.get("seen_score_ids", []))
     seen_hashes = set(state.get("sha256", []))
+    # A 404 can be temporary or caused by stale replay metadata. Keep it on
+    # a cooldown instead of permanently marking the score as processed.
+    unavailable_until = {
+        str(k): int(v) for k, v in state.get("unavailable_until", {}).items()
+    }
     print("STAGE: requesting osu! API token", flush=True)
     token = get_token(client_id, client_secret)
     print("STAGE: osu! API token acquired", flush=True)
@@ -218,7 +225,9 @@ def main():
                     continue
                 for score in scores if isinstance(scores, list) else []:
                     sid = str(score.get("id", ""))
-                    if not sid or sid in seen_scores or not score.get("has_replay", False):
+                    if (not sid or sid in seen_scores
+                            or unavailable_until.get(sid, 0) > int(time.time())
+                            or not score.get("has_replay", False)):
                         continue
                     candidates.append((sid, mode, score_type, player["user_id"]))
                 time.sleep(max(0.5, args.delay))
@@ -278,7 +287,9 @@ def main():
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
                 unavailable += 1
-                seen_scores.add(sid)
+                unavailable_until[sid] = int(time.time()) + 86400
+                detail = exc.read(500).decode("utf-8", errors="replace")
+                print(f"REPLAY_404 score={sid} mode={mode} response={' '.join(detail.split())[:300]}", flush=True)
             else:
                 failures += 1
                 print(f"DOWNLOAD_ERROR score={sid} HTTP={exc.code}")
@@ -294,8 +305,9 @@ def main():
     args.manifest_file.write_text(json.dumps({"schema_version": 1, "files": manifest}, indent=2) + "\n", encoding="utf-8")
     args.state_file.parent.mkdir(parents=True, exist_ok=True)
     args.state_file.write_text(json.dumps({
-        "schema_version": 1, "seen_score_ids": sorted(seen_scores),
+        "schema_version": 2, "seen_score_ids": sorted(seen_scores),
         "sha256": sorted(seen_hashes),
+        "unavailable_until": unavailable_until,
     }, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({
         "download_attempts": download_attempts, "downloaded": downloaded, "duplicates": duplicates,
