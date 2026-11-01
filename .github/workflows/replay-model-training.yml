@@ -1,4 +1,5 @@
 name: Replay model training checks
+run-name: ${{ inputs.nightly == 'true' && 'Nightly AI training cycle' || 'Manual AI training' }}
 
 on:
   push:
@@ -27,6 +28,11 @@ on:
         type: number
         required: true
         default: 20
+      nightly:
+        description: "Nightly scheduler cycle"
+        type: boolean
+        required: false
+        default: false
       trials:
         description: "Количество повторных запусков (1–5)"
         type: number
