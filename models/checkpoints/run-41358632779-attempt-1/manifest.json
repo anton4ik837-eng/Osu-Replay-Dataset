@@ -1,0 +1,288 @@
+{
+  "run_id": "41358632779",
+  "run_attempt": 1,
+  "source_commit": "ba2cd963ebdd7fda21091735f5069cdc92906031",
+  "run_started_at": "",
+  "model_version": "0.1.2",
+  "model_name": "Replay Lab replay outcome evaluator",
+  "model_type": "objective_replay_outcome_evaluator",
+  "model_stage": "incremental_composite",
+  "trained": true,
+  "player_disjoint": true,
+  "split_mode": "player-disjoint",
+  "architecture": {
+    "hidden": 32,
+    "activation": "tanh",
+    "output": "linear"
+  },
+  "training": {
+    "seed": 42,
+    "trials": 1,
+    "best_epoch": 0,
+    "validation_loss": 0.005320766534036745,
+    "epoch_history": [
+      {
+        "epoch": 1,
+        "train_loss": 0.008172834195645596,
+        "validation_loss": 0.005501276688602128,
+        "learning_rate": 0.00025
+      },
+      {
+        "epoch": 2,
+        "train_loss": 0.007880035775792927,
+        "validation_loss": 0.005528745082657746,
+        "learning_rate": 0.00025
+      },
+      {
+        "epoch": 3,
+        "train_loss": 0.007684409007483112,
+        "validation_loss": 0.005559114460937834,
+        "learning_rate": 0.00025
+      },
+      {
+        "epoch": 4,
+        "train_loss": 0.0075489589873301045,
+        "validation_loss": 0.005589463372757802,
+        "learning_rate": 0.00025
+      },
+      {
+        "epoch": 5,
+        "train_loss": 0.007450719142792195,
+        "validation_loss": 0.005637256878068495,
+        "learning_rate": 0.00025
+      },
+      {
+        "epoch": 6,
+        "train_loss": 0.007395805423077231,
+        "validation_loss": 0.0056725582064921735,
+        "learning_rate": 0.00025
+      },
+      {
+        "epoch": 7,
+        "train_loss": 0.007334949544977319,
+        "validation_loss": 0.005633893195868906,
+        "learning_rate": 0.000125
+      },
+      {
+        "epoch": 8,
+        "train_loss": 0.007302795355914652,
+        "validation_loss": 0.005644172704051536,
+        "learning_rate": 0.000125
+      },
+      {
+        "epoch": 9,
+        "train_loss": 0.007276478213284873,
+        "validation_loss": 0.005638188032754989,
+        "learning_rate": 0.000125
+      },
+      {
+        "epoch": 10,
+        "train_loss": 0.007253299201461297,
+        "validation_loss": 0.0056629621640902515,
+        "learning_rate": 0.000125
+      },
+      {
+        "epoch": 11,
+        "train_loss": 0.007223168891160775,
+        "validation_loss": 0.00565898565139026,
+        "learning_rate": 0.000125
+      },
+      {
+        "epoch": 12,
+        "train_loss": 0.007205847675191468,
+        "validation_loss": 0.005654639872666012,
+        "learning_rate": 0.000125
+      },
+      {
+        "epoch": 13,
+        "train_loss": 0.007179462437632566,
+        "validation_loss": 0.005667847279614091,
+        "learning_rate": 0.000125
+      },
+      {
+        "epoch": 14,
+        "train_loss": 0.007167385973414317,
+        "validation_loss": 0.00567253589890753,
+        "learning_rate": 6.25e-05
+      },
+      {
+        "epoch": 15,
+        "train_loss": 0.007156810921563947,
+        "validation_loss": 0.005666367254791587,
+        "learning_rate": 6.25e-05
+      },
+      {
+        "epoch": 16,
+        "train_loss": 0.007146650541746032,
+        "validation_loss": 0.005666236062209739,
+        "learning_rate": 6.25e-05
+      },
+      {
+        "epoch": 17,
+        "train_loss": 0.007138403493001583,
+        "validation_loss": 0.005675996934715864,
+        "learning_rate": 6.25e-05
+      },
+      {
+        "epoch": 18,
+        "train_loss": 0.007129044754208835,
+        "validation_loss": 0.00567523541374754,
+        "learning_rate": 6.25e-05
+      },
+      {
+        "epoch": 19,
+        "train_loss": 0.0071201840127251646,
+        "validation_loss": 0.00567071115265039,
+        "learning_rate": 6.25e-05
+      },
+      {
+        "epoch": 20,
+        "train_loss": 0.007110047776942898,
+        "validation_loss": 0.00566771150187875,
+        "learning_rate": 6.25e-05
+      }
+    ],
+    "warm_started": true,
+    "initial_checkpoint": "/home/runner/work/Osu-Replay-Dataset/Osu-Replay-Dataset/models/replay-diagnostic-last-trained.json",
+    "segment_counts": {
+      "train": 2326,
+      "validation": 1043,
+      "test": 972
+    },
+    "replay_counts": {
+      "train": 162,
+      "validation": 104,
+      "test": 48
+    },
+    "player_group_counts": {
+      "train": 21,
+      "validation": 1,
+      "test": 1
+    },
+    "player_disjoint": true,
+    "validation_head_selection": {
+      "timing_abs_median_ms": {
+        "segments": 1043,
+        "mae": 2.9877,
+        "baseline_mae": 3.6707,
+        "beats_baseline": true
+      },
+      "timing_offset_std_ms": {
+        "segments": 1043,
+        "mae": 3.5769,
+        "baseline_mae": 5.3352,
+        "beats_baseline": true
+      },
+      "timing_bias_ms": {
+        "segments": 1043,
+        "mae": 4.9199,
+        "baseline_mae": 6.2918,
+        "beats_baseline": true
+      },
+      "miss_rate": {
+        "segments": 1043,
+        "mae": 0.0129,
+        "baseline_mae": 0.0022,
+        "beats_baseline": false
+      },
+      "early_ratio": {
+        "segments": 1043,
+        "mae": 0.1268,
+        "baseline_mae": 0.1592,
+        "beats_baseline": true
+      },
+      "aim_error_radius_ratio": {
+        "segments": 662,
+        "mae": 0.0679,
+        "baseline_mae": 0.0595,
+        "beats_baseline": false
+      },
+      "hold_release_abs_median_ms": {
+        "segments": 247,
+        "mae": 15.2608,
+        "baseline_mae": 16.8178,
+        "beats_baseline": true
+      },
+      "hold_release_miss_rate": {
+        "segments": 247,
+        "mae": 0.0147,
+        "baseline_mae": 0.0043,
+        "beats_baseline": false
+      }
+    },
+    "objective_test_metrics": {
+      "timing_abs_median_ms": {
+        "test_segments": 972,
+        "mae": 4.7942,
+        "baseline_mae": 4.0617,
+        "beats_baseline": false
+      },
+      "timing_offset_std_ms": {
+        "test_segments": 972,
+        "mae": 6.7774,
+        "baseline_mae": 6.5658,
+        "beats_baseline": false
+      },
+      "timing_bias_ms": {
+        "test_segments": 972,
+        "mae": 5.4736,
+        "baseline_mae": 5.329,
+        "beats_baseline": false
+      },
+      "miss_rate": {
+        "test_segments": 972,
+        "mae": 0.03,
+        "baseline_mae": 0.0079,
+        "beats_baseline": false
+      },
+      "early_ratio": {
+        "test_segments": 972,
+        "mae": 0.1056,
+        "baseline_mae": 0.1086,
+        "beats_baseline": true
+      },
+      "aim_error_radius_ratio": {
+        "test_segments": 32,
+        "mae": 0.286,
+        "baseline_mae": 0.0637,
+        "beats_baseline": false
+      },
+      "hold_release_abs_median_ms": {
+        "test_segments": 427,
+        "mae": 23.4276,
+        "baseline_mae": 17.5328,
+        "beats_baseline": false
+      },
+      "hold_release_miss_rate": {
+        "test_segments": 429,
+        "mae": 0.0202,
+        "baseline_mae": 0.0108,
+        "beats_baseline": false
+      }
+    },
+    "limitations": [
+      "Training continues from the previous checkpoint when one is available; otherwise weights are initialized from scratch.",
+      "The historical champion comparison is scheduled after five continued training cycles.",
+      "Targets are measured replay outcomes, not expert skill ratings.",
+      "Recommendations must distinguish measured evidence from model estimates.",
+      "Player-disjoint evaluation requires a stable player_group; legacy replays without one are isolated by replay ID.",
+      "A single replay is not a permanent player-skill rating."
+    ],
+    "composite_heads": {
+      "hold_release_abs_median_ms": "candidate",
+      "timing_offset_std_ms": "candidate",
+      "early_ratio": "candidate"
+    }
+  },
+  "baseline_wins": [
+    "hold_release_abs_median_ms",
+    "timing_offset_std_ms",
+    "early_ratio"
+  ],
+  "files": [
+    "replay-diagnostic-model.json",
+    "replay-encoder.json",
+    "replay-reference-index.json",
+    "quality-gate-report.json"
+  ]
+}
