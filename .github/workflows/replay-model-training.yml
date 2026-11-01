@@ -395,6 +395,10 @@ jobs:
               "player_disjoint": training.get("player_disjoint"),
               "epoch_history": training.get("epoch_history", []),
               "metrics": metrics,
+              "validation_head_selection": training.get("validation_head_selection", {}),
+              "validation_metrics": training.get("validation_head_selection", {}),
+              "active_target_names": model.get("active_target_names", []),
+              "target_names": model.get("target_names", []),
               "status": "trained"
           }
           history = [item for item in previous.get("history", []) if str(item.get("run_id")) != run_id]
