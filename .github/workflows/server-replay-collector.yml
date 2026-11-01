@@ -78,7 +78,23 @@ jobs:
             echo "No new replay files or state changes."
           else
             git commit -m "Collect consented osu! replays"
-            git push origin HEAD:main
+            # Other workflows may update main while collection is running.
+            # Rebase our data-only commit onto the newest main and retry push.
+            pushed=false
+            for attempt in 1 2 3; do
+              git fetch origin main
+              git rebase origin/main
+              if git push origin HEAD:main; then
+                pushed=true
+                break
+              fi
+              echo "Push attempt $attempt raced with another main update; retrying."
+              sleep 2
+            done
+            if [ "$pushed" != "true" ]; then
+              echo "Unable to publish collector data after 3 attempts."
+              exit 1
+            fi
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Register uploaded files against active consent
