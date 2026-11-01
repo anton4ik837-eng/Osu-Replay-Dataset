@@ -130,8 +130,13 @@ jobs:
               headers={"Authorization": "Bearer " + os.environ["REPLAY_CONSENT_TOKEN"], "Content-Type": "application/json"},
               method="POST",
           )
-          with urllib.request.urlopen(request, timeout=30) as response:
-              result = json.loads(response.read().decode())
+          try:
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  result = json.loads(response.read().decode())
+          except urllib.error.HTTPError as exc:
+              detail = exc.read(1200).decode("utf-8", errors="replace")
+              print(f"Replay registration rejected: HTTP {exc.code}: {' '.join(detail.split())[:900]}")
+              raise
           print(json.dumps(result))
           if result.get("skipped", 0):
               raise SystemExit("Some files were not registered because consent was no longer active.")
