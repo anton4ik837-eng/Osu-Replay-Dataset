@@ -27,12 +27,13 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -r training/requirements.txt
-      - run: python -m py_compile training/train_model.py training/pretrain_encoder.py training/create_player_splits.py training/analyze_replay.py training/evaluate_replay.py training/coach_replay.py training/coach_video_model.py training/train_diagnostic_model.py tools/lookup_beatmaps.py tools/join_replay_beatmaps.py tools/analyze_replay_map_matches.py tools/replay_collector.py
+      - run: python -m py_compile training/train_model.py training/pretrain_encoder.py training/create_player_splits.py training/analyze_replay.py training/evaluate_replay.py training/coach_replay.py training/coach_video_model.py training/train_diagnostic_model.py training/compare_models.py tools/lookup_beatmaps.py tools/join_replay_beatmaps.py tools/analyze_replay_map_matches.py tools/replay_collector.py
       - run: python tools/lookup_beatmaps.py --help
       - run: python tools/replay_collector.py --help
       - run: python training/coach_replay.py --help
       - run: python training/coach_video_model.py --help
       - run: python training/train_diagnostic_model.py --help
+      - run: python training/compare_models.py --help
       - run: python training/train_model.py --help
       - run: python training/pretrain_encoder.py --help
       - run: python training/create_player_splits.py --help
@@ -173,10 +174,17 @@ jobs:
           fi
       - name: Train beatmap-aware diagnostic model
         id: train-diagnostic
-        run: python training/train_diagnostic_model.py --data-root . --output models/replay-diagnostic-model.json --segments-output processed/diagnostic_segments.jsonl --epochs 600
+        run: python training/train_diagnostic_model.py --data-root . --output models/replay-diagnostic-model.candidate.json --segments-output processed/diagnostic_segments.jsonl --epochs 600
+      - name: Compare candidate against current champion on identical held-out replays
+        id: quality-gate
+        if: steps.train-diagnostic.outcome == 'success'
+        run: python training/compare_models.py --data-root . --incumbent models/replay-diagnostic-model.json --candidate models/replay-diagnostic-model.candidate.json --seed 42 --min-relative-improvement 0.01
+      - name: Promote candidate only after quality gate passes
+        if: steps.quality-gate.outcome == 'success'
+        run: cp models/replay-diagnostic-model.candidate.json models/replay-diagnostic-model.json
       - name: Archive this training run
         id: archive-checkpoint
-        if: always() && steps.train-diagnostic.outcome == 'success'
+        if: always() && steps.quality-gate.outcome == 'success'
         env:
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
