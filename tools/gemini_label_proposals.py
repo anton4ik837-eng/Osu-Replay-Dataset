@@ -266,9 +266,9 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.limit <= 10:
         parser.error("--limit must be between 1 and 10")
-    keys = [os.getenv("GEMINI_TRAINING_KEY_1", ""), os.getenv("GEMINI_TRAINING_KEY_2", ""), os.getenv("GEMINI_API_KEY_3", "")]
+    keys = [os.getenv("GEMINI_TRAINING_KEY_1", ""), os.getenv("GEMINI_TRAINING_KEY_2", ""), os.getenv("GEMINI_TRAINING_KEY_3", "")]
     if not all(keys):
-        raise SystemExit("GEMINI_TRAINING_KEY_1, GEMINI_TRAINING_KEY_2 and GEMINI_API_KEY_3 must be configured.")
+        raise SystemExit("GEMINI_TRAINING_KEY_1, GEMINI_TRAINING_KEY_2 and GEMINI_TRAINING_KEY_3 must be configured.")
     root = Path(args.data_root)
     match_dir = root / "processed" / "matched"
     map_dir = root / "processed" / "beatmaps"
@@ -304,7 +304,7 @@ def main():
         output = {
             "schema_version": 1,
             "replay_id": matched["replay_id"],
-            "label_type": "gemini_double_review_proposal",
+            "label_type": "gemini_triple_review_proposal",
             "model": MODEL,
             "source": "exact_osr_md5_plus_one_to_one_replay_map_match",
             "status": "needs_human_review",
@@ -324,7 +324,7 @@ def main():
         out = proposal_dir / path.name
         out.write_text(json.dumps(output, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print(f"{matched['replay_id']}: saved proposal; disagreements={len(agreed['disagreements'])}")
-    print(f"Created {len(selected)} double-reviewed proposals; no trusted labels were modified.")
+    print(f"Created {len(selected)} triple-reviewed proposals; no trusted labels were modified.")
 
 
 if __name__ == "__main__":
