@@ -29,7 +29,7 @@ class CompareModelsTests(unittest.TestCase):
         self.assertEqual(compare_models.shared_active_targets(old,new),
                          [("hold_release_abs_median_ms",1,1)])
 
-    def test_no_shared_validated_head_is_not_promotable(self):
+    def test_no_shared_validated_head_can_be_added_against_baseline(self):
         old={"target_names":["hold_release_abs_median_ms"],
              "active_target_names":["hold_release_abs_median_ms"]}
         new={"target_names":["timing_offset_std_ms"],
