@@ -470,24 +470,32 @@ def main():
     splits,player_disjoint=split_groups(samples,groups,args.seed)
     if any(len(splits[n])<8 for n in ("train","validation","test")):
         raise ValueError("A split has too few diagnostic segments.")
-    names=list(FEATURES); target_names=list(TARGETS)
+    names=list(FEATURES); all_target_names=list(TARGETS)
     xraw={n:np.asarray([s["features"] for s in splits[n]],dtype=float) for n in splits}
-    yraw={n:np.zeros((len(splits[n]),len(target_names))) for n in splits}
+    yraw={n:np.zeros((len(splits[n]),len(all_target_names))) for n in splits}
     masks={n:np.zeros_like(yraw[n]) for n in splits}
     for n in splits:
         for i,s in enumerate(splits[n]):
-            for j,t in enumerate(target_names):
+            for j,t in enumerate(all_target_names):
                 value=s["targets"].get(t)
                 if value is not None:
                     lo,hi=RANGES[t]; yraw[n][i,j]=np.clip((float(value)-lo)/(hi-lo),0,1); masks[n][i,j]=1
+    eligible=[]; skipped_targets={}
+    for j,t in enumerate(all_target_names):
+        ct={n:int(masks[n][:,j].sum()) for n in splits}
+        minimum_test = 2 if t.startswith("hold_release_") else 5
+        if ct["train"]>=20 and ct["validation"]>=3 and ct["test"]>=minimum_test:
+            eligible.append(j)
+        else:
+            skipped_targets[t]={"counts":ct,"required":{"train":20,"validation":3,"test":minimum_test}}
+    if not eligible:
+        raise ValueError(f"No target has enough labels across train/validation/test splits: {skipped_targets}")
+    target_names=[all_target_names[j] for j in eligible]
+    yraw={n:values[:,eligible] for n,values in yraw.items()}
+    masks={n:values[:,eligible] for n,values in masks.items()}
     med=np.median(xraw["train"],axis=0); mean=xraw["train"].mean(0); scale=xraw["train"].std(0); scale[scale<1e-8]=1
     x={n:(xraw[n]-mean)/scale for n in splits}
     y={n:yraw[n] for n in splits}
-    for j,t in enumerate(target_names):
-        ct={n:int(masks[n][:,j].sum()) for n in splits}
-        minimum_test = 2 if t.startswith("hold_release_") else 5
-        if ct["train"]<20 or ct["validation"]<3 or ct["test"]<minimum_test:
-            raise ValueError(f"Not enough segment labels for {t}: {ct}.")
     trials=[]
     for trial in range(args.trials):
         trial_seed=args.seed+trial
