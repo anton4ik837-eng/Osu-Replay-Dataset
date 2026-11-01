@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-11-01T13:18:18.147Z",
+  "status": "completed",
+  "training_cycles": 3,
+  "comparison_due_at": 7,
+  "latest": {
+    "run_id": 41309942870,
+    "run_attempt": 1,
+    "run_url": "https://github.com/anton4ik837-eng/Osu-Replay-Dataset/actions/runs/41309942870",
+    "started_at": "2026-11-01T13:10:08Z",
+    "finished_at": "2026-11-01T13:13:46Z",
+    "cycle": 3,
+    "epoch": 0,
+    "total_epochs": null,
+    "best_epoch": 0,
+    "validation_loss": 0.006938536815090369,
+    "warm_started": true,
+    "checkpoint": "/home/runner/work/Osu-Replay-Dataset/Osu-Replay-Dataset/models/replay-diagnostic-last-trained.json",
+    "replay_count": 217,
+    "segment_count": 2774,
+    "replay_counts": {
+      "train": 201,
+      "validation": 13,
+      "test": 3
+    },
+    "segment_counts": {
+      "train": 2473,
+      "validation": 266,
+      "test": 35
+    },
+    "player_disjoint": true,
+    "epoch_history": [],
+    "metrics": {
+      "timing_abs_median_ms": {
+        "mae": 16.6386,
+        "baseline_mae": 18.0286,
+        "beats_baseline": true,
+        "test_segments": 35
+      },
+      "timing_offset_std_ms": {
+        "mae": 28.5162,
+        "baseline_mae": 29.3477,
+        "beats_baseline": true,
+        "test_segments": 35
+      },
+      "timing_bias_ms": {
+        "mae": 16.4781,
+        "baseline_mae": 8.8842,
+        "beats_baseline": false,
+        "test_segments": 35
+      },
+      "miss_rate": {
+        "mae": 0.0464,
+        "baseline_mae": 0.0481,
+        "beats_baseline": true,
+        "test_segments": 35
+      },
+      "early_ratio": {
+        "mae": 0.1891,
+        "baseline_mae": 0.0918,
+        "beats_baseline": false,
+        "test_segments": 35
+      },
+      "hold_release_abs_median_ms": {
+        "mae": 17.3466,
+        "baseline_mae": 20.5536,
+        "beats_baseline": true,
+        "test_segments": 28
+      },
+      "hold_release_miss_rate": {
+        "mae": 0.0368,
+        "baseline_mae": 0.0264,
+        "beats_baseline": false,
+        "test_segments": 28
+      }
+    },
+    "status": "completed"
+  },
+  "history": [
+    {
+      "run_id": 41309942870,
+      "cycle": 3,
+      "started_at": "2026-11-01T13:10:08Z",
+      "finished_at": "2026-11-01T13:13:46Z",
+      "replay_count": 217,
+      "segment_count": 2774,
+      "warm_started": true,
+      "validation_loss": 0.006938536815090369,
+      "status": "completed"
+    }
+  ],
+  "note": "Начальный снимок предыдущего успешного цикла. История эпох появится из следующего обучения. Публикуются только агрегированные метрики; реплеи, player IDs и веса модели не передаются."
+}
