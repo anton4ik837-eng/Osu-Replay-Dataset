@@ -9,6 +9,30 @@ on:
       - "labels/**"
       - "replays/**"
   workflow_dispatch:
+    inputs:
+      training_mode:
+        description: "Режим обучения"
+        type: choice
+        required: true
+        default: continue
+        options:
+          - continue
+          - fresh
+      epochs:
+        description: "Максимум эпох диагностической модели (50–400)"
+        type: number
+        required: true
+        default: 200
+      patience:
+        description: "Early stopping patience (5–50)"
+        type: number
+        required: true
+        default: 20
+      trials:
+        description: "Количество повторных запусков (1–5)"
+        type: number
+        required: true
+        default: 1
 
 permissions:
   contents: write
@@ -216,17 +240,29 @@ jobs:
           }
           trap finish_telemetry EXIT
 
+          EPOCHS="${{ inputs.epochs || 200 }}"
+          PATIENCE="${{ inputs.patience || 20 }}"
+          TRIALS="${{ inputs.trials || 1 }}"
+          MODE="${{ inputs.training_mode || 'continue' }}"
+          python - "$EPOCHS" "$PATIENCE" "$TRIALS" <<'PY'
+          import sys
+          epochs, patience, trials = map(int, sys.argv[1:])
+          if not 50 <= epochs <= 400: raise SystemExit("epochs must be 50..400")
+          if not 5 <= patience <= 50: raise SystemExit("patience must be 5..50")
+          if not 1 <= trials <= 5: raise SystemExit("trials must be 1..5")
+          PY
           INIT_ARGS=()
-          if [ -f models/replay-diagnostic-last-trained.json ]; then
-            INIT_ARGS+=(--init-model models/replay-diagnostic-last-trained.json)
-            echo "Continuing from the previous training checkpoint."
-          elif [ -f models/replay-diagnostic-model.json ]; then
-            INIT_ARGS+=(--init-model models/replay-diagnostic-model.json)
-            echo "Seeding the first continued cycle from the currently published evaluator."
-          else
-            echo "No previous evaluator checkpoint; initializing the evaluator."
+          if [ "$MODE" = "continue" ]; then
+            if [ -f models/replay-diagnostic-last-trained.json ]; then
+              INIT_ARGS+=(--init-model models/replay-diagnostic-last-trained.json)
+            elif [ -f models/replay-diagnostic-model.json ]; then
+              INIT_ARGS+=(--init-model models/replay-diagnostic-model.json)
+            fi
+          elif [ "$MODE" != "fresh" ]; then
+            echo "Unsupported training mode: $MODE"; exit 2
           fi
-          python training/train_diagnostic_model.py --data-root . --output models/replay-diagnostic-model.candidate.json --segments-output processed/diagnostic_segments.jsonl --epochs 200 --patience 20 --telemetry-log "$TELEMETRY_LOG" "${INIT_ARGS[@]}"
+          echo "Training config: mode=$MODE epochs=$EPOCHS patience=$PATIENCE trials=$TRIALS"
+          python training/train_diagnostic_model.py --data-root . --output models/replay-diagnostic-model.candidate.json --segments-output processed/diagnostic_segments.jsonl --epochs "$EPOCHS" --patience "$PATIENCE" --trials "$TRIALS" --telemetry-log "$TELEMETRY_LOG" "${INIT_ARGS[@]}"
       - name: Save weights for the next training cycle
         if: steps.train-diagnostic.outcome == 'success'
         run: cp models/replay-diagnostic-model.candidate.json models/replay-diagnostic-last-trained.json
