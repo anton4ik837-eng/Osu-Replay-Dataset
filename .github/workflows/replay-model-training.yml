@@ -174,7 +174,18 @@ jobs:
           fi
       - name: Train beatmap-aware diagnostic model
         id: train-diagnostic
-        run: python training/train_diagnostic_model.py --data-root . --output models/replay-diagnostic-model.candidate.json --segments-output processed/diagnostic_segments.jsonl --epochs 600
+        run: |
+          INIT_ARGS=()
+          if [ -f models/replay-diagnostic-last-trained.json ]; then
+            INIT_ARGS+=(--init-model models/replay-diagnostic-last-trained.json)
+            echo "Continuing from the previous training checkpoint."
+          else
+            echo "No previous training checkpoint; initializing the evaluator."
+          fi
+          python training/train_diagnostic_model.py --data-root . --output models/replay-diagnostic-model.candidate.json --segments-output processed/diagnostic_segments.jsonl --epochs 600 "${INIT_ARGS[@]}"
+      - name: Save weights for the next training cycle
+        if: steps.train-diagnostic.outcome == 'success'
+        run: cp models/replay-diagnostic-model.candidate.json models/replay-diagnostic-last-trained.json
       - name: Track evaluator training cycle and preserve historical champion
         id: training-cycle
         if: steps.train-diagnostic.outcome == 'success'
@@ -285,7 +296,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git pull --rebase --autostash origin main
-          for artifact in models/replay-encoder.json models/replay-reference-index.json models/replay-diagnostic-model.json processed/diagnostic_segments.jsonl models/quality-gate-report.json models/replay-diagnostic-training-state.json models/replay-diagnostic-champion.json; do
+          for artifact in models/replay-encoder.json models/replay-reference-index.json models/replay-diagnostic-model.json processed/diagnostic_segments.jsonl models/quality-gate-report.json models/replay-diagnostic-training-state.json models/replay-diagnostic-champion.json models/replay-diagnostic-last-trained.json; do
             if [ -f "$artifact" ]; then git add "$artifact"; fi
           done
           if [ -d models/checkpoints ]; then git add models/checkpoints/; fi
