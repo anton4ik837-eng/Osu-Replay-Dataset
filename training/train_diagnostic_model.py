@@ -700,9 +700,51 @@ def main():
         with telemetry_path.open("a",encoding="utf-8") as stream:
             stream.write(json.dumps(record,ensure_ascii=False)+"\n")
             stream.flush()
+    # Publish measurable dataset/model facts with the live telemetry.
+    raw_replay_files = sum(1 for folder in (root / "replays" / "standard", root / "replays" / "mania")
+                           if folder.exists() for _ in folder.glob("*.osr"))
+    extracted_events = sum(1 for _ in (root / "processed" / "events").glob("*.json"))
+    split_summary = {
+        name: {
+            "replays": len({sample["replay_id"] for sample in rows}),
+            "segments": len(rows),
+            "player_groups": len({sample["group"] for sample in rows}),
+        } for name, rows in splits.items()
+    }
+    label_coverage = {
+        target: {
+            name: int(sum(1 for sample in splits[name] if sample["targets"].get(target) is not None))
+            for name in splits
+        } for target in all_target_names
+    }
+    encoder_summary = {}
+    encoder_path = root / "models" / "replay-encoder.json"
+    if encoder_path.exists():
+        try:
+            encoder_payload = json.loads(encoder_path.read_text(encoding="utf-8"))
+            encoder_training = encoder_payload.get("training", {})
+            encoder_summary = {
+                "model_name": encoder_payload.get("model_name"),
+                "validation_reconstruction_mse": encoder_training.get("validation_reconstruction_mse"),
+                "validation_mean_baseline_mse": encoder_training.get("validation_mean_baseline_mse"),
+                "beats_validation_baseline": encoder_training.get("beats_validation_baseline"),
+                "train_replays": len(encoder_training.get("train_replays", [])),
+                "validation_replays": len(encoder_training.get("validation_replays", [])),
+                "best_epoch": encoder_training.get("best_epoch"),
+                "epochs": encoder_training.get("epochs"),
+            }
+        except (OSError, ValueError, TypeError):
+            encoder_summary = {"available": False}
     emit_live("started",total_epochs=args.epochs,trials=args.trials,
               replay_count=counts.get("matched_replays",0),segment_count=counts.get("segments",0),
-              warm_started=warm_started,player_disjoint=player_disjoint)
+              warm_started=warm_started,player_disjoint=player_disjoint,
+              raw_replay_files=raw_replay_files,extracted_event_files=extracted_events,
+              dataset_counts=counts,split_summary=split_summary,
+              player_group_count=len(groups),feature_count=len(FEATURES),
+              target_candidate_count=len(all_target_names),target_label_coverage=label_coverage,
+              skipped_targets=skipped_targets,encoder=encoder_summary,
+              architecture={"type":"MLP","input":len(FEATURES),"hidden":32,
+                            "output":len(target_names),"activation":"tanh","output_activation":"linear"})
     trials=[]
     for trial in range(args.trials):
         trial_seed=args.seed+trial
@@ -771,10 +813,15 @@ def main():
     seg.parent.mkdir(parents=True,exist_ok=True)
     with seg.open("w",encoding="utf-8") as f:
         for s in samples: f.write(json.dumps({k:v for k,v in s.items() if k!="group"},ensure_ascii=False)+"\n")
+    parameter_count = int(sum(np.asarray(value).size for value in params.values()))
     emit_live("completed",trial=args.trials,epoch=len(epoch_history),total_epochs=args.epochs,
               best_epoch=epoch,validation_loss=val_loss,replay_count=counts.get("matched_replays",0),
               segment_count=counts.get("segments",0),warm_started=warm_started,
-              player_disjoint=player_disjoint,metrics=report,status="trained")
+              player_disjoint=player_disjoint,metrics=report,
+              validation_metrics=validation_report,active_target_names=active,
+              parameter_count=parameter_count,selected_seed=selected_seed,
+              training_seconds=round(time.time()-run_started,2) if "run_started" in globals() else None,
+              status="trained")
     print(json.dumps({"output":str(output),"segments_output":str(seg),"dataset":counts,
       "groups":len(groups),"player_disjoint":player_disjoint,
       "splits":{n:{"segments":len(splits[n]),"replays":len({s["replay_id"] for s in splits[n]})} for n in splits},
