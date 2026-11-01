@@ -1,6 +1,11 @@
 name: Publish training metrics to telemetry
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/publish-training-telemetry.yml"
+      - "training/stream_training_telemetry.py"
   workflow_run:
     workflows:
       - Deploy training telemetry Worker
@@ -21,13 +26,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - name: Build and publish latest aggregate metrics
         env:
           TELEMETRY_URL: https://osu-ai-training-telemetry.anton4ik837.workers.dev
           TELEMETRY_INGEST_TOKEN: ${{ secrets.TELEMETRY_INGEST_TOKEN }}
         run: |
           python - <<'PY'
-          import json, os, pathlib, urllib.request
+          import json, os, pathlib, subprocess
           root = pathlib.Path(".")
           source = json.loads((root / "models/training-telemetry.json").read_text(encoding="utf-8"))
           latest = source.get("latest") or {}
@@ -159,12 +167,29 @@ jobs:
               }
           }
           token = os.environ["TELEMETRY_INGEST_TOKEN"]
-          request = urllib.request.Request(
-              os.environ["TELEMETRY_URL"].rstrip("/") + "/api/workflow",
-              data=json.dumps(payload, separators=(",", ":")).encode(),
-              headers={"Content-Type": "application/json", "Authorization": "Bearer " + token},
-              method="POST"
-          )
-          with urllib.request.urlopen(request, timeout=20) as response:
-              print("Telemetry backfill:", response.status, response.read().decode("utf-8", errors="replace"))
+          script = r"""
+          const fs = require("fs");
+          const payload = JSON.parse(fs.readFileSync(0, "utf8"));
+          fetch(process.env.TELEMETRY_POST_URL, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "Authorization": "Bearer " + process.env.TELEMETRY_POST_TOKEN
+            },
+            body: JSON.stringify(payload)
+          }).then(async response => {
+            const body = await response.text();
+            console.log("Telemetry backfill:", response.status, body);
+            if (!response.ok) process.exitCode = 1;
+          }).catch(error => { console.error(String(error)); process.exitCode = 1; });
+          """
+          env = dict(os.environ)
+          env["TELEMETRY_POST_URL"] = os.environ["TELEMETRY_URL"].rstrip("/") + "/api/workflow"
+          env["TELEMETRY_POST_TOKEN"] = token
+          result = subprocess.run(["node", "-e", script], input=json.dumps(payload), text=True,
+                                  capture_output=True, env=env, timeout=30)
+          print(result.stdout)
+          if result.returncode:
+              print(result.stderr)
+              raise SystemExit(result.returncode)
           PY
