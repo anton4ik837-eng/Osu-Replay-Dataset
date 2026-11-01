@@ -351,6 +351,120 @@ async function authMe(request,env) {
   const s=await readSession(request,env.SESSION_SECRET);
   return json(s?{authenticated:true,login:s.login,is_admin:s.login.toLowerCase()===OWNER}:{authenticated:false},s?200:401);
 }
+async function requireAdmin(request, env) {
+  if (!env.SESSION_SECRET) return { error: json({error:"SESSION_SECRET is not configured"},503) };
+  const session = await readSession(request, env.SESSION_SECRET);
+  if (!session || session.login.toLowerCase() !== OWNER)
+    return { error: json({error:"Admin access required"},403) };
+  return { session };
+}
+async function ensureNightSchedule(db) {
+  await db.prepare(`CREATE TABLE IF NOT EXISTS night_training_schedule (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    enabled INTEGER NOT NULL DEFAULT 0,
+    start_time TEXT NOT NULL DEFAULT '23:00',
+    end_time TEXT NOT NULL DEFAULT '07:00',
+    timezone TEXT NOT NULL DEFAULT 'Asia/Almaty',
+    last_window_date TEXT,
+    last_dispatch_at TEXT,
+    last_run_id TEXT,
+    lease_until INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+  )`).run();
+  await db.prepare(`INSERT OR IGNORE INTO night_training_schedule
+    (id, enabled, start_time, end_time, timezone, updated_at)
+    VALUES (1,0,'23:00','07:00','Asia/Almaty',?)`).bind(new Date().toISOString()).run();
+}
+async function getNightSchedule(db) {
+  await ensureNightSchedule(db);
+  const row = await db.prepare("SELECT enabled,start_time,end_time,timezone,last_window_date,last_dispatch_at,last_run_id,updated_at FROM night_training_schedule WHERE id=1").first();
+  return {...row, enabled:Boolean(row.enabled)};
+}
+function validClock(value) { return typeof value === "string" && /^(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(value); }
+async function adminNightSchedule(request, env, save=false) {
+  const auth = await requireAdmin(request,env);
+  if (auth.error) return auth.error;
+  if (!env.DB) return json({error:"D1 binding DB is not configured"},503);
+  await ensureNightSchedule(env.DB);
+  if (!save) return json({ok:true,schedule:await getNightSchedule(env.DB)});
+  let body; try { body=await request.json(); } catch { return json({error:"Invalid JSON"},400); }
+  const enabled=body.enabled===true;
+  const start=String(body.start_time||""), end=String(body.end_time||"");
+  if (!validClock(start)||!validClock(end)||start===end)
+    return json({error:"Укажи корректное время начала и окончания; они не должны совпадать."},400);
+  await env.DB.prepare(`UPDATE night_training_schedule SET enabled=?,start_time=?,end_time=?,
+    timezone='Asia/Almaty',updated_at=? WHERE id=1`)
+    .bind(enabled?1:0,start,end,new Date().toISOString()).run();
+  return json({ok:true,schedule:await getNightSchedule(env.DB)});
+}
+async function githubWorkflowRuns(env) {
+  const response=await fetch("https://api.github.com/repos/"+DATA_REPO+"/actions/workflows/"+TRAINING_WORKFLOW+"/runs?event=workflow_dispatch&per_page=20",{
+    headers:{Authorization:"Bearer "+env.GITHUB_ACTIONS_TOKEN,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","User-Agent":"Osu-AI-Night-Scheduler"}
+  });
+  if(!response.ok) throw new Error("GitHub workflow status query failed: HTTP "+response.status);
+  const data=await response.json();
+  return data.workflow_runs||[];
+}
+async function dispatchNightCycle(env) {
+  const response=await fetch("https://api.github.com/repos/"+DATA_REPO+"/actions/workflows/"+TRAINING_WORKFLOW+"/dispatches",{
+    method:"POST",headers:{Authorization:"Bearer "+env.GITHUB_ACTIONS_TOKEN,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","Content-Type":"application/json","User-Agent":"Osu-AI-Night-Scheduler"},
+    body:JSON.stringify({ref:"main",inputs:{training_mode:"continue",epochs:"200",patience:"20",trials:"1",nightly:"true"}})
+  });
+  if(response.status!==204) throw new Error("Night training dispatch failed: HTTP "+response.status+" "+(await response.text()).slice(0,300));
+}
+function localClockParts(date, timezone) {
+  const parts=new Intl.DateTimeFormat("en-CA",{timeZone:timezone,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(date);
+  const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));
+  return {date:p.year+"-"+p.month+"-"+p.day,clock:p.hour+":"+p.minute};
+}
+function inWindow(clock,start,end) {
+  return start<end ? clock>=start&&clock<end : clock>=start||clock<end;
+}
+async function runNightScheduler(env) {
+  if (!env.DB || !env.GITHUB_ACTIONS_TOKEN) return;
+  await ensureNightSchedule(env.DB);
+  const now=Date.now(), iso=new Date(now).toISOString();
+  const lock=await env.DB.prepare("UPDATE night_training_schedule SET lease_until=? WHERE id=1 AND lease_until<?")
+    .bind(now+50000,now).run();
+  if (!lock.meta?.changes) return;
+  try {
+    const cfg=await getNightSchedule(env.DB);
+    if (!cfg.enabled) return;
+    const local=localClockParts(new Date(now),cfg.timezone);
+    if (!inWindow(local.clock,cfg.start_time,cfg.end_time)) return;
+    const windowDate=cfg.start_time<cfg.end_time||local.clock>=cfg.start_time?local.date:
+      localClockParts(new Date(now-86400000),cfg.timezone).date;
+    const runs=await githubWorkflowRuns(env);
+    const nightly=runs.filter(run=>String(run.name||"").toLowerCase().includes("nightly ai training"));
+    const latest=nightly.sort((a,b)=>new Date(b.created_at)-new Date(a.created_at))[0];
+    if (!latest) {
+      if (cfg.last_window_date===windowDate) return;
+      await dispatchNightCycle(env);
+      await env.DB.prepare("UPDATE night_training_schedule SET last_window_date=?,last_dispatch_at=?,last_run_id=NULL,lease_until=0,updated_at=? WHERE id=1")
+        .bind(windowDate,iso,iso).run();
+      return;
+    }
+    if (latest.status!=="completed") return;
+    if (cfg.last_run_id===String(latest.id)) {
+      if (cfg.last_window_date!==windowDate) {
+        await env.DB.prepare("UPDATE night_training_schedule SET last_window_date=?,last_dispatch_at=NULL,last_run_id=NULL WHERE id=1")
+          .bind(windowDate).run();
+      } else {
+        await dispatchNightCycle(env);
+        await env.DB.prepare("UPDATE night_training_schedule SET last_dispatch_at=?,last_run_id=NULL,updated_at=? WHERE id=1")
+          .bind(iso,iso).run();
+      }
+      return;
+    }
+    if (!cfg.last_dispatch_at || new Date(latest.created_at).getTime()>=new Date(cfg.last_dispatch_at).getTime()-60000) {
+      await env.DB.prepare("UPDATE night_training_schedule SET last_run_id=?,updated_at=? WHERE id=1")
+        .bind(String(latest.id),iso).run();
+    }
+  } finally {
+    await env.DB.prepare("UPDATE night_training_schedule SET lease_until=0 WHERE id=1").run();
+  }
+}
+
 async function dispatchTraining(request,env) {
   if (!env.SESSION_SECRET) return json({error:"SESSION_SECRET is not configured"},503);
   const s=await readSession(request,env.SESSION_SECRET);
@@ -370,7 +484,7 @@ async function dispatchTraining(request,env) {
 }
 
 export default {
-  async fetch(request, env) {
+  async scheduled(controller, env, ctx) { ctx.waitUntil(runNightScheduler(env)); },\n  async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/auth/github/start") return oauthStart(env);
     if (request.method === "GET" && url.pathname === "/auth/github/callback") {
@@ -380,7 +494,7 @@ export default {
       try { return await exchangeTicket(request,env); } catch(e) { return json({error:"Ticket exchange failed"},500); }
     }
     if (request.method === "GET" && url.pathname === "/api/auth/me") return authMe(request,env);
-    if (request.method === "POST" && url.pathname === "/api/admin/training/dispatch") {
+    if (request.method === "GET" && url.pathname === "/api/admin/night-training") {\n      try { return await adminNightSchedule(request,env,false); } catch(e) { return json({error:"Schedule read failed",detail:String(e)},500); }\n    }\n    if (request.method === "POST" && url.pathname === "/api/admin/night-training") {\n      try { return await adminNightSchedule(request,env,true); } catch(e) { return json({error:"Schedule save failed",detail:String(e)},500); }\n    }\n    if (request.method === "POST" && url.pathname === "/api/admin/training/dispatch") {
       try { return await dispatchTraining(request,env); } catch(e) { return json({error:"Training dispatch failed"},500); }
     }
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
