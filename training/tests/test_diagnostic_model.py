@@ -77,6 +77,40 @@ class DiagnosticModelTests(unittest.TestCase):
         self.assertEqual(result["mixed_or_inconclusive"], ["timing_abs_median_ms"])
 
 
+    def test_missing_player_ids_fall_back_to_replay_disjoint_splits(self):
+        samples = []
+        groups = {}
+        for index in range(12):
+            replay_id = f"std_{index:06d}"
+            groups[replay_id] = {"ids": [replay_id], "modes": {"standard": 1, "mania": 0}}
+            samples.append({"replay_id": replay_id, "group": replay_id, "mode": "standard"})
+        splits, player_disjoint = dm.split_groups(samples, groups, seed=7)
+        self.assertFalse(player_disjoint)
+        owner = {sample["replay_id"]: split for split, rows in splits.items() for sample in rows}
+        self.assertEqual(set(owner), set(groups))
+        self.assertEqual(len(owner), len(set(owner)))
+
+    def test_mixed_player_metadata_keeps_known_players_together(self):
+        samples = []
+        groups = {
+            "player-hash-a": {"ids": ["std_000001", "std_000002"], "modes": {"standard": 2, "mania": 0}},
+            "std_000003": {"ids": ["std_000003"], "modes": {"standard": 1, "mania": 0}},
+            "std_000004": {"ids": ["std_000004"], "modes": {"standard": 1, "mania": 0}},
+            "std_000005": {"ids": ["std_000005"], "modes": {"standard": 1, "mania": 0}},
+            "std_000006": {"ids": ["std_000006"], "modes": {"standard": 1, "mania": 0}},
+        }
+        for group, data in groups.items():
+            for replay_id in data["ids"]:
+                samples.append({"replay_id": replay_id, "group": group, "mode": "standard"})
+        splits, player_disjoint = dm.split_groups(samples, groups, seed=11)
+        self.assertFalse(player_disjoint)
+        owners = {
+            sample["replay_id"]: split
+            for split, rows in splits.items()
+            for sample in rows
+        }
+        self.assertEqual(owners["std_000001"], owners["std_000002"])
+
     def test_inference_uses_only_baseline_winning_heads(self):
         legacy = {"target_names": list(dm.TARGETS), "baseline_wins": ["hold_release_abs_median_ms"]}
         self.assertEqual(dm.active_target_names(legacy), ["hold_release_abs_median_ms"])
