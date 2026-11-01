@@ -519,8 +519,16 @@ export default {
       catch (error) { return json({ error: "Workflow snapshot read failed.", detail: String(error) }, 500); }
     }
     if (request.method === "POST" && url.pathname === "/api/workflow") {
-      try { return await ingestWorkflowSnapshot(request, env); }
-      catch (error) { return json({ error: "Workflow snapshot ingest failed.", detail: String(error) }, 500); }
+      try {
+        // This route is also used for live training events because the legacy
+        // /api/telemetry path is blocked by the edge before reaching the Worker.
+        const probe = await request.clone().json();
+        if (["started", "epoch", "completed", "failed"].includes(String(probe.event || "")))
+          return await ingest(request, env);
+        return await ingestWorkflowSnapshot(request, env);
+      } catch (error) {
+        return json({ error: "Workflow/telemetry ingest failed.", detail: String(error) }, 500);
+      }
     }
     if (request.method === "GET" && url.pathname === "/api/telemetry") {
       if (!env.DB) return json({ error: "D1 binding DB is not configured." }, 503);
