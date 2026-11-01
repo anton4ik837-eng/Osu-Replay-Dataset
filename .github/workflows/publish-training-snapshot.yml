@@ -66,3 +66,22 @@ jobs:
               throw new Error(`Worker upload failed: HTTP ${uploaded.status} ${await uploaded.text()}`);
             }
             core.info(`Published run #${run.run_number} (${run.status}/${run.conclusion || 'no conclusion'}) with ${payload.jobs.length} jobs.`);
+      - name: Publish stored epoch history to telemetry database
+        env:
+          TELEMETRY_URL: https://osu-ai-training-telemetry.anton4ik837.workers.dev
+          TELEMETRY_INGEST_TOKEN: ${{ secrets.TELEMETRY_INGEST_TOKEN }}
+        run: |
+          python - <<'PY'
+          import json, os, urllib.request
+          with open('models/training-telemetry.json', encoding='utf-8') as stream:
+              saved = json.load(stream)
+          latest = saved.get('latest') or {}
+          history = latest.get('epoch_history') or []
+          if not history:
+              raise SystemExit('No saved epoch history found; refusing to publish empty chart data.')
+          payload = {'event':'completed','run_id':str(latest.get('run_id') or ''),'run_attempt':int(latest.get('run_attempt') or 1),'trial':1,'cycle':latest.get('cycle'),'epoch':latest.get('epoch'),'total_epochs':latest.get('total_epochs'),'best_epoch':latest.get('best_epoch'),'train_loss':history[-1].get('train_loss'),'validation_loss':latest.get('validation_loss'),'started_at':latest.get('started_at'),'run_url':latest.get('run_url'),'replay_count':latest.get('replay_count'),'segment_count':latest.get('segment_count'),'warm_started':latest.get('warm_started'),'epoch_history':history}
+          request = urllib.request.Request(os.environ['TELEMETRY_URL'].rstrip('/')+'/api/telemetry', data=json.dumps(payload).encode(), headers={'Content-Type':'application/json','Authorization':'Bearer '+os.environ['TELEMETRY_INGEST_TOKEN']}, method='POST')
+          with urllib.request.urlopen(request, timeout=20) as response:
+              print(response.read().decode())
+          print('Published '+str(len(history))+' real training epochs for run '+payload['run_id']+'.')
+          PY
