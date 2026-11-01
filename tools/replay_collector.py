@@ -322,3 +322,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+# One-shot live collection trigger marker; no runtime behavior change.
