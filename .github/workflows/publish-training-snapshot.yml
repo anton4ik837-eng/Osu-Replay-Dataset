@@ -82,6 +82,8 @@ jobs:
         env:
           TELEMETRY_URL: https://osu-ai-training-telemetry.anton4ik837.workers.dev
           TELEMETRY_INGEST_TOKEN: ${{ secrets.TELEMETRY_INGEST_TOKEN }}
+          RUN_STARTED_AT: ${{ github.event.workflow_run.run_started_at }}
+          RUN_FINISHED_AT: ${{ github.event.workflow_run.updated_at }}
         run: |
           python - <<'PY'
           import json, os, urllib.request, urllib.error
@@ -91,7 +93,7 @@ jobs:
           history = latest.get('epoch_history') or []
           if not history:
               raise SystemExit('No saved epoch history found; refusing to publish empty chart data.')
-          payload = {'event':'completed','run_id':str(latest.get('run_id') or ''),'run_attempt':int(latest.get('run_attempt') or 1),'trial':1,'cycle':latest.get('cycle'),'epoch':latest.get('epoch'),'total_epochs':latest.get('total_epochs'),'best_epoch':latest.get('best_epoch'),'train_loss':history[-1].get('train_loss'),'validation_loss':latest.get('validation_loss'),'started_at':latest.get('started_at'),'run_url':latest.get('run_url'),'replay_count':latest.get('replay_count'),'segment_count':latest.get('segment_count'),'warm_started':latest.get('warm_started'),'epoch_history':history}
+          payload = {'event':'completed','run_id':str(latest.get('run_id') or ''),'run_attempt':int(latest.get('run_attempt') or 1),'trial':1,'cycle':latest.get('cycle'),'epoch':latest.get('epoch'),'total_epochs':latest.get('total_epochs'),'best_epoch':latest.get('best_epoch'),'train_loss':history[-1].get('train_loss'),'validation_loss':latest.get('validation_loss'),'started_at':latest.get('started_at') or os.environ.get('RUN_STARTED_AT') or None,'finished_at':latest.get('finished_at') or os.environ.get('RUN_FINISHED_AT') or None,'run_url':latest.get('run_url'),'replay_count':latest.get('replay_count'),'segment_count':latest.get('segment_count'),'warm_started':latest.get('warm_started'),'epoch_history':history}
           request = urllib.request.Request(
               os.environ['TELEMETRY_URL'].rstrip('/') + '/api/telemetry',
               data=json.dumps(payload).encode(),
