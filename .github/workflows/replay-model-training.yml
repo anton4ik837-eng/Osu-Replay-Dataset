@@ -178,10 +178,10 @@ jobs:
       - name: Compare candidate against current champion on identical held-out replays
         id: quality-gate
         if: steps.train-diagnostic.outcome == 'success'
-        run: python training/compare_models.py --data-root . --incumbent models/replay-diagnostic-model.json --candidate models/replay-diagnostic-model.candidate.json --seed 42 --min-relative-improvement 0.01 --report-output models/quality-gate-report.json
+        run: python training/compare_models.py --data-root . --incumbent models/replay-diagnostic-model.json --candidate models/replay-diagnostic-model.candidate.json --seed 42 --min-relative-improvement 0.01 --merged-output models/replay-diagnostic-model.merged.json --report-output models/quality-gate-report.json
       - name: Promote candidate only after quality gate passes
         if: steps.quality-gate.outcome == 'success'
-        run: cp models/replay-diagnostic-model.candidate.json models/replay-diagnostic-model.json
+        run: cp models/replay-diagnostic-model.merged.json models/replay-diagnostic-model.json
       - name: Archive this training run
         id: archive-checkpoint
         if: always() && steps.quality-gate.outcome == 'success'
