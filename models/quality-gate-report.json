@@ -16,28 +16,37 @@
     "timing_abs_median_ms": {
       "kind": "new_head_baseline",
       "test_segments": 283,
-      "candidate_mae": 6.749443,
+      "candidate_mae": 6.730981,
       "baseline_mae": 5.860424,
       "required_max_mae": 5.80182,
-      "relative_improvement_percent": -15.1699,
+      "relative_improvement_percent": -14.8548,
       "accepted": false
     },
     "timing_offset_std_ms": {
       "kind": "incumbent_comparison",
       "test_segments": 283,
       "incumbent_mae": 9.940084,
-      "candidate_mae": 9.692208,
+      "candidate_mae": 9.682829,
       "required_max_mae": 9.840683,
-      "relative_improvement_percent": 2.4937,
+      "relative_improvement_percent": 2.5881,
       "accepted": true
+    },
+    "miss_rate": {
+      "kind": "new_head_baseline",
+      "test_segments": 283,
+      "candidate_mae": 0.034961,
+      "baseline_mae": 0.012147,
+      "required_max_mae": 0.012025,
+      "relative_improvement_percent": -187.8233,
+      "accepted": false
     },
     "hold_release_abs_median_ms": {
       "kind": "incumbent_comparison",
       "test_segments": 108,
       "incumbent_mae": 20.372243,
-      "candidate_mae": 22.415291,
+      "candidate_mae": 22.667987,
       "required_max_mae": 20.16852,
-      "relative_improvement_percent": -10.0286,
+      "relative_improvement_percent": -11.269,
       "accepted": false
     }
   },
