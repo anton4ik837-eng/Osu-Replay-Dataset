@@ -142,7 +142,107 @@ async function main() {
     for (const name of names) {
       const id = name.slice(0, -4);
       // Accept both legacy sequential IDs and anonymised 128-bit UUID IDs.
-      if (!new RegExp('^' + group.prefix + '(?:\\d{6}|[a-f0-9]{32})$', 'i').test(id)) {
+      if (!new RegExp('^' + group.prefix + '(?:\\d{6}|[a-f0-9]{32}|\\d{6}_[a-f0-9]{12})
+        console.error('SKIP invalid replay filename:', name);
+        skipped++;
+        continue;
+      }
+
+      const sourcePath = path.join(group.dir, name);
+      const outputPath = path.join(OUTPUT, id + '.json');
+      try {
+        const bytes = await fs.readFile(sourcePath);
+        if (bytes.length < 2 || bytes[0] !== group.byte) {
+          throw new Error('mode byte does not match folder');
+        }
+
+        const score = await decoder.decodeFromPath(sourcePath, true);
+        const replay = score?.replay;
+        const info = score?.info ?? {};
+        if (!replay || !Array.isArray(replay.frames) || replay.frames.length === 0) {
+          throw new Error('parser returned no replay frames');
+        }
+        if (Number.isFinite(replay.mode) && replay.mode !== group.byte) {
+          throw new Error('parsed replay mode does not match folder');
+        }
+
+        const frames = replay.frames.map((frame, index) => {
+          const position = frame?.position;
+          return {
+            index,
+            time: finite(frame?.startTime),
+            interval: finite(frame?.interval),
+            x: finite(position?.x ?? frame?.mouseX),
+            y: finite(position?.y ?? frame?.mouseY),
+            buttons: readButtonState(frame),
+          };
+        });
+        if (frames.some(frame => frame.time === null)) {
+          throw new Error('frame timestamps are missing or invalid');
+        }
+
+        const playerName = replayPlayerName(bytes);
+        const participantMatch = playerName.match(/^participant_([a-f0-9]{12})$/i);
+        const participantToken = participantMatch ? participantMatch[1].toLowerCase() : null;
+        const userId = Number(info.userId);
+        let playerGroup = null;
+        let playerGroupSource = null;
+        if (Number.isSafeInteger(userId) && userId > 0 && PLAYER_SALT) {
+          playerGroup = crypto.createHmac('sha256', PLAYER_SALT).update('osu-user-id:' + userId).digest('hex');
+          playerGroupSource = 'osu_user_id_hmac';
+        } else if (participantToken) {
+          playerGroup = pseudonymizeParticipant(participantToken);
+          playerGroupSource = 'consent_participant_token';
+        } else if (playerName && PLAYER_SALT) {
+          // Legacy .osr files may still contain the original nickname. It is
+          // never exported; only a keyed pseudonym is stored. Name changes can
+          // split one account into multiple groups, so this is best-effort.
+          const normalizedName = playerName.normalize('NFKC').toLocaleLowerCase('en-US');
+          playerGroup = crypto.createHmac('sha256', PLAYER_SALT)
+            .update('osu-legacy-player-name:' + normalizedName).digest('hex');
+          playerGroupSource = 'legacy_player_name_hmac';
+        }
+        const beatmapId = Number(info.beatmapId);
+        const payload = {
+          schema_version: 1,
+          replay_id: id,
+          mode: group.mode,
+          parser_version: PARSER_VERSION,
+          beatmap_id: Number.isSafeInteger(beatmapId) && beatmapId > 0 ? beatmapId : null,
+          beatmap_md5: typeof info.beatmapHashMD5 === 'string' ? info.beatmapHashMD5 : null,
+          score_result: replayResult(info, group.mode),
+          player_group: playerGroup,
+          player_group_source: playerGroupSource,
+          frame_count: frames.length,
+          duration_ms: finite(replay.length) ?? frames.reduce((max, frame) => Math.max(max, frame.time), 0),
+          frames,
+          limitations: [
+            'No beatmap was joined; hit offsets and map-dependent skill features are not inferred.',
+            'Raw replay files may contain identifying metadata; this derived file omits player names, user IDs, and replay hashes.',
+            'player_group is a pseudonym derived from an osu! account ID, anonymized consent token, or keyed legacy nickname; nickname-based grouping may split accounts after a rename.',
+          ],
+        };
+
+        await fs.writeFile(outputPath, JSON.stringify(payload) + '\n', { flag: 'w' });
+        if (playerGroup) grouped++;
+        console.log('OK', id, 'frames=' + frames.length, 'player_group=' + (playerGroup ? 'yes' : 'no'));
+        processed++;
+      } catch (error) {
+        console.error('FAIL', id + ':', error?.message || String(error));
+        failed++;
+      }
+    }
+  }
+
+  console.log(JSON.stringify({ processed, skipped, failed, player_groups: grouped, parser_version: PARSER_VERSION }));
+  if (failed) process.exitCode = 1;
+}
+
+main().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
+, 'i').test(id)) {
         console.error('SKIP invalid replay filename:', name);
         skipped++;
         continue;
