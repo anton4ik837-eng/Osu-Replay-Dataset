@@ -35,14 +35,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Verify both Gemini secrets are available
+      - name: Verify all three Gemini secrets are available
         env:
           GEMINI_TRAINING_KEY_1: ${{ secrets.GEMINI_TRAINING_KEY_1 }}
           GEMINI_TRAINING_KEY_2: ${{ secrets.GEMINI_TRAINING_KEY_2 }}
+          GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
         run: |
           test -n "$GEMINI_TRAINING_KEY_1"
           test -n "$GEMINI_TRAINING_KEY_2"
-          echo "Both training credentials are configured."
+          test -n "$GEMINI_API_KEY_3"
+          echo "All three Gemini credentials are configured."
       - name: Extract numeric replay features
         run: |
           python -m py_compile tools/extract_skill_features.py
@@ -52,6 +54,7 @@ jobs:
         env:
           GEMINI_TRAINING_KEY_1: ${{ secrets.GEMINI_TRAINING_KEY_1 }}
           GEMINI_TRAINING_KEY_2: ${{ secrets.GEMINI_TRAINING_KEY_2 }}
+          GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
           GEMINI_MODEL: gemini-3.8-flash
           BATCH_SIZE: ${{ inputs.batch_size || '5' }}
         run: |
