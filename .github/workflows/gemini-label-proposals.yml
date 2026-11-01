@@ -21,7 +21,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: gemini-replay-label-proposals
+  group: dataset-main-writer
   cancel-in-progress: false
 
 jobs:
