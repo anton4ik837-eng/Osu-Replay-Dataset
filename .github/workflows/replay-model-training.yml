@@ -10,8 +10,6 @@ on:
       - "tools/**"
       - ".github/workflows/replay-model-training.yml"
   workflow_dispatch:
-  schedule:
-    - cron: "*/30 * * * *"
 
 permissions:
   contents: write
