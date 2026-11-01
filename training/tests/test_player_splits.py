@@ -30,7 +30,7 @@ class PlayerSplitTests(unittest.TestCase):
                 for folder in ("processed/features", "labels"):
                     (root / folder / f"{rid}.json").write_text(json.dumps({"replay_id": rid}))
                 (root / "processed/events" / f"{rid}.json").write_text(
-                    json.dumps({"replay_id": rid, "player_group": None})
+                    json.dumps({"replay_id": rid, "mode": "mania" if rid.startswith("mania_") else "standard", "player_group": None})
                 )
             groups = load_player_groups(root)
             self.assertEqual(set(groups), set(replay_ids))
