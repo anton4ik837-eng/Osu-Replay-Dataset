@@ -4,11 +4,10 @@ on:
   push:
     branches: [main]
     paths:
-      - "training/**"
+      # Automatically train only when new replay data or trusted labels arrive.
+      # Code/workflow edits are validated manually and must not consume a training cycle.
       - "labels/**"
       - "replays/**"
-      - "tools/**"
-      - ".github/workflows/replay-model-training.yml"
   workflow_dispatch:
 
 permissions:
