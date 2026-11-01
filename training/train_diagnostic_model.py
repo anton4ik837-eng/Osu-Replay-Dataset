@@ -419,7 +419,11 @@ def train(x,y,mask,xv,yv,mv,epochs,seed,hidden=32,initial_params=None):
            "w2":rng.normal(0,math.sqrt(2/(hidden+out)),(hidden,out)),"b2":np.zeros(out)}
     else:
         p={k:np.asarray(v,dtype=float).copy() for k,v in initial_params.items()}
-    best=None; best_loss=float("inf"); best_epoch=0; stale=0
+    _,initial_validation=forward(xv,p)
+    best_loss=float((((initial_validation-yv)*mv)**2).sum()/max(float(mv.sum()),1.0))
+    best_epoch=0
+    best={k:v.copy() for k,v in p.items()}
+    stale=0
     adam_m={k:np.zeros_like(v) for k,v in p.items()}; adam_v={k:np.zeros_like(v) for k,v in p.items()}; step=0
     for epoch in range(1,epochs+1):
         order=rng.permutation(len(x))
