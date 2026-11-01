@@ -6,25 +6,48 @@ import json
 import os
 import sys
 import time
-import urllib.request
+import subprocess
 from pathlib import Path
 
 def send(url: str, token: str, payload: dict) -> bool:
-    request = urllib.request.Request(
-        url.rstrip("/") + "/api/workflow",
-        data=json.dumps(payload, separators=(",", ":")).encode("utf-8"),
-        headers={"Content-Type": "application/json", "Authorization": "Bearer " + token},
-        method="POST",
-    )
+    script = r"""
+const fs = require("fs");
+const payload = JSON.parse(fs.readFileSync(0, "utf8"));
+fetch(process.env.TELEMETRY_POST_URL, {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer " + process.env.TELEMETRY_POST_TOKEN
+  },
+  body: JSON.stringify(payload)
+}).then(async response => {
+  const body = await response.text();
+  if (!response.ok) {
+    console.error("HTTP " + response.status + ": " + body);
+    process.exitCode = 1;
+  } else {
+    console.log(body);
+  }
+}).catch(error => {
+  console.error(String(error));
+  process.exitCode = 1;
+});
+"""
+    env = dict(os.environ)
+    env["TELEMETRY_POST_URL"] = url.rstrip("/") + "/api/workflow"
+    env["TELEMETRY_POST_TOKEN"] = token
     for attempt in range(3):
         try:
-            with urllib.request.urlopen(request, timeout=8) as response:
-                response.read()
-            return True
-        except urllib.error.HTTPError as exc:
-            detail = exc.read(1200).decode("utf-8", errors="replace")
+            result = subprocess.run(
+                ["node", "-e", script],
+                input=json.dumps(payload, separators=(",", ":")),
+                text=True, capture_output=True, env=env, timeout=20
+            )
+            if result.returncode == 0:
+                return True
+            detail = (result.stderr or result.stdout).strip()
             if attempt == 2:
-                print(f"Telemetry event not delivered; training continues: HTTP {exc.code}: {detail}", file=sys.stderr)
+                print(f"Telemetry event not delivered; training continues: {detail}", file=sys.stderr)
             else:
                 time.sleep(1.0 * (attempt + 1))
         except Exception as exc:
