@@ -22,6 +22,41 @@ function finite(value) {
   return Number.isFinite(n) ? n : null;
 }
 
+function readOsuString(bytes, offset) {
+  if (offset >= bytes.length) return { value: "", end: offset };
+  const marker = bytes[offset++];
+  if (marker === 0) return { value: "", end: offset };
+  if (marker !== 0x0b) throw new Error("invalid replay string marker");
+  let length = 0, shift = 0;
+  while (offset < bytes.length && shift <= 28) {
+    const value = bytes[offset++];
+    length |= (value & 0x7f) << shift;
+    if ((value & 0x80) === 0) {
+      const end = offset + length;
+      if (end > bytes.length) throw new Error("invalid replay string length");
+      return { value: new TextDecoder().decode(bytes.subarray(offset, end)), end };
+    }
+    shift += 7;
+  }
+  throw new Error("invalid replay string length");
+}
+
+function anonymizedParticipantToken(bytes) {
+  // .osr header: mode byte + version int32 + beatmap hash + player name.
+  const beatmap = readOsuString(bytes, 5);
+  const player = readOsuString(bytes, beatmap.end).value;
+  const match = player.match(/^participant_([a-f0-9]{12})$/i);
+  return match ? match[1].toLowerCase() : null;
+}
+
+function pseudonymizeParticipant(token) {
+  if (!token) return null;
+  const value = "osu-consent-participant:" + token;
+  return PLAYER_SALT
+    ? crypto.createHmac("sha256", PLAYER_SALT).update(value).digest("hex")
+    : crypto.createHash("sha256").update(value).digest("hex");
+}
+
 function replayResult(info, mode) {
   const counts = {
     count_300: finite(info?.count300),
@@ -94,7 +129,7 @@ function readButtonState(frame) {
 async function main() {
   await fs.mkdir(OUTPUT, { recursive: true });
   const decoder = new ScoreDecoder();
-  let processed = 0, skipped = 0, failed = 0;
+  let processed = 0, skipped = 0, failed = 0, grouped = 0;
 
   for (const group of INPUTS) {
     let names = [];
@@ -148,10 +183,12 @@ async function main() {
           throw new Error('frame timestamps are missing or invalid');
         }
 
+        const participantToken = anonymizedParticipantToken(bytes);
         const userId = Number(info.userId);
-        const playerGroup = PLAYER_SALT && Number.isSafeInteger(userId) && userId > 0
-          ? crypto.createHmac('sha256', PLAYER_SALT).update(String(userId)).digest('hex')
-          : null;
+        const playerGroup = pseudonymizeParticipant(participantToken)
+          || (PLAYER_SALT && Number.isSafeInteger(userId) && userId > 0
+            ? crypto.createHmac('sha256', PLAYER_SALT).update(String(userId)).digest('hex')
+            : null);
         const beatmapId = Number(info.beatmapId);
         const payload = {
           schema_version: 1,
@@ -168,12 +205,13 @@ async function main() {
           limitations: [
             'No beatmap was joined; hit offsets and map-dependent skill features are not inferred.',
             'Raw replay files may contain identifying metadata; this derived file omits player names, user IDs, and replay hashes.',
-            'player_group is an HMAC pseudonym and remains null until REPLAY_PLAYER_SALT is configured in repository Actions secrets.',
+            'player_group is derived from the anonymized consent participant token when present; legacy replays without a stable participant token remain ungrouped.',
           ],
         };
 
         await fs.writeFile(outputPath, JSON.stringify(payload) + '\n', { flag: 'w' });
-        console.log('OK', id, 'frames=' + frames.length);
+        if (playerGroup) grouped++;
+        console.log('OK', id, 'frames=' + frames.length, 'player_group=' + (playerGroup ? 'yes' : 'no'));
         processed++;
       } catch (error) {
         console.error('FAIL', id + ':', error?.message || String(error));
@@ -182,7 +220,7 @@ async function main() {
     }
   }
 
-  console.log(JSON.stringify({ processed, skipped, failed, parser_version: PARSER_VERSION }));
+  console.log(JSON.stringify({ processed, skipped, failed, player_groups: grouped, parser_version: PARSER_VERSION }));
   if (failed) process.exitCode = 1;
 }
 
