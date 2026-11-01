@@ -59,6 +59,7 @@ jobs:
             if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "false" ]; then
               FLAGS="--download"
             fi
+            # A deliberately named commit can start a one-off live collection.
             if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.event.head_commit.message }}" = "RUN_REPLAY_COLLECTION_NOW" ]; then
               FLAGS="--download"
             fi
