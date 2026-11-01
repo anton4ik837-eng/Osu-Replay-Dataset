@@ -9,6 +9,11 @@ import json
 import math
 from pathlib import Path
 
+try:
+    from .replay_ids import is_valid_replay_id
+except ImportError:
+    from replay_ids import is_valid_replay_id
+
 
 COUNT_KEYS = ("count_300", "count_100", "count_50", "count_geki", "count_katu", "count_miss")
 BUTTON_KEYS = ("left1", "right1", "left2", "right2", "smoke")
@@ -122,8 +127,8 @@ def main():
     parser.add_argument("--event-file", required=True, type=Path)
     args = parser.parse_args()
     event = json.loads(args.event_file.read_text(encoding="utf-8"))
-    if event.get("replay_id") != args.event_file.stem:
-        raise ValueError("Replay ID does not match event filename.")
+    if event.get("replay_id") != args.event_file.stem or not is_valid_replay_id(event.get("replay_id"), event.get("mode")):
+        raise ValueError("Replay ID or filename format is invalid.")
     print(json.dumps(evaluate(event), ensure_ascii=False, indent=2))
 
 
