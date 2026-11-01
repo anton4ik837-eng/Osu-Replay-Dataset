@@ -1,0 +1,22 @@
+{
+  "quality_gate": "rejected",
+  "incumbent_version": "0.1.1",
+  "candidate_version": "0.1.2",
+  "min_relative_improvement_percent": 1.0,
+  "player_disjoint": true,
+  "dataset": {
+    "matched_replays": 214,
+    "segments": 2739,
+    "skipped": 0,
+    "standard_segments": 1941,
+    "mania_segments": 798
+  },
+  "paired_test_segments": 266,
+  "compared_heads": {},
+  "accepted_candidate_heads": [],
+  "preserved_incumbent_heads": [
+    "hold_release_abs_median_ms"
+  ],
+  "promotion_allowed": false,
+  "reason": "No candidate head improved its incumbent or held-out median baseline."
+}
