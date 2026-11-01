@@ -378,6 +378,12 @@ def assess_segment(measured, mode):
             "basis":"Измерения этого участка; это не постоянная оценка навыка игрока."}
 
 
+def active_target_names(model):
+    """Return only output heads validated against the held-out baseline."""
+    allowed=set(model.get("active_target_names", model.get("baseline_wins", [])) or [])
+    return [name for name in TARGETS if name in allowed]
+
+
 def predict_report(event, match, beatmap, model):
     if event.get("mode") != match.get("mode") or event.get("mode") != beatmap.get("mode"):
         raise ValueError("Replay, matched data and beatmap modes differ.")
@@ -386,7 +392,7 @@ def predict_report(event, match, beatmap, model):
     mean=np.asarray(model["normalization"]["feature_mean"],dtype=float)
     scale=np.asarray(model["normalization"]["feature_scale"],dtype=float)
     weights={k:np.asarray(v,dtype=float) for k,v in model["weights"].items()}
-    active=model.get("active_target_names", model.get("baseline_wins", [])) or []
+    active=active_target_names(model)
     output=[]
     frame_bins=bucket_frames(event)
     for bucket in range(int(max(float(o.get("time",0)) for o in objects)//8000)+1):
