@@ -41,12 +41,10 @@ function readOsuString(bytes, offset) {
   throw new Error("invalid replay string length");
 }
 
-function anonymizedParticipantToken(bytes) {
+function replayPlayerName(bytes) {
   // .osr header: mode byte + version int32 + beatmap hash + player name.
   const beatmap = readOsuString(bytes, 5);
-  const player = readOsuString(bytes, beatmap.end).value;
-  const match = player.match(/^participant_([a-f0-9]{12})$/i);
-  return match ? match[1].toLowerCase() : null;
+  return readOsuString(bytes, beatmap.end).value.trim();
 }
 
 function pseudonymizeParticipant(token) {
@@ -183,12 +181,27 @@ async function main() {
           throw new Error('frame timestamps are missing or invalid');
         }
 
-        const participantToken = anonymizedParticipantToken(bytes);
+        const playerName = replayPlayerName(bytes);
+        const participantMatch = playerName.match(/^participant_([a-f0-9]{12})$/i);
+        const participantToken = participantMatch ? participantMatch[1].toLowerCase() : null;
         const userId = Number(info.userId);
-        const playerGroup = pseudonymizeParticipant(participantToken)
-          || (PLAYER_SALT && Number.isSafeInteger(userId) && userId > 0
-            ? crypto.createHmac('sha256', PLAYER_SALT).update(String(userId)).digest('hex')
-            : null);
+        let playerGroup = null;
+        let playerGroupSource = null;
+        if (Number.isSafeInteger(userId) && userId > 0 && PLAYER_SALT) {
+          playerGroup = crypto.createHmac('sha256', PLAYER_SALT).update('osu-user-id:' + userId).digest('hex');
+          playerGroupSource = 'osu_user_id_hmac';
+        } else if (participantToken) {
+          playerGroup = pseudonymizeParticipant(participantToken);
+          playerGroupSource = 'consent_participant_token';
+        } else if (playerName && PLAYER_SALT) {
+          // Legacy .osr files may still contain the original nickname. It is
+          // never exported; only a keyed pseudonym is stored. Name changes can
+          // split one account into multiple groups, so this is best-effort.
+          const normalizedName = playerName.normalize('NFKC').toLocaleLowerCase('en-US');
+          playerGroup = crypto.createHmac('sha256', PLAYER_SALT)
+            .update('osu-legacy-player-name:' + normalizedName).digest('hex');
+          playerGroupSource = 'legacy_player_name_hmac';
+        }
         const beatmapId = Number(info.beatmapId);
         const payload = {
           schema_version: 1,
@@ -199,13 +212,14 @@ async function main() {
           beatmap_md5: typeof info.beatmapHashMD5 === 'string' ? info.beatmapHashMD5 : null,
           score_result: replayResult(info, group.mode),
           player_group: playerGroup,
+          player_group_source: playerGroupSource,
           frame_count: frames.length,
           duration_ms: finite(replay.length) ?? frames.reduce((max, frame) => Math.max(max, frame.time), 0),
           frames,
           limitations: [
             'No beatmap was joined; hit offsets and map-dependent skill features are not inferred.',
             'Raw replay files may contain identifying metadata; this derived file omits player names, user IDs, and replay hashes.',
-            'player_group is derived from the anonymized consent participant token when present; legacy replays without a stable participant token remain ungrouped.',
+            'player_group is a pseudonym derived from an osu! account ID, anonymized consent token, or keyed legacy nickname; nickname-based grouping may split accounts after a rename.',
           ],
         };
 
