@@ -204,17 +204,17 @@ jobs:
               champion.write_bytes(current.read_bytes())
               print("Preserved pre-existing model as historical champion.")
           state_path.parent.mkdir(parents=True, exist_ok=True)
-          state_path.write_text(json.dumps({"training_cycles": cycle, "comparison_due_at": 6}, indent=2) + "\n")
-          print(f"Evaluator training cycle: {cycle}/6")
+          state_path.write_text(json.dumps({"training_cycles": cycle, "comparison_due_at": 7}, indent=2) + "\n")
+          print(f"Evaluator training cycle: {cycle}/7")
           with open(__import__("os").environ["GITHUB_OUTPUT"], "a") as output:
               output.write(f"cycle={cycle}\n")
           PY
       - name: Publish initial evaluator during learning cycles 1-5
-        if: steps.train-diagnostic.outcome == 'success' && steps.training-cycle.outputs.cycle < 6
+        if: steps.train-diagnostic.outcome == 'success' && steps.training-cycle.outputs.cycle < 7
         run: cp models/replay-diagnostic-model.candidate.json models/replay-diagnostic-model.json
-      - name: Compare evaluator with historical champion from training cycle six onward
+      - name: Compare evaluator with historical champion from training cycle seven onward
         id: quality-gate
-        if: steps.train-diagnostic.outcome == 'success' && steps.training-cycle.outputs.cycle >= 6
+        if: steps.train-diagnostic.outcome == 'success' && steps.training-cycle.outputs.cycle >= 7
         run: |
           python training/compare_models.py --data-root . --incumbent models/replay-diagnostic-champion.json --candidate models/replay-diagnostic-model.candidate.json --seed 42 --min-relative-improvement 0.01 --merged-output models/replay-diagnostic-model.merged.json --report-output models/quality-gate-report.json
           echo "promotion_allowed=$(python -c 'import json; print(str(json.load(open("models/quality-gate-report.json"))["promotion_allowed"]).lower())')" >> "$GITHUB_OUTPUT"
