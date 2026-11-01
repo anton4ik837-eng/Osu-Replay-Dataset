@@ -178,7 +178,7 @@ jobs:
       - name: Compare candidate against current champion on identical held-out replays
         id: quality-gate
         if: steps.train-diagnostic.outcome == 'success'
-        run: python training/compare_models.py --data-root . --incumbent models/replay-diagnostic-model.json --candidate models/replay-diagnostic-model.candidate.json --seed 42 --min-relative-improvement 0.01
+        run: python training/compare_models.py --data-root . --incumbent models/replay-diagnostic-model.json --candidate models/replay-diagnostic-model.candidate.json --seed 42 --min-relative-improvement 0.01 --report-output models/quality-gate-report.json
       - name: Promote candidate only after quality gate passes
         if: steps.quality-gate.outcome == 'success'
         run: cp models/replay-diagnostic-model.candidate.json models/replay-diagnostic-model.json
@@ -195,6 +195,7 @@ jobs:
           CHECKPOINT="models/checkpoints/run-${RUN_ID}-attempt-${RUN_ATTEMPT}"
           mkdir -p "$CHECKPOINT"
           cp models/replay-diagnostic-model.json "$CHECKPOINT/replay-diagnostic-model.json"
+          if [ -f models/quality-gate-report.json ]; then cp models/quality-gate-report.json "$CHECKPOINT/quality-gate-report.json"; fi
           if [ -f models/replay-encoder.json ]; then cp models/replay-encoder.json "$CHECKPOINT/replay-encoder.json"; fi
           if [ -f models/replay-reference-index.json ]; then cp models/replay-reference-index.json "$CHECKPOINT/replay-reference-index.json"; fi
           python - "$CHECKPOINT/manifest.json" "$CHECKPOINT/replay-diagnostic-model.json" <<'PY'
@@ -219,7 +220,8 @@ jobs:
               "files": [
                   "replay-diagnostic-model.json",
                   "replay-encoder.json",
-                  "replay-reference-index.json"
+                  "replay-reference-index.json",
+              "quality-gate-report.json"
               ]
           }
           manifest["files"] = [name for name in manifest["files"] if (target.parent / name).is_file()]
@@ -257,7 +259,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git pull --rebase --autostash origin main
-          git add models/replay-encoder.json models/replay-reference-index.json models/replay-diagnostic-model.json processed/diagnostic_segments.jsonl
+          git add models/replay-encoder.json models/replay-reference-index.json models/replay-diagnostic-model.json processed/diagnostic_segments.jsonl models/quality-gate-report.json
           if [ -d models/checkpoints ]; then git add models/checkpoints/; fi
           if [ -f metadata/beatmap_lookup.json ]; then git add metadata/beatmap_lookup.json; fi
           if ! git diff --cached --quiet; then
