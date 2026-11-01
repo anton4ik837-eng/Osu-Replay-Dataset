@@ -184,7 +184,7 @@ jobs:
           else
             echo "No previous evaluator checkpoint; initializing the evaluator."
           fi
-          python training/train_diagnostic_model.py --data-root . --output models/replay-diagnostic-model.candidate.json --segments-output processed/diagnostic_segments.jsonl --epochs 600 "${INIT_ARGS[@]}"
+          python training/train_diagnostic_model.py --data-root . --output models/replay-diagnostic-model.candidate.json --segments-output processed/diagnostic_segments.jsonl --epochs 200 --patience 20 "${INIT_ARGS[@]}"
       - name: Save weights for the next training cycle
         if: steps.train-diagnostic.outcome == 'success'
         run: cp models/replay-diagnostic-model.candidate.json models/replay-diagnostic-last-trained.json
