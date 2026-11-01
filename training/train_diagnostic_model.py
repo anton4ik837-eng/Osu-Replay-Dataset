@@ -13,6 +13,8 @@ import math
 import random
 import statistics
 import sys
+import os
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -412,7 +414,7 @@ def warm_start_parameters(previous, feature_mean, feature_scale, target_names, s
     return p, True
 
 
-def train(x,y,mask,xv,yv,mv,epochs,seed,hidden=32,initial_params=None,patience=20):
+def train(x,y,mask,xv,yv,mv,epochs,seed,hidden=32,initial_params=None,patience=20,on_epoch=None):
     rng=np.random.default_rng(seed); n=x.shape[1]; out=y.shape[1]
     if initial_params is None:
         p={"w1":rng.normal(0,math.sqrt(2/(n+hidden)),(n,hidden)),"b1":np.zeros(hidden),
@@ -444,7 +446,10 @@ def train(x,y,mask,xv,yv,mv,epochs,seed,hidden=32,initial_params=None,patience=2
         train_loss=float((((zt-y)*mask)**2).sum()/max(float(mask.sum()),1.0))
         _,zv=forward(xv,p)
         loss=float((((zv-yv)*mv)**2).sum()/max(float(mv.sum()),1.0))
-        epoch_history.append({"epoch":epoch,"train_loss":train_loss,"validation_loss":loss})
+        epoch_record={"epoch":epoch,"train_loss":train_loss,"validation_loss":loss}
+        epoch_history.append(epoch_record)
+        if on_epoch is not None:
+            on_epoch(epoch_record)
         if loss<best_loss-1e-7:
             best_loss=loss; best_epoch=epoch; stale=0; best={k:v.copy() for k,v in p.items()}
         else:
@@ -572,6 +577,7 @@ def main():
     ap.add_argument("--segments-output",type=Path,default=Path("processed/diagnostic_segments.jsonl"))
     ap.add_argument("--epochs",type=int,default=200)
     ap.add_argument("--patience",type=int,default=20,help="Stop after this many epochs without validation improvement.")
+    ap.add_argument("--telemetry-log",type=Path,default=None,help="Append live epoch events to a local JSONL file.")
     ap.add_argument("--seed",type=int,default=42)
     ap.add_argument("--trials",type=int,default=5)
     ap.add_argument("--init-model",type=Path,default=None,
@@ -632,13 +638,33 @@ def main():
     initial_params,warm_started=warm_start_parameters(
         previous_model,mean,scale,target_names,args.seed
     )
+    telemetry_path=args.telemetry_log or (Path(os.environ["TELEMETRY_LOG"]) if os.environ.get("TELEMETRY_LOG") else None)
+    run_id=os.environ.get("GITHUB_RUN_ID","")
+    run_attempt=int(os.environ.get("GITHUB_RUN_ATTEMPT","1"))
+    def emit_live(event, **values):
+        if telemetry_path is None:
+            return
+        record={"event":event,"run_id":run_id,"run_attempt":run_attempt,
+                "run_url":(os.environ.get("GITHUB_SERVER_URL","https://github.com")+"/"+
+                    os.environ.get("GITHUB_REPOSITORY","")+"/actions/runs/"+run_id) if run_id else None,
+                "timestamp":datetime.now(timezone.utc).isoformat(),**values}
+        telemetry_path.parent.mkdir(parents=True,exist_ok=True)
+        with telemetry_path.open("a",encoding="utf-8") as stream:
+            stream.write(json.dumps(record,ensure_ascii=False)+"\\n")
+            stream.flush()
+    emit_live("started",total_epochs=args.epochs,trials=args.trials,
+              replay_count=counts.get("matched_replays",0),segment_count=counts.get("segments",0),
+              warm_started=warm_started,player_disjoint=player_disjoint)
     trials=[]
     for trial in range(args.trials):
         trial_seed=args.seed+trial
         trial_params,trial_epoch,trial_loss,trial_history=train(
             x["train"],y["train"],masks["train"],
             x["validation"],y["validation"],masks["validation"],
-            args.epochs,trial_seed,initial_params=initial_params,patience=args.patience
+            args.epochs,trial_seed,initial_params=initial_params,patience=args.patience,
+            on_epoch=lambda record, trial_index=trial+1: emit_live("epoch",trial=trial_index,
+                epoch=record["epoch"],total_epochs=args.epochs,train_loss=record["train_loss"],
+                validation_loss=record["validation_loss"])
         )
         trials.append((trial_loss,trial_seed,trial_params,trial_epoch,trial_history))
     val_loss,selected_seed,params,epoch,epoch_history=min(trials,key=lambda item:item[0])
@@ -696,6 +722,10 @@ def main():
     seg.parent.mkdir(parents=True,exist_ok=True)
     with seg.open("w",encoding="utf-8") as f:
         for s in samples: f.write(json.dumps({k:v for k,v in s.items() if k!="group"},ensure_ascii=False)+"\n")
+    emit_live("completed",trial=args.trials,epoch=len(epoch_history),total_epochs=args.epochs,
+              best_epoch=epoch,validation_loss=val_loss,replay_count=counts.get("matched_replays",0),
+              segment_count=counts.get("segments",0),warm_started=warm_started,
+              player_disjoint=player_disjoint,metrics=report,status="trained")
     print(json.dumps({"output":str(output),"segments_output":str(seg),"dataset":counts,
       "groups":len(groups),"player_disjoint":player_disjoint,
       "splits":{n:{"segments":len(splits[n]),"replays":len({s["replay_id"] for s in splits[n]})} for n in splits},
