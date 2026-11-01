@@ -5,60 +5,72 @@
   "min_relative_improvement_percent": 1.0,
   "player_disjoint": true,
   "dataset": {
-    "matched_replays": 227,
-    "segments": 2984,
+    "matched_replays": 281,
+    "segments": 3667,
     "skipped": 0,
-    "standard_segments": 1980,
-    "mania_segments": 1004
+    "standard_segments": 2267,
+    "mania_segments": 1400
   },
-  "paired_test_segments": 283,
+  "paired_test_segments": 577,
   "compared_heads": {
     "timing_abs_median_ms": {
       "kind": "new_head_baseline",
-      "test_segments": 283,
-      "candidate_mae": 6.615569,
-      "baseline_mae": 5.860424,
-      "required_max_mae": 5.80182,
-      "relative_improvement_percent": -12.8855,
-      "accepted": false
+      "test_segments": 577,
+      "candidate_mae": 6.060339,
+      "baseline_mae": 7.384749,
+      "required_max_mae": 7.310901,
+      "relative_improvement_percent": 17.9344,
+      "accepted": true
     },
     "timing_offset_std_ms": {
       "kind": "incumbent_comparison",
-      "test_segments": 283,
-      "incumbent_mae": 9.940084,
-      "candidate_mae": 9.268522,
-      "required_max_mae": 9.840683,
-      "relative_improvement_percent": 6.7561,
+      "test_segments": 577,
+      "incumbent_mae": 9.449245,
+      "candidate_mae": 8.858166,
+      "required_max_mae": 9.354753,
+      "relative_improvement_percent": 6.2553,
       "accepted": true
     },
-    "miss_rate": {
+    "timing_bias_ms": {
       "kind": "new_head_baseline",
-      "test_segments": 283,
-      "candidate_mae": 0.035652,
-      "baseline_mae": 0.012147,
-      "required_max_mae": 0.012025,
-      "relative_improvement_percent": -193.5092,
+      "test_segments": 577,
+      "candidate_mae": 7.24851,
+      "baseline_mae": 7.062901,
+      "required_max_mae": 6.992272,
+      "relative_improvement_percent": -2.6279,
       "accepted": false
+    },
+    "early_ratio": {
+      "kind": "new_head_baseline",
+      "test_segments": 577,
+      "candidate_mae": 0.11754,
+      "baseline_mae": 0.133405,
+      "required_max_mae": 0.132071,
+      "relative_improvement_percent": 11.8924,
+      "accepted": true
     },
     "hold_release_abs_median_ms": {
       "kind": "incumbent_comparison",
-      "test_segments": 108,
-      "incumbent_mae": 20.372243,
-      "candidate_mae": 22.812489,
-      "required_max_mae": 20.16852,
-      "relative_improvement_percent": -11.9783,
-      "accepted": false
+      "test_segments": 197,
+      "incumbent_mae": 23.823163,
+      "candidate_mae": 15.381347,
+      "required_max_mae": 23.584931,
+      "relative_improvement_percent": 35.4353,
+      "accepted": true
     }
   },
   "accepted_candidate_heads": [
-    "timing_offset_std_ms"
-  ],
-  "preserved_incumbent_heads": [
+    "timing_abs_median_ms",
+    "timing_offset_std_ms",
+    "early_ratio",
     "hold_release_abs_median_ms"
   ],
+  "preserved_incumbent_heads": [],
   "promotion_allowed": true,
   "composite_heads": {
-    "hold_release_abs_median_ms": "incumbent",
-    "timing_offset_std_ms": "candidate"
+    "hold_release_abs_median_ms": "candidate",
+    "timing_offset_std_ms": "candidate",
+    "timing_abs_median_ms": "candidate",
+    "early_ratio": "candidate"
   }
 }
