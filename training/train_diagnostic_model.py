@@ -457,14 +457,28 @@ def predict_report(event, match, beatmap, model):
         if result is None or len(local_rows)<5:
             continue
         vector,radius,_=result
-        h,z=forward(((np.asarray(vector)-mean)/scale)[None,:],weights)
         estimates={}
-        for j,name in enumerate(TARGETS):
-            if name not in active: continue
-            if event.get("mode")=="standard" and name.startswith("hold_release_"): continue
-            if event.get("mode")=="mania" and name=="aim_error_radius_ratio": continue
-            lo,hi=model["target_ranges"][name]
-            estimates[name]=round(float(np.clip(z[0,j],0,1))*(hi-lo)+lo,3)
+        head_models=model.get("head_models") or {}
+        if head_models:
+            for name in active:
+                if name not in head_models: continue
+                if event.get("mode")=="standard" and name.startswith("hold_release_"): continue
+                if event.get("mode")=="mania" and name=="aim_error_radius_ratio": continue
+                head=head_models[name]
+                hm=np.asarray(head["normalization"]["feature_mean"],dtype=float)
+                hs=np.asarray(head["normalization"]["feature_scale"],dtype=float)
+                hw={k:np.asarray(v,dtype=float) for k,v in head["weights"].items()}
+                _,hz=forward(((np.asarray(vector)-hm)/hs)[None,:],hw)
+                lo,hi=model["target_ranges"][name]
+                estimates[name]=round(float(np.clip(hz[0,0],0,1))*(hi-lo)+lo,3)
+        else:
+            h,z=forward(((np.asarray(vector)-mean)/scale)[None,:],weights)
+            for j,name in enumerate(TARGETS):
+                if name not in active: continue
+                if event.get("mode")=="standard" and name.startswith("hold_release_"): continue
+                if event.get("mode")=="mania" and name=="aim_error_radius_ratio": continue
+                lo,hi=model["target_ranges"][name]
+                estimates[name]=round(float(np.clip(z[0,j],0,1))*(hi-lo)+lo,3)
         measured=target_vector(local_rows,radius)
         advice=[]
         bias=measured.get("timing_bias_ms")
@@ -561,18 +575,32 @@ def main():
         )
         trials.append((trial_loss,trial_seed,trial_params,trial_epoch))
     val_loss,selected_seed,params,epoch=min(trials,key=lambda item:item[0])
-    _,pred=forward(x["test"],params); report={}; active=[]
+    # Select heads using validation only. The test split remains untouched
+    # until the independent promotion quality gate evaluates the candidate.
+    _,val_pred=forward(x["validation"],params)
+    _,pred=forward(x["test"],params)
+    report={}; validation_report={}; active=[]
     for j,t in enumerate(target_names):
+        val_mask=masks["validation"][:,j]>0
+        val_actual=y["validation"][val_mask,j]
+        val_estimate=np.clip(val_pred[val_mask,j],0,1)
+        train_values=y["train"][masks["train"][:,j]>0,j]
+        val_baseline=np.full(len(val_actual),float(np.median(train_values)))
+        lo,hi=RANGES[t]
+        val_mae=float(np.mean(np.abs(val_estimate-val_actual)))*(hi-lo)
+        val_base=float(np.mean(np.abs(val_baseline-val_actual)))*(hi-lo)
+        validation_report[t]={"segments":int(val_mask.sum()),"mae":round(val_mae,4),
+                              "baseline_mae":round(val_base,4),"beats_baseline":val_mae<val_base}
+        if val_mae < val_base:
+            active.append(t)
         mask=masks["test"][:,j]>0
         actual=y["test"][mask,j]
         estimate=np.clip(pred[mask,j],0,1)
-        train_values=y["train"][masks["train"][:,j]>0,j]
         baseline=np.full(len(actual),float(np.median(train_values)))
-        lo,hi=RANGES[t]
         mae=float(np.mean(np.abs(estimate-actual)))*(hi-lo)
         base=float(np.mean(np.abs(baseline-actual)))*(hi-lo)
-        report[t]={"test_segments":int(mask.sum()),"mae":round(mae,4),"baseline_mae":round(base,4),"beats_baseline":mae<base}
-        if mae<base: active.append(t)
+        report[t]={"test_segments":int(mask.sum()),"mae":round(mae,4),
+                   "baseline_mae":round(base,4),"beats_baseline":mae<base}
     print(json.dumps({"diagnostic_dataset":counts,"groups":len(groups),"player_disjoint":player_disjoint,"skipped_targets":skipped_targets,"target_label_groups":{t:sum(1 for g in groups if any(s["group"]==g and s["targets"].get(t) is not None for s in samples)) for t in all_target_names},"splits":{n:{"segments":len(splits[n]),"replays":len({s["replay_id"] for s in splits[n]})} for n in splits},"target_metrics":report},ensure_ascii=False,indent=2))
     # Export only if at least one target head beats the train-median baseline.
     # Inference exposes only these validated heads; weak heads remain diagnostic
@@ -592,7 +620,7 @@ def main():
       "training":{"seed":selected_seed,"trials":args.trials,"best_epoch":epoch,"validation_loss":val_loss,
         "segment_counts":{n:len(splits[n]) for n in splits},
         "replay_counts":{n:len({s["replay_id"] for s in splits[n]}) for n in splits},
-        "player_disjoint":player_disjoint,"objective_test_metrics":report,
+        "player_disjoint":player_disjoint,"validation_head_selection":validation_report,"objective_test_metrics":report,
         "limitations":["Candidate model must pass the paired held-out incumbent quality gate before promotion.",
           "Targets are measured replay outcomes, not expert skill ratings.",
           "Recommendations must distinguish measured evidence from model estimates.",
