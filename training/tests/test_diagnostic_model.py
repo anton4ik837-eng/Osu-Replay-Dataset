@@ -77,6 +77,13 @@ class DiagnosticModelTests(unittest.TestCase):
         self.assertEqual(result["mixed_or_inconclusive"], ["timing_abs_median_ms"])
 
 
+    def test_inference_uses_only_baseline_winning_heads(self):
+        legacy = {"target_names": list(dm.TARGETS), "baseline_wins": ["hold_release_abs_median_ms"]}
+        self.assertEqual(dm.active_target_names(legacy), ["hold_release_abs_median_ms"])
+        current = {"target_names": list(dm.TARGETS), "baseline_wins": ["miss_rate"],
+                   "active_target_names": ["timing_abs_median_ms"]}
+        self.assertEqual(dm.active_target_names(current), ["timing_abs_median_ms"])
+
     def test_targets_are_objective_and_mode_aware(self):
         rows = [
             {"miss": False, "offset_ms": -20, "aim_error_px": 10,
