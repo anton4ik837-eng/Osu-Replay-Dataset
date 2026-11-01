@@ -308,6 +308,7 @@ async function oauthStart(env) {
   return new Response(null,{status:302,headers});
 }
 async function oauthCallback(request, env) {
+  if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET || !env.DB) return new Response("GitHub OAuth is not configured.",{status:503});
   const url=new URL(request.url), state=url.searchParams.get("state")||"", code=url.searchParams.get("code")||"";
   const cookie=(request.headers.get("Cookie")||"").split(";").map(x=>x.trim()).find(x=>x.startsWith("osu_oauth_state="))?.slice(16)||"";
   const clear="osu_oauth_state=; HttpOnly; Secure; SameSite=Lax; Path=/auth/github/callback; Max-Age=0";
@@ -342,7 +343,8 @@ async function authMe(request,env) {
   return json(s?{authenticated:true,login:s.login,is_admin:s.login.toLowerCase()===OWNER}:{authenticated:false},s?200:401);
 }
 async function dispatchTraining(request,env) {
-  const s=await readSession(request,env.SESSION_SECRET||"");
+  if (!env.SESSION_SECRET) return json({error:"SESSION_SECRET is not configured"},503);
+  const s=await readSession(request,env.SESSION_SECRET);
   if (!s || s.login.toLowerCase()!==OWNER) return json({error:"Admin access required"},403);
   if (!env.GITHUB_ACTIONS_TOKEN) return json({error:"GITHUB_ACTIONS_TOKEN is not configured"},503);
   let b; try {b=await request.json()} catch {return json({error:"Invalid JSON"},400)}
@@ -357,7 +359,8 @@ async function dispatchTraining(request,env) {
   if(response.status!==204) return json({error:"GitHub workflow dispatch failed",status:response.status,detail:(await response.text()).slice(0,500)},502);
   return json({ok:true,message:"Training workflow dispatched"});
 }
-\nexport default {
+
+export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/auth/github/start") return oauthStart(env);
