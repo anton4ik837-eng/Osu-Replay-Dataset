@@ -138,3 +138,29 @@ class DiagnosticModelTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_optimizer_learns_synthetic_regression(self):
+        rng = np.random.default_rng(7)
+        x = rng.normal(size=(240, 6))
+        xv = rng.normal(size=(80, 6))
+        y = (0.5 + 0.2 * np.tanh(x[:, 0] - 0.5 * x[:, 1]))[:, None]
+        yv = (0.5 + 0.2 * np.tanh(xv[:, 0] - 0.5 * xv[:, 1]))[:, None]
+        mask = np.ones_like(y)
+        maskv = np.ones_like(yv)
+        initial = {
+            "w1": rng.normal(0, 0.08, size=(6, 16)),
+            "b1": np.zeros(16),
+            "w2": rng.normal(0, 0.08, size=(16, 1)),
+            "b2": np.zeros(1),
+        }
+        _, before = dm.forward(xv, initial)
+        initial_loss = float(np.mean((before - yv) ** 2))
+        params, best_epoch, best_loss, history = dm.train(
+            x, y, mask, xv, yv, maskv, epochs=240, seed=11,
+            hidden=16, initial_params=initial, patience=60
+        )
+        self.assertGreater(best_epoch, 0)
+        self.assertLess(best_loss, initial_loss)
+        self.assertTrue(np.isfinite(best_loss))
+        self.assertGreater(len(history), 0)
+
