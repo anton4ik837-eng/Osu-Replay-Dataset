@@ -136,9 +136,6 @@ class DiagnosticModelTests(unittest.TestCase):
         self.assertAlmostEqual(targets["hold_release_miss_rate"], .5)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
     def test_optimizer_learns_synthetic_regression(self):
         rng = np.random.default_rng(7)
         x = rng.normal(size=(240, 6))
@@ -164,3 +161,5 @@ if __name__ == "__main__":
         self.assertTrue(np.isfinite(best_loss))
         self.assertGreater(len(history), 0)
 
+if __name__ == "__main__":
+    unittest.main()
