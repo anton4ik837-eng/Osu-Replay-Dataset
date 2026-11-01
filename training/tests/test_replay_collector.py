@@ -36,13 +36,23 @@ class ReplayCollectorTests(unittest.TestCase):
         self.assertEqual(collector.MODES["osu"], ("standard", "std_", 0))
         self.assertEqual(collector.MODES["mania"], ("mania", "mania_", 3))
 
-    def test_safe_download_uses_generic_score_endpoint(self):
+    def test_safe_download_uses_generic_endpoint_for_lazer_score(self):
         from unittest.mock import patch
         with patch.object(collector, "request", return_value=b"replay") as mocked:
             payload = collector.safe_download("123456", "mania", "token")
         self.assertEqual(payload, b"replay")
         mocked.assert_called_once_with(
             "https://osu.ppy.sh/api/v2/scores/123456/download",
+            token="token", binary=True,
+        )
+
+    def test_safe_download_uses_legacy_id_with_ruleset_for_stable_score(self):
+        from unittest.mock import patch
+        with patch.object(collector, "request", return_value=b"replay") as mocked:
+            payload = collector.safe_download("9001", "mania", "token", legacy_score_id="8001")
+        self.assertEqual(payload, b"replay")
+        mocked.assert_called_once_with(
+            "https://osu.ppy.sh/api/v2/scores/mania/8001/download",
             token="token", binary=True,
         )
 
