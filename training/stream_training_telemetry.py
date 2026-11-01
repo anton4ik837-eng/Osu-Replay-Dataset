@@ -44,7 +44,10 @@ def main() -> int:
         if args.log.exists():
             with args.log.open("r", encoding="utf-8") as stream:
                 stream.seek(offset)
-                for line in stream:
+                while True:
+                    line = stream.readline()
+                    if not line:
+                        break
                     offset = stream.tell()
                     try:
                         payload = json.loads(line)
