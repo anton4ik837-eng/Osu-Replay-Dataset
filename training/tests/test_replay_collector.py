@@ -32,7 +32,7 @@ class ReplayCollectorTests(unittest.TestCase):
 
     def test_extractor_filename_contract_accepts_all_repository_formats(self):
         import re
-        pattern = re.compile(r"^(?:std_|mania_)(?:\\d{6}|[a-f0-9]{32}|\\d{6}_[a-f0-9]{12})$", re.I)
+        pattern = re.compile(r"^(?:std_|mania_)(?:\d{6}|[a-f0-9]{32}|\d{6}_[a-f0-9]{12})$", re.I)
         for name in (
             "std_000001", "mania_000081",
             "std_" + "a1" * 16, "mania_" + "b2" * 16,
