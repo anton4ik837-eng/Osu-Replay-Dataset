@@ -111,12 +111,14 @@ def get_scores(user_id, mode, score_type, token, limit):
     return request(url, token=token, api_version="20220705")
 
 
-def safe_download(score_id, mode, token):
-    # The ruleset-qualified route supports legacy score identifiers.
-    # The public score download endpoint accepts the score ID directly and
-    # avoids ruleset mismatches between legacy and lazer score records.
-    return request(f"{API}/scores/{urllib.parse.quote(str(score_id), safe='')}/download",
-                   token=token, binary=True)
+def safe_download(score_id, mode, token, legacy_score_id=None):
+    # Stable scores expose a separate legacy_score_id. The ruleset-qualified
+    # endpoint must receive that ID; lazer scores use their regular score ID.
+    if legacy_score_id:
+        url = f"{API}/scores/{mode}/{urllib.parse.quote(str(legacy_score_id), safe='')}/download"
+    else:
+        url = f"{API}/scores/{urllib.parse.quote(str(score_id), safe='')}/download"
+    return request(url, token=token, binary=True)
 
 
 def next_id(directory, prefix):
@@ -225,11 +227,12 @@ def main():
                     continue
                 for score in scores if isinstance(scores, list) else []:
                     sid = str(score.get("id", ""))
+                    legacy_sid = str(score.get("legacy_score_id") or "")
                     if (not sid or sid in seen_scores
                             or unavailable_until.get(sid, 0) > int(time.time())
                             or not score.get("has_replay", False)):
                         continue
-                    candidates.append((sid, mode, score_type, player["user_id"]))
+                    candidates.append((sid, mode, score_type, player["user_id"], legacy_sid))
                 time.sleep(max(0.5, args.delay))
             if rate_limited:
                 break
@@ -248,14 +251,14 @@ def main():
     }, indent=2))
 
     if not args.download:
-        for sid, mode, source, user_id in candidates[:50]:
+        for sid, mode, source, user_id, legacy_sid in candidates[:50]:
             print(f"CANDIDATE score={sid} mode={mode} source={source}")
         print("Dry run only. Re-run with --download after reviewing the candidate count.")
         return
 
     downloaded = download_attempts = duplicates = unavailable = failures = 0
     manifest = []
-    for sid, mode, source, user_id in candidates:
+    for sid, mode, source, user_id, legacy_sid in candidates:
         # Enforce the cap on actual replay-download requests, not only on
         # successfully saved unique files. Duplicate payloads and 404s count.
         if download_attempts >= args.max_downloads:
@@ -264,8 +267,8 @@ def main():
         folder, prefix, mode_byte = MODES[mode]
         try:
             download_attempts += 1
-            print(f"DOWNLOAD_START {download_attempts}/{args.max_downloads} score={sid} mode={mode} user_id={user_id}", flush=True)
-            payload = safe_download(sid, mode, token)
+            print(f"DOWNLOAD_START {download_attempts}/{args.max_downloads} score={sid} legacy_score_id={legacy_sid or '-'} mode={mode} user_id={user_id}", flush=True)
+            payload = safe_download(sid, mode, token, legacy_score_id=legacy_sid or None)
             if len(payload) < 16 or payload[0] != mode_byte:
                 raise ValueError("Downloaded file is empty, truncated, or has wrong mode byte")
             digest = hashlib.sha256(payload).hexdigest()
