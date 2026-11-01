@@ -88,6 +88,7 @@ jobs:
           TELEMETRY_INGEST_TOKEN: ${{ secrets.TELEMETRY_INGEST_TOKEN }}
           RUN_STARTED_AT: ${{ steps.publish-run.outputs.run_started_at }}
           RUN_FINISHED_AT: ${{ steps.publish-run.outputs.run_finished_at }}
+          PUBLISHED_RUN_ID: ${{ steps.publish-run.outputs.run_id }}
         run: |
           python - <<'PY'
           import json, os, urllib.request, urllib.error
@@ -95,9 +96,17 @@ jobs:
               saved = json.load(stream)
           latest = saved.get('latest') or {}
           history = latest.get('epoch_history') or []
+          published_run_id = os.environ.get('PUBLISHED_RUN_ID', '')
+          latest_run_id = str(latest.get('run_id') or '')
+          if not latest_run_id or latest_run_id != published_run_id:
+              raise SystemExit(f'Refusing to mix timestamps: telemetry run {latest_run_id!r} does not match GitHub run {published_run_id!r}.')
+          started_at = os.environ.get('RUN_STARTED_AT') or latest.get('started_at')
+          finished_at = os.environ.get('RUN_FINISHED_AT') or latest.get('finished_at')
+          if not started_at or not finished_at or finished_at < started_at:
+              raise SystemExit(f'Invalid run timestamps for {latest_run_id}: started_at={started_at!r}, finished_at={finished_at!r}.')
           if not history:
               raise SystemExit('No saved epoch history found; refusing to publish empty chart data.')
-          payload = {'event':'completed','run_id':str(latest.get('run_id') or ''),'run_attempt':int(latest.get('run_attempt') or 1),'trial':1,'cycle':latest.get('cycle'),'epoch':latest.get('epoch'),'total_epochs':latest.get('total_epochs'),'best_epoch':latest.get('best_epoch'),'train_loss':history[-1].get('train_loss'),'validation_loss':latest.get('validation_loss'),'started_at':latest.get('started_at') or os.environ.get('RUN_STARTED_AT') or None,'finished_at':latest.get('finished_at') or os.environ.get('RUN_FINISHED_AT') or None,'run_url':latest.get('run_url'),'replay_count':latest.get('replay_count'),'segment_count':latest.get('segment_count'),'warm_started':latest.get('warm_started'),'epoch_history':history}
+          payload = {'event':'completed','run_id':str(latest.get('run_id') or ''),'run_attempt':int(latest.get('run_attempt') or 1),'trial':1,'cycle':latest.get('cycle'),'epoch':latest.get('epoch'),'total_epochs':latest.get('total_epochs'),'best_epoch':latest.get('best_epoch'),'train_loss':history[-1].get('train_loss'),'validation_loss':latest.get('validation_loss'),'started_at':started_at,'finished_at':finished_at,'run_url':latest.get('run_url'),'replay_count':latest.get('replay_count'),'segment_count':latest.get('segment_count'),'warm_started':latest.get('warm_started'),'epoch_history':history}
           request = urllib.request.Request(
               os.environ['TELEMETRY_URL'].rstrip('/') + '/api/telemetry',
               data=json.dumps(payload).encode(),
