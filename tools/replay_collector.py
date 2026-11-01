@@ -280,8 +280,14 @@ def main():
             directory = Path("replays") / folder
             directory.mkdir(parents=True, exist_ok=True)
             number = next_id(directory, prefix)
-            destination = directory / f"{prefix}{number:06d}.osr"
-            # Exclusive creation prevents overwriting if another collector runs concurrently.
+            # Other ingestion services also allocate sequential six-digit names.
+            # Add the replay digest so independent writers cannot collide even
+            # when they choose the same next number from slightly stale trees.
+            destination = directory / f"{prefix}{number:06d}_{digest[:12]}.osr"
+            if destination.exists():
+                duplicates += 1
+                continue
+            # Exclusive creation is a final guard against a concurrent writer.
             with destination.open("xb") as stream:
                 stream.write(payload)
             seen_hashes.add(digest)
