@@ -11,6 +11,11 @@ from pathlib import Path
 
 import numpy as np
 
+try:
+    from .replay_ids import is_valid_replay_id
+except ImportError:  # Direct script execution from the training directory.
+    from replay_ids import is_valid_replay_id
+
 FEATURE_NAMES = [
     "x_norm", "y_norm", "coordinate_present", "interval_log",
     "dx_norm", "dy_norm", "speed_log",
@@ -116,8 +121,10 @@ def score_result(event):
 
 def load_event(path):
     event = json.loads(path.read_text(encoding="utf-8"))
-    if event.get("replay_id") != path.stem:
-        raise ValueError(f"{path}: replay ID mismatch.")
+    replay_id = event.get("replay_id")
+    mode = event.get("mode")
+    if replay_id != path.stem or not is_valid_replay_id(replay_id, mode):
+        raise ValueError(f"{path}: replay ID or filename format is invalid.")
     return event
 
 
