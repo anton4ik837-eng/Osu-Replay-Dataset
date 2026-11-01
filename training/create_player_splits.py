@@ -5,6 +5,11 @@ import hashlib
 import json
 from pathlib import Path
 
+try:
+    from .replay_ids import is_valid_replay_id
+except ImportError:
+    from replay_ids import is_valid_replay_id
+
 RATIOS = {"train": 0.70, "validation": 0.15, "test": 0.15}
 
 
@@ -19,10 +24,22 @@ def load_player_groups(root: Path):
     )
     if not ids:
         raise ValueError("No replay IDs have features, labels, and extracted events.")
+    ids = [
+        replay_id for replay_id in ids
+        if is_valid_replay_id(
+            replay_id,
+            json.loads((event_dir / f"{replay_id}.json").read_text(encoding="utf-8")).get("mode"),
+        )
+    ]
+
+    if not ids:
+        raise ValueError("No correctly named replay IDs have features, labels, and extracted events.")
 
     groups = {}
     for replay_id in ids:
         event = json.loads((event_dir / f"{replay_id}.json").read_text(encoding="utf-8"))
+        if event.get("replay_id") != replay_id or not is_valid_replay_id(replay_id, event.get("mode")):
+            continue
         group = event.get("player_group")
         if not isinstance(group, str) or not group.strip():
             # Unknown players are isolated by replay ID; never block training.
