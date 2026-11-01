@@ -602,10 +602,8 @@ def main():
         base=float(np.mean(np.abs(baseline-actual)))*(hi-lo)
         report[t]={"test_segments":int(mask.sum()),"mae":round(mae,4),
                    "baseline_mae":round(base,4),"beats_baseline":mae<base}
-    print(json.dumps({"diagnostic_dataset":counts,"groups":len(groups),"player_disjoint":player_disjoint,"skipped_targets":skipped_targets,"target_label_groups":{t:sum(1 for g in groups if any(s["group"]==g and s["targets"].get(t) is not None for s in samples)) for t in all_target_names},"splits":{n:{"segments":len(splits[n]),"replays":len({s["replay_id"] for s in splits[n]})} for n in splits},"target_metrics":report},ensure_ascii=False,indent=2))
-    # Always export the training result, even when validation rejects every head.
-    # The quality gate will preserve the incumbent and reject promotion; this keeps
-    # the run auditable without exposing unvalidated predictions at inference time.
+    # Keep all eligible heads in this isolated research model. Metrics are reported
+    # for audit and future retraining comparisons, not used as a first-run gate.
     output=args.output if args.output.is_absolute() else root/args.output
     output.parent.mkdir(parents=True,exist_ok=True)
     payload={
@@ -643,7 +641,7 @@ def main():
       "note":"No first-run improvement over the champion is required. These metrics establish the independent model baseline."}
     report_path=args.report_output if args.report_output.is_absolute() else root/args.report_output
     report_path.parent.mkdir(parents=True,exist_ok=True)
-    report_path.write_text(json.dumps(run_report,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
+    report_path.write_text(json.dumps(run_report,ensure_ascii=False,indent=2) + chr(10), encoding="utf-8")
     print(json.dumps({"output":str(output),"segments_output":str(seg),"report_output":str(report_path),**run_report},ensure_ascii=False,indent=2))
 
 
