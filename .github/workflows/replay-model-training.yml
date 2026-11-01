@@ -180,6 +180,14 @@ jobs:
           set -euo pipefail
           TELEMETRY_LOG="$RUNNER_TEMP/osu-training-telemetry.jsonl"
           export TELEMETRY_LOG
+          TRAINING_CYCLE="$(python - <<'PY'
+          import json, pathlib
+          path = pathlib.Path("models/replay-diagnostic-training-state.json")
+          state = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+          print(int(state.get("training_cycles", 0)) + 1)
+          PY
+          )"
+          export TRAINING_CYCLE
           python training/stream_training_telemetry.py --log "$TELEMETRY_LOG" --url "$TELEMETRY_URL" &
           UPLOADER_PID=$!
           finish_telemetry() {
@@ -202,7 +210,7 @@ jobs:
           PY
             fi
             wait "$UPLOADER_PID" || true
-            return "$result"
+            exit "$result"
           }
           trap finish_telemetry EXIT
 
