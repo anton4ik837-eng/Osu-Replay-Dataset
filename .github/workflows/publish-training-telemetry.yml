@@ -180,12 +180,26 @@ jobs:
           }).then(async response => {
             const body = await response.text();
             console.log("Telemetry backfill:", response.status, body);
-            if (!response.ok) process.exitCode = 1;
+            if (!response.ok) { process.exitCode = 1; return; }
+            const read = await fetch(process.env.TELEMETRY_READ_URL);
+            const data = await read.json();
+            if (!read.ok) throw new Error("Telemetry read failed: HTTP " + read.status);
+            if (!data.latest || String(data.latest.run_id) !== String(payload.run_id))
+              throw new Error("Telemetry read returned a different run.");
+            if (data.latest.parameter_count == null || data.latest.raw_replay_files == null)
+              throw new Error("Telemetry was stored, but expanded model metrics are missing.");
+            console.log("Verified telemetry read:", JSON.stringify({
+              run_id: data.latest.run_id,
+              parameter_count: data.latest.parameter_count,
+              raw_replay_files: data.latest.raw_replay_files,
+              feature_count: data.latest.feature_count
+            }));
           }).catch(error => { console.error(String(error)); process.exitCode = 1; });
           """
           env = dict(os.environ)
           env["TELEMETRY_POST_URL"] = os.environ["TELEMETRY_URL"].rstrip("/") + "/api/workflow"
           env["TELEMETRY_POST_TOKEN"] = token
+          env["TELEMETRY_READ_URL"] = os.environ["TELEMETRY_URL"].rstrip("/") + "/api/telemetry?ts=" + str(__import__("time").time_ns())
           result = subprocess.run(["node", "-e", script], input=json.dumps(payload), text=True,
                                   capture_output=True, env=env, timeout=30)
           print(result.stdout)
