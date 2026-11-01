@@ -150,7 +150,7 @@ def build_index(root, encoder_path, output):
         raise ValueError("No parsed replay events found.")
     payload = {
         "index_name": "Replay Lab neural behaviour index",
-        "index_version": "0.1.0",
+        "index_version": "0.2.0",
         "model_type": "unsupervised_replay_similarity",
         "skill_scorer": False,
         "encoder_model_version": model.get("model_version"),
