@@ -75,7 +75,13 @@ jobs:
           git add processed/events/
           if ! git diff --cached --quiet; then
             git commit -m "Extract replay frame events"
-            git push
+            for attempt in 1 2 3 4 5; do
+              if git push origin HEAD:main; then exit 0; fi
+              echo "Push raced with another workflow; rebasing and retrying ($attempt/5)."
+              git pull --rebase --autostash origin main
+            done
+            echo "ERROR: could not push extracted events after 5 attempts."
+            exit 1
           else
             echo "No new or changed replay event files."
           fi
@@ -107,7 +113,13 @@ jobs:
           git add processed/beatmaps/ processed/matched/
           if ! git diff --cached --quiet; then
             git commit -m "Join replays to exact beatmap data"
-            git push
+            for attempt in 1 2 3 4 5; do
+              if git push origin HEAD:main; then exit 0; fi
+              echo "Push raced with another workflow; rebasing and retrying ($attempt/5)."
+              git pull --rebase --autostash origin main
+            done
+            echo "ERROR: could not push beatmap joins after 5 attempts."
+            exit 1
           else
             echo "No new exact beatmap joins."
           fi
@@ -242,7 +254,13 @@ jobs:
           if [ -f metadata/beatmap_lookup.json ]; then git add metadata/beatmap_lookup.json; fi
           if ! git diff --cached --quiet; then
             git commit -m "Archive replay model training checkpoint"
-            git push
+            for attempt in 1 2 3 4 5; do
+              if git push origin HEAD:main; then exit 0; fi
+              echo "Push raced with another workflow; rebasing and retrying ($attempt/5)."
+              git pull --rebase --autostash origin main
+            done
+            echo "ERROR: could not push model checkpoint after 5 attempts."
+            exit 1
           else
             echo "No new model checkpoint or model artifacts to commit."
           fi
