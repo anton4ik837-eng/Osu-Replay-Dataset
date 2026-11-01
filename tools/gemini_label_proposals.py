@@ -123,11 +123,24 @@ def build_packet(matched, beatmap):
     for key in packet["pattern_runs"]:
         packet["pattern_runs"][key] = packet["pattern_runs"][key][:40]
     packet["sections_8s"] = packet["sections_8s"][:50]
+    map_objects = beatmap.get("objects") or []
+    gaps = [float(b["time"]) - float(a["time"]) for a, b in zip(map_objects, map_objects[1:])
+            if isinstance(a.get("time"), (int, float)) and isinstance(b.get("time"), (int, float))
+            and float(b["time"]) > float(a["time"])]
+    position_cells = {(int(float(o.get("x", 0)) // 32), int(float(o.get("y", 0)) // 32))
+                      for o in map_objects if isinstance(o.get("x"), (int, float))
+                      and isinstance(o.get("y"), (int, float))}
+    packet["map_patterns"] = {
+        "object_count": len(map_objects),
+        "distinct_spacing_buckets": len({int(g // 25) for g in gaps}),
+        "distinct_position_cells": len(position_cells),
+        "median_inter_object_gap_ms": median(gaps),
+    }
     packet["skill_eligibility"] = {
         "timing_level": len(valid) >= 30,
         "rhythm_stability": len(valid) >= 30 and len(packet["sections_8s"]) >= 3,
         "aim_control": mode == "standard" and sum(isinstance(r.get("aim_error_px"), (int, float)) for r in valid) >= 30,
-        "reading_consistency": len(beatmap.get("objects") or []) >= 30,
+        "reading_consistency": len(map_objects) >= 30 and len({int(g // 25) for g in gaps}) >= 3 and len(position_cells) >= 10,
         "stream_stability": len(packet["pattern_runs"]["stream_like"]) > 0,
         "burst_control": len(packet["pattern_runs"]["burst_like"]) > 0,
     }
