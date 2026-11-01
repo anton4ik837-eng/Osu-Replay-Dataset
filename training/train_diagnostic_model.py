@@ -273,35 +273,86 @@ def build_dataset(root):
 
 
 def split_groups(samples,groups,seed):
+    """Balance segment volume, mode and target-label coverage without player leakage."""
     rng=random.Random(seed)
     names=("train","validation","test")
-    total={mode:sum(s["mode"]==mode for s in samples) for mode in ("standard","mania")}
-    targets={n:{m:total[m]*ratio for m in total} for n,ratio in zip(names,(.70,.15,.15))}
-    assigned={n:[] for n in names}
-    current={n:{m:0 for m in total} for n in names}
-    entries=list(groups.items())
-    rng.shuffle(entries)
-    entries.sort(key=lambda x:-len(x[1]["ids"]))
-    for name,(group,data) in zip(names,entries[:3]):
-        assigned[name].append(group)
-        for rid in data["ids"]:
-            for s in samples:
-                if s["replay_id"]==rid: current[name][s["mode"]]+=1
-    for group,data in entries[3:]:
-        costs={}
+    ratios={"train":0.70,"validation":0.15,"test":0.15}
+    modes=("standard","mania")
+    targets=tuple(TARGETS)
+    dimensions=("segments",)+tuple(f"mode:{m}" for m in modes)+tuple(f"target:{t}" for t in targets)
+    group_vectors={}
+    group_sizes={}
+    for group,data in groups.items():
+        ids=set(data["ids"])
+        selected=[s for s in samples if s["replay_id"] in ids]
+        vector={key:0 for key in dimensions}
+        vector["segments"]=len(selected)
+        for sample in selected:
+            vector[f"mode:{sample['mode']}"]+=1
+            for target,value in sample["targets"].items():
+                if value is not None:
+                    vector[f"target:{target}"]+=1
+        group_vectors[group]=vector
+        group_sizes[group]=len(selected)
+    totals={key:sum(v[key] for v in group_vectors.values()) for key in dimensions}
+    target_counts={key:sum(1 for v in group_vectors.values() if v[key]>0)
+                   for key in dimensions if key.startswith("target:")}
+    # A target present in fewer than three independent player groups cannot
+    # be represented in all three splits; keep the limitation explicit.
+    weights={}
+    for key in dimensions:
+        if key=="segments":
+            weights[key]=0.35
+        elif key.startswith("mode:"):
+            weights[key]=0.75
+        else:
+            groups_with_labels=target_counts[key]
+            weights[key]=2.5 if groups_with_labels>=3 else 1.0
+    best=None
+    best_score=float("inf")
+    entries=list(group_vectors)
+    # Multiple deterministic restarts reduce sensitivity to player ordering.
+    for attempt in range(96):
+        order=entries[:]
+        rng.shuffle(order)
+        order.sort(key=lambda g:(
+            sum(1.0/max(target_counts[k],1) for k in dimensions
+                if k.startswith("target:") and group_vectors[g][k]>0),
+            group_sizes[g]
+        ),reverse=True)
+        assigned={name:[] for name in names}
+        current={name:{key:0 for key in dimensions} for name in names}
+        for group in order:
+            scores={}
+            for name in names:
+                score=0.0
+                for key in dimensions:
+                    expected=totals[key]*ratios[name]
+                    proposed=current[name][key]+group_vectors[group][key]
+                    score+=weights[key]*((proposed-expected)/max(expected,1.0))**2
+                # Keep splits non-empty and avoid concentrating the largest players.
+                score+=0.15*((len(assigned[name])+1)-len(entries)*ratios[name])**2/max(len(entries)*ratios[name],1.0)
+                scores[name]=score
+            chosen=min(names,key=lambda n:(scores[n],rng.random()))
+            assigned[chosen].append(group)
+            for key in dimensions:
+                current[chosen][key]+=group_vectors[group][key]
+        # Penalize target heads absent from a split when enough independent
+        # player groups exist to distribute them.
+        score=0.0
         for name in names:
-            score=0.0
-            for mode in total:
-                proposed=current[name][mode]+sum(1 for s in samples if s["replay_id"] in data["ids"] and s["mode"]==mode)
-                score+=((proposed-targets[name][mode])/max(targets[name][mode],1))**2
-            costs[name]=score
-        chosen=min(names,key=lambda n:(costs[n],rng.random()))
-        assigned[chosen].append(group)
-        for s in samples:
-            if s["replay_id"] in data["ids"]: current[chosen][s["mode"]]+=1
-    by={n:[s for s in samples if s["group"] in set(assigned[n])] for n in names}
-    owner={g:n for n,gs in assigned.items() for g in gs}
-    if len(owner)!=len(groups): raise ValueError("Group split assignment lost a group.")
+            for key in dimensions:
+                expected=totals[key]*ratios[name]
+                score+=weights[key]*((current[name][key]-expected)/max(expected,1.0))**2
+            for key,count in target_counts.items():
+                if count>=3 and current[name][key]==0:
+                    score+=12.0
+        if any(not assigned[name] for name in names):
+            score+=1e6
+        if score<best_score:
+            best_score=score
+            best=assigned
+    by={name:[s for s in samples if s["group"] in set(best[name])] for name in names}
     player_disjoint=all(bool(g) and not g.startswith("std_") and not g.startswith("mania_") for g in groups)
     return by,player_disjoint
 
@@ -518,7 +569,7 @@ def main():
         base=float(np.mean(np.abs(baseline-actual)))*(hi-lo)
         report[t]={"test_segments":int(mask.sum()),"mae":round(mae,4),"baseline_mae":round(base,4),"beats_baseline":mae<base}
         if mae<base: active.append(t)
-    print(json.dumps({"diagnostic_dataset":counts,"groups":len(groups),"player_disjoint":player_disjoint,"splits":{n:{"segments":len(splits[n]),"replays":len({s["replay_id"] for s in splits[n]})} for n in splits},"target_metrics":report},ensure_ascii=False,indent=2))
+    print(json.dumps({"diagnostic_dataset":counts,"groups":len(groups),"player_disjoint":player_disjoint,"skipped_targets":skipped_targets,"target_label_groups":{t:sum(1 for g in groups if any(s["group"]==g and s["targets"].get(t) is not None for s in samples)) for t in all_target_names},"splits":{n:{"segments":len(splits[n]),"replays":len({s["replay_id"] for s in splits[n]})} for n in splits},"target_metrics":report},ensure_ascii=False,indent=2))
     # Export only if at least one target head beats the train-median baseline.
     # Inference exposes only these validated heads; weak heads remain diagnostic
     # metrics in the training report and are never presented as model estimates.
