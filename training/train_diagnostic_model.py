@@ -602,11 +602,9 @@ def main():
         report[t]={"test_segments":int(mask.sum()),"mae":round(mae,4),
                    "baseline_mae":round(base,4),"beats_baseline":mae<base}
     print(json.dumps({"diagnostic_dataset":counts,"groups":len(groups),"player_disjoint":player_disjoint,"skipped_targets":skipped_targets,"target_label_groups":{t:sum(1 for g in groups if any(s["group"]==g and s["targets"].get(t) is not None for s in samples)) for t in all_target_names},"splits":{n:{"segments":len(splits[n]),"replays":len({s["replay_id"] for s in splits[n]})} for n in splits},"target_metrics":report},ensure_ascii=False,indent=2))
-    # Export only if at least one target head beats the train-median baseline.
-    # Inference exposes only these validated heads; weak heads remain diagnostic
-    # metrics in the training report and are never presented as model estimates.
-    if not active:
-        raise ValueError("No target head beats the train-median baseline; model not exported.")
+    # Always export the training result, even when validation rejects every head.
+    # The quality gate will preserve the incumbent and reject promotion; this keeps
+    # the run auditable without exposing unvalidated predictions at inference time.
     output=args.output if args.output.is_absolute() else root/args.output
     output.parent.mkdir(parents=True,exist_ok=True)
     payload={
