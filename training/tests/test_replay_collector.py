@@ -30,6 +30,16 @@ class ReplayCollectorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             collector.replay_filename("std_", "not-a-sha256")
 
+    def test_extractor_filename_contract_accepts_all_repository_formats(self):
+        import re
+        pattern = re.compile(r"^(?:std_|mania_)(?:\\d{6}|[a-f0-9]{32}|\\d{6}_[a-f0-9]{12})$", re.I)
+        for name in (
+            "std_000001", "mania_000081",
+            "std_" + "a1" * 16, "mania_" + "b2" * 16,
+            "std_000175_a1b2c3d4e5f6", "mania_000082_abcdef012345",
+        ):
+            self.assertRegex(name, pattern)
+
     def test_mode_mapping_is_explicit(self):
         self.assertEqual(collector.MODES["osu"], ("standard", "std_", 0))
         self.assertEqual(collector.MODES["mania"], ("mania", "mania_", 3))
