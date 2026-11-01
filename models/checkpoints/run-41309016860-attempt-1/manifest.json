@@ -1,0 +1,140 @@
+{
+  "run_id": "41309016860",
+  "run_attempt": 1,
+  "source_commit": "e20b2079cd78ade5e27f79d2bb448a8932e61c66",
+  "run_started_at": "",
+  "model_version": "0.1.2",
+  "model_name": "Replay Lab replay outcome evaluator",
+  "model_type": "objective_replay_outcome_evaluator",
+  "model_stage": "first_trainable_evaluator",
+  "trained": true,
+  "player_disjoint": true,
+  "split_mode": "player-disjoint",
+  "architecture": {
+    "hidden": 32,
+    "activation": "tanh",
+    "output": "linear"
+  },
+  "training": {
+    "seed": 46,
+    "trials": 5,
+    "best_epoch": 173,
+    "validation_loss": 0.007227973110350233,
+    "segment_counts": {
+      "train": 2473,
+      "validation": 266,
+      "test": 35
+    },
+    "replay_counts": {
+      "train": 201,
+      "validation": 13,
+      "test": 3
+    },
+    "player_disjoint": true,
+    "validation_head_selection": {
+      "timing_abs_median_ms": {
+        "segments": 266,
+        "mae": 4.8023,
+        "baseline_mae": 2.9211,
+        "beats_baseline": false
+      },
+      "timing_offset_std_ms": {
+        "segments": 266,
+        "mae": 6.1339,
+        "baseline_mae": 6.8942,
+        "beats_baseline": true
+      },
+      "timing_bias_ms": {
+        "segments": 266,
+        "mae": 6.7637,
+        "baseline_mae": 4.5888,
+        "beats_baseline": false
+      },
+      "miss_rate": {
+        "segments": 266,
+        "mae": 0.0306,
+        "baseline_mae": 0.0068,
+        "beats_baseline": false
+      },
+      "early_ratio": {
+        "segments": 266,
+        "mae": 0.1221,
+        "baseline_mae": 0.1001,
+        "beats_baseline": false
+      },
+      "hold_release_abs_median_ms": {
+        "segments": 115,
+        "mae": 24.1088,
+        "baseline_mae": 19.0435,
+        "beats_baseline": false
+      },
+      "hold_release_miss_rate": {
+        "segments": 115,
+        "mae": 0.0049,
+        "baseline_mae": 0.005,
+        "beats_baseline": true
+      }
+    },
+    "objective_test_metrics": {
+      "timing_abs_median_ms": {
+        "test_segments": 35,
+        "mae": 16.2922,
+        "baseline_mae": 18.0286,
+        "beats_baseline": true
+      },
+      "timing_offset_std_ms": {
+        "test_segments": 35,
+        "mae": 23.9897,
+        "baseline_mae": 29.3477,
+        "beats_baseline": true
+      },
+      "timing_bias_ms": {
+        "test_segments": 35,
+        "mae": 12.6917,
+        "baseline_mae": 8.8842,
+        "beats_baseline": false
+      },
+      "miss_rate": {
+        "test_segments": 35,
+        "mae": 0.0425,
+        "baseline_mae": 0.0481,
+        "beats_baseline": true
+      },
+      "early_ratio": {
+        "test_segments": 35,
+        "mae": 0.1973,
+        "baseline_mae": 0.0918,
+        "beats_baseline": false
+      },
+      "hold_release_abs_median_ms": {
+        "test_segments": 28,
+        "mae": 16.9251,
+        "baseline_mae": 20.5536,
+        "beats_baseline": true
+      },
+      "hold_release_miss_rate": {
+        "test_segments": 28,
+        "mae": 0.0264,
+        "baseline_mae": 0.0264,
+        "beats_baseline": false
+      }
+    },
+    "limitations": [
+      "Candidate model must pass the paired held-out incumbent quality gate before promotion.",
+      "Targets are measured replay outcomes, not expert skill ratings.",
+      "Recommendations must distinguish measured evidence from model estimates.",
+      "Player-disjoint evaluation requires a stable player_group; legacy replays without one are isolated by replay ID.",
+      "A single replay is not a permanent player-skill rating."
+    ]
+  },
+  "baseline_wins": [
+    "timing_offset_std_ms",
+    "hold_release_miss_rate"
+  ],
+  "files": [
+    "replay-diagnostic-model.json",
+    "replay-encoder.json",
+    "replay-reference-index.json",
+    "quality-gate-report.json"
+  ]
+}
