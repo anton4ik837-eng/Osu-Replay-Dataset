@@ -44,7 +44,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: replay-model-pipeline-main-mapjoin
+  group: dataset-main-writer
   cancel-in-progress: false
 
 jobs:
