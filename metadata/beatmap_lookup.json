@@ -2,8 +2,8 @@
   "schema_version": 1,
   "source": "official_osu_api_v2",
   "lookup_key": "beatmap_md5",
-  "requested_unique_checksums": 97,
-  "resolved": 97,
+  "requested_unique_checksums": 98,
+  "resolved": 98,
   "not_found": 0,
   "beatmaps": {
     "11d3b0c92d5fa9c5e7a6980b570ca3c1": {
@@ -1653,6 +1653,23 @@
       "drain": 4.6,
       "count_circles": 173,
       "count_sliders": 134,
+      "count_spinners": 0
+    },
+    "8602a07c0ba717f23ef562d84d2f956c": {
+      "id": 5486310,
+      "beatmapset_id": 2495916,
+      "mode": "osu",
+      "version": "KPMY's Expert",
+      "difficulty_rating": 4.88959,
+      "total_length": 34,
+      "hit_length": 33,
+      "bpm": 180,
+      "cs": 3.5,
+      "ar": 9,
+      "accuracy": 8.5,
+      "drain": 4.5,
+      "count_circles": 87,
+      "count_sliders": 51,
       "count_spinners": 0
     }
   },
