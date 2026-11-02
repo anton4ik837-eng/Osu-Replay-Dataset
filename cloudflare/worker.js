@@ -651,8 +651,9 @@ async function runNightScheduler(env) {
     if (!inWindow(local.clock,cfg.start_time,cfg.end_time)) return;
     const windowDate=cfg.start_time<cfg.end_time||local.clock>=cfg.start_time?local.date:
       localClockParts(new Date(now-86400000),cfg.timezone).date;
-    const device=await env.DB.prepare("SELECT last_seen FROM local_training_devices ORDER BY last_seen DESC LIMIT 1").first();
-    if (!device || now-new Date(device.last_seen).getTime()>=45000) return;
+    // Queue the scheduled run even if the tablet is temporarily offline.
+    // The local daemon will claim it on its next poll; never silently skip a night window
+    // because a 45-second heartbeat happened to be missed.
     const active=await env.DB.prepare("SELECT run_id FROM local_training_jobs WHERE status IN ('queued','running') LIMIT 1").first();
     if (active) return;
     const latest=await env.DB.prepare("SELECT run_id,status FROM local_training_jobs ORDER BY created_at DESC LIMIT 1").first();
