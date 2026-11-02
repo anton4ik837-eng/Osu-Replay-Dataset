@@ -205,9 +205,12 @@ def main():
             previous_manifest = json.loads(args.manifest_file.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             raise SystemExit("Replay manifest is invalid; inspect it before continuing.")
+        active_ids = {player["user_id"] for player in players}
         pending = [
             item for item in previous_manifest.get("files", [])
-            if item.get("user_id") and item.get("path") and (item.get("sha") or item.get("sha256"))
+            if item.get("registered") is not True
+            and item.get("user_id") in active_ids
+            and item.get("path") and (item.get("sha") or item.get("sha256"))
         ]
         for item in pending:
             response = request(args.files_url, token=args.consent_token, data={
@@ -216,9 +219,13 @@ def main():
                     "sha": item.get("sha") or item.get("sha256"),
                 }]
             })
-            if response.get("skipped", 0):
-                raise SystemExit("Worker rejected a file registration; verify the participant's active consent.")
+            if response.get("skipped", 0) or response.get("registered", 0) != 1:
+                raise SystemExit("Worker did not confirm a pending replay registration.")
+            item["registered"] = True
         if pending:
+            temp_path = args.manifest_file.with_suffix(args.manifest_file.suffix + ".tmp")
+            temp_path.write_text(json.dumps(previous_manifest, indent=2) + "\\n", encoding="utf-8")
+            temp_path.replace(args.manifest_file)
             print(f"STAGE: previous file registrations reconciled={len(pending)}", flush=True)
     if not players:
         # The registry was fetched successfully and contains no active opt-ins.
@@ -376,6 +383,8 @@ def main():
                 })
                 if registration.get("skipped", 0) or registration.get("registered", 0) != 1:
                     raise RuntimeError("Worker did not confirm this replay registration; stopping collection.")
+                file_record["registered"] = True
+                save_manifest()
                 print(f"REGISTERED score={sid} sha256={digest[:12]}", flush=True)
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
