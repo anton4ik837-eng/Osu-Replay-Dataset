@@ -465,6 +465,154 @@ function localClockParts(date, timezone) {
 function inWindow(clock,start,end) {
   return start<end ? clock>=start&&clock<end : clock>=start||clock<end;
 }
+
+async function ensureLocalTrainingTables(db) {
+  await db.batch([
+    db.prepare("CREATE TABLE IF NOT EXISTS local_training_devices (device_id TEXT PRIMARY KEY, login TEXT NOT NULL, label TEXT NOT NULL, created_at TEXT NOT NULL, last_seen TEXT NOT NULL)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS local_training_jobs (run_id TEXT PRIMARY KEY, status TEXT NOT NULL, config_json TEXT NOT NULL, device_id TEXT, stop_requested INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, started_at TEXT, updated_at TEXT NOT NULL, finished_at TEXT, last_error TEXT)")
+  ]);
+}
+async function issueDeviceToken(login, deviceId, secret) {
+  const payload=b64url(new TextEncoder().encode(JSON.stringify({
+    scope:"local-training-device",login,device_id:deviceId,
+    exp:Math.floor(Date.now()/1000)+30*24*60*60
+  })));
+  return payload+"."+b64url(await hmac(secret,payload));
+}
+async function readDeviceToken(request,env) {
+  if(!env.SESSION_SECRET) return null;
+  const token=(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");
+  const parts=token.split(".");
+  if(parts.length!==2) return null;
+  try {
+    const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(env.SESSION_SECRET),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
+    const valid=await crypto.subtle.verify("HMAC",key,fromB64url(parts[1]),new TextEncoder().encode(parts[0]));
+    if(!valid) return null;
+    const p=JSON.parse(new TextDecoder().decode(fromB64url(parts[0])));
+    return p.scope==="local-training-device" && p.login?.toLowerCase()===OWNER &&
+      p.exp>Date.now()/1000 && typeof p.device_id==="string" ? p : null;
+  } catch { return null; }
+}
+async function deviceLocalTrainingPair(request,env) {
+  if(!env.DB||!env.SESSION_SECRET) return json({error:"Device pairing storage is not configured."},503);
+  const ghToken=(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");
+  if(ghToken.length<20||ghToken.length>500) return json({error:"GitHub CLI authentication is required."},401);
+  const profileResponse=await fetch("https://api.github.com/user",{
+    headers:{Authorization:"Bearer "+ghToken,Accept:"application/vnd.github+json","User-Agent":"Osu-AI-Local-Trainer"}
+  });
+  if(!profileResponse.ok) return json({error:"GitHub identity verification failed."},401);
+  const profile=await profileResponse.json();
+  if(String(profile.login||"").toLowerCase()!==OWNER) return json({error:"Only the repository owner can pair a training device."},403);
+  let body={};try{body=await request.json()}catch{}
+  const deviceId=crypto.randomUUID(),label=String(body.label||"Termux tablet").slice(0,80);
+  const now=new Date().toISOString();
+  await ensureLocalTrainingTables(env.DB);
+  await env.DB.prepare("INSERT INTO local_training_devices(device_id,login,label,created_at,last_seen) VALUES(?,?,?,?,?)")
+    .bind(deviceId,profile.login,label,now,now).run();
+  const token=await issueDeviceToken(profile.login,deviceId,env.SESSION_SECRET);
+  return json({ok:true,device_id:deviceId,device_token:token,expires_in:30*24*60*60});
+}
+async function queueLocalTrainingJob(db,config,source="manual") {
+  const runId="local-"+crypto.randomUUID();
+  const now=new Date().toISOString();
+  const payload={...config,source};
+  await db.prepare("INSERT INTO local_training_jobs (run_id,status,config_json,stop_requested,created_at,updated_at) VALUES(?, 'queued', ?, 0, ?, ?)")
+    .bind(runId,JSON.stringify(payload),now,now).run();
+  return runId;
+}
+async function adminLocalTraining(request,env,action="status") {
+  const auth=await requireAdmin(request,env);
+  if(auth.error) return auth.error;
+  if(!env.DB) return json({error:"D1 binding DB is not configured."},503);
+  await ensureLocalTrainingTables(env.DB);
+  const now=Date.now();
+  if(action==="status") {
+    const device=await env.DB.prepare("SELECT device_id,label,last_seen FROM local_training_devices ORDER BY last_seen DESC LIMIT 1").first();
+    const job=await env.DB.prepare("SELECT run_id,status,config_json,created_at,started_at,updated_at,finished_at,last_error,stop_requested FROM local_training_jobs ORDER BY created_at DESC LIMIT 1").first();
+    let config=null;try{config=job?JSON.parse(job.config_json):null}catch{}
+    return json({ok:true,device:device?{...device,online:now-new Date(device.last_seen).getTime()<45000}:null,
+      job:job?{...job,config,stop_requested:Boolean(job.stop_requested)}:null,
+      active:Boolean(job&&["queued","running"].includes(job.status))});
+  }
+  if(action==="queue") {
+    let body;try{body=await request.json()}catch{return json({error:"Invalid JSON."},400)}
+    const mode=String(body.training_mode||"continue"),epochs=Number(body.epochs),patience=Number(body.patience),trials=Number(body.trials);
+    if(!["continue","fresh"].includes(mode)||!Number.isInteger(epochs)||epochs<50||epochs>400||
+      !Number.isInteger(patience)||patience<5||patience>50||!Number.isInteger(trials)||trials<1||trials>5)
+      return json({error:"Invalid training settings."},400);
+    const device=await env.DB.prepare("SELECT device_id,last_seen FROM local_training_devices ORDER BY last_seen DESC LIMIT 1").first();
+    if(!device||now-new Date(device.last_seen).getTime()>=45000)
+      return json({error:"Планшет не подключён. Запусти локальный агент обучения в Termux."},409);
+    const active=await env.DB.prepare("SELECT run_id,status FROM local_training_jobs WHERE status IN ('queued','running') ORDER BY created_at DESC LIMIT 1").first();
+    if(active) return json({error:"Обучение уже запущено или ожидает планшет.",run_id:active.run_id,status:active.status},409);
+    const runId=await queueLocalTrainingJob(env.DB,{training_mode:mode,epochs,patience,trials},"manual");
+    return json({ok:true,run_id:runId,status:"queued",executor:"local-tablet"});
+  }
+  if(action==="stop") {
+    const job=await env.DB.prepare("SELECT run_id,status FROM local_training_jobs WHERE status IN ('queued','running') ORDER BY created_at DESC LIMIT 1").first();
+    if(!job) return json({ok:false,error:"Нет активного локального обучения."},404);
+    if(job.status==="queued") {
+      await env.DB.prepare("UPDATE local_training_jobs SET status='stopped',finished_at=?,updated_at=? WHERE run_id=? AND status='queued'")
+        .bind(new Date().toISOString(),new Date().toISOString(),job.run_id).run();
+    } else {
+      await env.DB.prepare("UPDATE local_training_jobs SET stop_requested=1,updated_at=? WHERE run_id=?")
+        .bind(new Date().toISOString(),job.run_id).run();
+    }
+    return json({ok:true,run_id:job.run_id,status:job.status==="queued"?"stopped":"stop_requested"});
+  }
+  return json({error:"Unknown local training action."},404);
+}
+async function deviceLocalTrainingNext(request,env) {
+  const device=await readDeviceToken(request,env);
+  if(!device) return json({error:"Invalid or expired device token."},401);
+  if(!env.DB) return json({error:"D1 binding DB is not configured."},503);
+  await ensureLocalTrainingTables(env.DB);
+  const now=new Date().toISOString();
+  await env.DB.prepare("UPDATE local_training_devices SET last_seen=? WHERE device_id=?").bind(now,device.device_id).run();
+  const job=await env.DB.prepare("SELECT run_id,config_json FROM local_training_jobs WHERE status='queued' ORDER BY created_at LIMIT 1").first();
+  if(!job) return json({ok:true,job:null});
+  const claimed=await env.DB.prepare("UPDATE local_training_jobs SET status='running',device_id=?,started_at=?,updated_at=? WHERE run_id=? AND status='queued'")
+    .bind(device.device_id,now,now,job.run_id).run();
+  if(!claimed.meta?.changes) return json({ok:true,job:null});
+  let config={};try{config=JSON.parse(job.config_json)}catch{}
+  return json({ok:true,job:{run_id:job.run_id,config}});
+}
+async function deviceLocalTrainingStop(request,env) {
+  const device=await readDeviceToken(request,env);
+  if(!device) return json({error:"Invalid or expired device token."},401);
+  if(!env.DB) return json({error:"D1 binding DB is not configured."},503);
+  const url=new URL(request.url),runId=String(url.searchParams.get("run_id")||"");
+  await env.DB.prepare("UPDATE local_training_devices SET last_seen=? WHERE device_id=?")
+    .bind(new Date().toISOString(),device.device_id).run();
+  const row=await env.DB.prepare("SELECT stop_requested,status FROM local_training_jobs WHERE run_id=? AND device_id=?")
+    .bind(runId,device.device_id).first();
+  return json({ok:true,stop_requested:Boolean(row?.stop_requested)||row?.status==="stopped"});
+}
+async function deviceLocalTrainingEvent(request,env) {
+  const device=await readDeviceToken(request,env);
+  if(!device) return json({error:"Invalid or expired device token."},401);
+  if(!env.DB) return json({error:"D1 binding DB is not configured."},503);
+  let data;try{data=await request.json()}catch{return json({error:"Invalid JSON."},400)}
+  const runId=String(data.run_id||"");
+  if (runId.startsWith("local-")) data.run_url=null;
+  const job=await env.DB.prepare("SELECT status FROM local_training_jobs WHERE run_id=? AND device_id=?")
+    .bind(runId,device.device_id).first();
+  if(!job) return json({error:"Training job not found for this device."},404);
+  const event=String(data.event||"");
+  if(!["started","epoch","completed","failed"].includes(event)) return json({error:"Invalid telemetry event."},400);
+  const trustedRequest=new Request(request.url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
+  const ingested=await ingest(trustedRequest,env,true);
+  if(!ingested.ok) return ingested;
+  const jobStatus=data.job_status==="stopped"?"stopped":
+    event==="completed"?"completed":event==="failed"?"failed":"running";
+  const finished=["completed","failed","stopped"].includes(jobStatus)?new Date().toISOString():null;
+  await env.DB.prepare("UPDATE local_training_jobs SET status=?,updated_at=?,finished_at=COALESCE(?,finished_at),last_error=COALESCE(?,last_error) WHERE run_id=? AND device_id=?")
+    .bind(jobStatus,new Date().toISOString(),finished,data.error?String(data.error).slice(0,1000):null,runId,device.device_id).run();
+  await env.DB.prepare("UPDATE local_training_devices SET last_seen=? WHERE device_id=?")
+    .bind(new Date().toISOString(),device.device_id).run();
+  return json({ok:true,event,job_status:jobStatus});
+}
+
 async function runNightScheduler(env) {
   if (!env.DB) return;
   await ensureNightSchedule(env.DB);
