@@ -11,7 +11,6 @@ import argparse
 import getpass
 import json
 import os
-import re
 import subprocess
 import sys
 import time
@@ -67,6 +66,81 @@ def load_config() -> dict[str, str]:
     return config
 
 
+def active_consent_ids() -> set[int]:
+    consent_path = ROOT / "metadata" / "consented_players.local.json"
+    try:
+        data = json.loads(consent_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        raise RuntimeError("Не удалось прочитать актуальный реестр согласий; файлы не удалялись.")
+    active = set()
+    for row in data.get("players", []):
+        uid = row.get("user_id")
+        if (isinstance(uid, int) and uid > 0 and row.get("consent") is True
+                and row.get("consent_date")
+                and row.get("consent_scope") == "replay_download_private_storage_and_ml_training"
+                and row.get("consent_withdrawn") is not True):
+            active.add(uid)
+    return active
+
+
+def reconcile_consent_and_ownership() -> None:
+    """Remember downloaded-file ownership and remove files after consent withdrawal."""
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    index_path = STATE_DIR / "file-owners.json"
+    manifest_path = STATE_DIR / "last-manifest.json"
+    state_path = STATE_DIR / "collector-state.json"
+    index = {"schema_version": 1, "files": []}
+    if index_path.exists():
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    by_path = {item["path"]: item for item in index.get("files", [])}
+    if manifest_path.exists():
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        for item in manifest.get("files", []):
+            path = str(item.get("path", ""))
+            uid = item.get("user_id")
+            if path.startswith("replays/") and path.endswith(".osr") and isinstance(uid, int):
+                by_path[path] = {
+                    "path": path, "user_id": uid,
+                    "score_id": str(item.get("score_id", "")),
+                    "sha256": str(item.get("sha256", "")),
+                }
+
+    active = active_consent_ids()
+    removed_paths, removed_hashes, removed_scores, retained = [], set(), set(), []
+    for item in by_path.values():
+        uid = item.get("user_id")
+        path = str(item.get("path", ""))
+        if uid in active:
+            retained.append(item)
+            continue
+        candidate = (ROOT / path).resolve()
+        replay_root = (ROOT / "replays").resolve()
+        if replay_root in candidate.parents and candidate.suffix == ".osr":
+            try:
+                candidate.unlink(missing_ok=True)
+                removed_paths.append(path)
+                if item.get("sha256"):
+                    removed_hashes.add(str(item["sha256"]))
+                if item.get("score_id"):
+                    removed_scores.add(str(item["score_id"]))
+            except OSError as exc:
+                raise RuntimeError(f"Не удалось удалить локальный реплей после отзыва согласия: {path}: {exc}")
+        else:
+            raise RuntimeError("В ownership index обнаружен путь вне replays/; удаление остановлено.")
+
+    if state_path.exists() and (removed_hashes or removed_scores):
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+        state["sha256"] = [x for x in state.get("sha256", []) if x not in removed_hashes]
+        state["seen_score_ids"] = [x for x in state.get("seen_score_ids", []) if x not in removed_scores]
+        state_path.write_text(json.dumps(state, indent=2) + "\\n", encoding="utf-8")
+
+    index_path.write_text(json.dumps({
+        "schema_version": 1, "files": sorted(retained, key=lambda item: item["path"])
+    }, indent=2) + "\\n", encoding="utf-8")
+    if removed_paths:
+        print(f"Удалено локальных реплеев после отзыва согласия: {len(removed_paths)}", flush=True)
+
+
 def run_cycle(config: dict[str, str], args: argparse.Namespace) -> int:
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
@@ -90,6 +164,8 @@ def run_cycle(config: dict[str, str], args: argparse.Namespace) -> int:
     print("Обучение не запускается; GitHub Actions не используется.", flush=True)
     print("=" * 58, flush=True)
     result = subprocess.run(command, cwd=ROOT, env=env, check=False)
+    if result.returncode == 0 and (ROOT / "metadata" / "consented_players.local.json").exists():
+        reconcile_consent_and_ownership()
     print(f"Цикл завершён: exit_code={result.returncode}", flush=True)
     return result.returncode
 
