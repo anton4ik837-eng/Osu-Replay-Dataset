@@ -1,0 +1,48 @@
+{
+  "quality_gate": "passed",
+  "incumbent_version": "0.1.2",
+  "candidate_version": "0.1.2",
+  "min_relative_improvement_percent": 1.0,
+  "player_disjoint": true,
+  "dataset": {
+    "matched_replays": 323,
+    "segments": 4530,
+    "skipped": 0,
+    "standard_segments": 2267,
+    "mania_segments": 2263
+  },
+  "paired_test_segments": 1043,
+  "compared_heads": {
+    "timing_abs_median_ms": {
+      "kind": "new_head_baseline",
+      "test_segments": 1043,
+      "candidate_mae": 3.425801,
+      "baseline_mae": 3.601151,
+      "required_max_mae": 3.565139,
+      "relative_improvement_percent": 4.8693,
+      "accepted": true
+    },
+    "timing_offset_std_ms": {
+      "kind": "incumbent_comparison",
+      "test_segments": 1043,
+      "incumbent_mae": 3.974485,
+      "candidate_mae": 4.202183,
+      "required_max_mae": 3.93474,
+      "relative_improvement_percent": -5.729,
+      "accepted": false
+    }
+  },
+  "accepted_candidate_heads": [
+    "timing_abs_median_ms"
+  ],
+  "preserved_incumbent_heads": [
+    "hold_release_abs_median_ms",
+    "timing_offset_std_ms"
+  ],
+  "promotion_allowed": true,
+  "composite_heads": {
+    "hold_release_abs_median_ms": "incumbent",
+    "timing_offset_std_ms": "incumbent",
+    "timing_abs_median_ms": "candidate"
+  }
+}
