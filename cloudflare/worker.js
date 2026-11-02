@@ -457,21 +457,6 @@ async function runReplayCollectorScheduler(env) {
     await env.DB.prepare("UPDATE replay_collector_schedule SET lease_until=0 WHERE id=1").run();
   }
 }
-async function githubWorkflowRuns(env) {
-  const response=await fetch("https://api.github.com/repos/"+DATA_REPO+"/actions/workflows/"+TRAINING_WORKFLOW+"/runs?event=workflow_dispatch&per_page=20",{
-    headers:{Authorization:"Bearer "+env.GITHUB_ACTIONS_TOKEN,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","User-Agent":"Osu-AI-Night-Scheduler"}
-  });
-  if(!response.ok) throw new Error("GitHub workflow status query failed: HTTP "+response.status);
-  const data=await response.json();
-  return data.workflow_runs||[];
-}
-async function dispatchNightCycle(env) {
-  const response=await fetch("https://api.github.com/repos/"+DATA_REPO+"/actions/workflows/"+TRAINING_WORKFLOW+"/dispatches",{
-    method:"POST",headers:{Authorization:"Bearer "+env.GITHUB_ACTIONS_TOKEN,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","Content-Type":"application/json","User-Agent":"Osu-AI-Night-Scheduler"},
-    body:JSON.stringify({ref:"main",inputs:{training_mode:"continue",epochs:"200",patience:"20",trials:"1",nightly:"true"}})
-  });
-  if(response.status!==204) throw new Error("Night training dispatch failed: HTTP "+response.status+" "+(await response.text()).slice(0,300));
-}
 function localClockParts(date, timezone) {
   const parts=new Intl.DateTimeFormat("en-CA",{timeZone:timezone,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(date);
   const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));
