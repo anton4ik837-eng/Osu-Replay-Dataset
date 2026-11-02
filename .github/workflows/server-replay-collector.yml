@@ -1,12 +1,6 @@
 name: Server-side opted-in replay collection
 
 on:
-  schedule:
-    - cron: "17,47 * * * *"
-  push:
-    paths:
-      - "tools/replay_collector.py"
-      - ".github/workflows/server-replay-collector.yml"
   workflow_dispatch:
     inputs:
       dry_run:
