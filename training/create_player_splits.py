@@ -69,12 +69,17 @@ def assign_groups(groups, seed=42):
     total = sum(len(ids) for ids in groups.values())
     targets = {name: total * RATIOS[name] for name in names}
 
-    # Give each split one whole player before balancing remaining players.
-    for name, (_, ids) in zip(names, ordered[:3]):
+    # Reserve up to three independent groups per split before balancing.
+    # Seeding only one group can leave validation/test with a single player
+    # when one prolific player dominates the segment/replay volume.
+    minimum_groups = min(3, len(ordered) // len(names))
+    seed_groups = ordered[:minimum_groups * len(names)]
+    for index, (_, ids) in enumerate(seed_groups):
+        name = names[index % len(names)]
         assigned[name].extend(ids)
         counts[name] += len(ids)
 
-    for _, ids in ordered[3:]:
+    for _, ids in ordered[len(seed_groups):]:
         name = max(
             names,
             key=lambda key: (targets[key] - counts[key]) / max(targets[key], 1.0),
