@@ -169,8 +169,6 @@ def main():
     ap.add_argument("--delay", type=float, default=2.0)
     ap.add_argument("--download", action="store_true",
                     help="actually download replay files; otherwise discovery-only")
-    ap.add_argument("--max-downloads", type=int, default=300,
-                    help="hard cap on replay download attempts")
     ap.add_argument("--target-new", type=int, default=30,
                     help="stop after saving this many new unique replays")
     args = ap.parse_args()
@@ -178,8 +176,8 @@ def main():
     if not args.files_url and args.consent_url.endswith("/api/internal/replay-consents"):
         args.files_url = args.consent_url[:-len("/api/internal/replay-consents")] + "/api/internal/replay-files"
 
-    if (not 1 <= args.limit <= 100 or args.max_downloads < 1 or args.target_new < 1 or args.target_new > args.max_downloads):
-        raise SystemExit("Invalid limits: require 1<=limit<=100 and 1<=target-new<=max-downloads")
+    if not 1 <= args.limit <= 100 or args.target_new < 1:
+        raise SystemExit("Require 1<=limit<=100 and target-new>=1")
     if args.files_url and not args.consent_token:
         raise SystemExit("Set REPLAY_CONSENT_TOKEN when REPLAY_FILES_URL is configured.")
     print("STAGE: fetching consent registry", flush=True)
@@ -280,7 +278,7 @@ def main():
                     flush=True,
                 )
                 offset = 0
-                while len(candidates) < args.max_downloads:
+                while True:
                     try:
                         scores = get_scores(player["user_id"], mode, score_type, token, args.limit, offset)
                         page = scores if isinstance(scores, list) else []
@@ -300,7 +298,7 @@ def main():
                         break
                     offset += len(page)
                     time.sleep(max(0.5, args.delay))
-                if rate_limited or len(candidates) >= args.max_downloads:
+                if rate_limited:
                     break
             if rate_limited:
                 break
@@ -314,7 +312,7 @@ def main():
     candidates = list(unique.values())
     print(json.dumps({
         "consented_players": len(players), "candidate_scores": len(candidates),
-        "download_mode": args.download, "max_downloads": args.max_downloads, "target_new": args.target_new,
+        "download_mode": args.download, "target_new": args.target_new,
         "api_errors": errors,
     }, indent=2))
 
@@ -344,10 +342,6 @@ def main():
     for sid, mode, source, user_id, legacy_sid in candidates:
         if downloaded >= args.target_new:
             print(f"TARGET_REACHED: new_replays={downloaded} target={args.target_new}", flush=True)
-            break
-        # Hard cap: duplicate and unavailable downloads count toward this safety limit.
-        if download_attempts >= args.max_downloads:
-            print(f"DOWNLOAD_LIMIT_REACHED: attempts={download_attempts} limit={args.max_downloads}", flush=True)
             break
         folder, prefix, mode_byte = MODES[mode]
         try:
