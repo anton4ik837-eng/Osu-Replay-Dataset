@@ -196,8 +196,8 @@ def main():
     print(f"STAGE: active consented players={len(players)}", flush=True)
     if not players:
         # The registry was fetched successfully and contains no active opt-ins.
-        # Write an empty manifest and exit successfully so the daemon can
-        # reconcile locally owned files after consent withdrawal.
+        # Exit successfully so the daemon can reconcile local ownership after
+        # consent withdrawal; do not erase an unprocessed recovery manifest.
         args.manifest_file.parent.mkdir(parents=True, exist_ok=True)
         # Keep a prior manifest until the daemon reconciles ownership and
         # removes files belonging to users whose consent has been withdrawn.
