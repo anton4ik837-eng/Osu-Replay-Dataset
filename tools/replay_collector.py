@@ -184,7 +184,7 @@ def commit_and_push_replays(paths):
     if not staged:
         print("GIT_PUSH: replay files are already committed", flush=True)
         return
-    git("commit", "-m", f"Add {len(staged)} collected replay(s)")
+    git("-c", "user.name=anton4ik837-eng", "-c", "user.email=278468595+anton4ik837-eng@users.noreply.github.com", "commit", "-m", f"Add {len(staged)} collected replay(s)")
     print(f"GIT_PUSH: committed {len(staged)} replay file(s); pushing origin/main", flush=True)
     git("push", "origin", "HEAD:main")
     print("GIT_PUSH: origin/main updated successfully", flush=True)
