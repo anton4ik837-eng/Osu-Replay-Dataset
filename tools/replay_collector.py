@@ -198,6 +198,28 @@ def main():
 
     players = load_consent(args.consent_file)
     print(f"STAGE: active consented players={len(players)}", flush=True)
+    if args.files_url and args.manifest_file.exists():
+        # Retry registrations left pending by an interrupted run. The Worker
+        # operation is idempotent because records are keyed by replay path.
+        try:
+            previous_manifest = json.loads(args.manifest_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            raise SystemExit("Replay manifest is invalid; inspect it before continuing.")
+        pending = [
+            item for item in previous_manifest.get("files", [])
+            if item.get("user_id") and item.get("path") and (item.get("sha") or item.get("sha256"))
+        ]
+        for item in pending:
+            response = request(args.files_url, token=args.consent_token, data={
+                "files": [{
+                    "user_id": item["user_id"], "path": item["path"],
+                    "sha": item.get("sha") or item.get("sha256"),
+                }]
+            })
+            if response.get("skipped", 0):
+                raise SystemExit("Worker rejected a file registration; verify the participant's active consent.")
+        if pending:
+            print(f"STAGE: previous file registrations reconciled={len(pending)}", flush=True)
     if not players:
         # The registry was fetched successfully and contains no active opt-ins.
         # Write an empty manifest and exit successfully so the daemon can
@@ -349,9 +371,11 @@ def main():
             if args.files_url:
                 # Register immediately so an interruption cannot leave an
                 # untracked consented contribution in the private dataset.
-                request(args.files_url, token=args.consent_token, data={
+                registration = request(args.files_url, token=args.consent_token, data={
                     "files": [{"user_id": user_id, "path": file_record["path"], "sha": digest}]
                 })
+                if registration.get("skipped", 0) or registration.get("registered", 0) != 1:
+                    raise RuntimeError("Worker did not confirm this replay registration; stopping collection.")
                 print(f"REGISTERED score={sid} sha256={digest[:12]}", flush=True)
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
