@@ -297,7 +297,7 @@ def main():
         args.manifest_file.parent.mkdir(parents=True, exist_ok=True)
         temp_path = args.manifest_file.with_suffix(args.manifest_file.suffix + ".tmp")
         temp_path.write_text(
-            json.dumps({"schema_version": 1, "files": manifest}, indent=2) + "\\n",
+            json.dumps({"schema_version": 1, "files": manifest}, indent=2) + "\n",
             encoding="utf-8",
         )
         temp_path.replace(args.manifest_file)
@@ -338,8 +338,21 @@ def main():
                 stream.write(payload)
             seen_hashes.add(digest)
             downloaded += 1
-            manifest.append({"user_id": user_id, "score_id": sid, "path": str(destination).replace("\\", "/"), "sha256": digest})
-            print(f"DOWNLOADED {destination.name} bytes={len(payload)} sha256={digest[:12]}")
+            file_record = {
+                "user_id": user_id, "score_id": sid,
+                "path": str(destination).replace("\\", "/"),
+                "sha": digest, "sha256": digest,
+            }
+            manifest.append(file_record)
+            save_manifest()
+            print(f"DOWNLOADED {destination.name} bytes={len(payload)} sha256={digest[:12]}", flush=True)
+            if args.files_url:
+                # Register immediately so an interruption cannot leave an
+                # untracked consented contribution in the private dataset.
+                request(args.files_url, token=args.consent_token, data={
+                    "files": [{"user_id": user_id, "path": file_record["path"], "sha": digest}]
+                })
+                print(f"REGISTERED score={sid} sha256={digest[:12]}", flush=True)
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
                 unavailable += 1
