@@ -101,9 +101,9 @@ def load_consent(path):
     return result
 
 
-def get_scores(user_id, mode, score_type, token, limit):
+def get_scores(user_id, mode, score_type, token, limit, offset=0):
     params = urllib.parse.urlencode({
-        "mode": mode, "limit": limit, "legacy_only": 0,
+        "mode": mode, "limit": limit, "offset": offset, "legacy_only": 0,
         "include_fails": 1 if score_type == "recent" else 0,
     })
     url = f"{API}/users/{user_id}/scores/{score_type}?{params}"
@@ -169,14 +169,17 @@ def main():
     ap.add_argument("--delay", type=float, default=2.0)
     ap.add_argument("--download", action="store_true",
                     help="actually download replay files; otherwise discovery-only")
-    ap.add_argument("--max-downloads", type=int, default=25)
+    ap.add_argument("--max-downloads", type=int, default=300,
+                    help="hard cap on replay download attempts")
+    ap.add_argument("--target-new", type=int, default=30,
+                    help="stop after saving this many new unique replays")
     args = ap.parse_args()
 
     if not args.files_url and args.consent_url.endswith("/api/internal/replay-consents"):
         args.files_url = args.consent_url[:-len("/api/internal/replay-consents")] + "/api/internal/replay-files"
 
-    if not 1 <= args.limit <= 100 or args.max_downloads < 1:
-        raise SystemExit("--limit must be 1..100 and --max-downloads must be positive")
+    if (not 1 <= args.limit <= 100 or args.max_downloads < 1 or args.target_new < 1 or args.target_new > args.max_downloads):
+        raise SystemExit("Invalid limits: require 1<=limit<=100 and 1<=target-new<=max-downloads")
     if args.files_url and not args.consent_token:
         raise SystemExit("Set REPLAY_CONSENT_TOKEN when REPLAY_FILES_URL is configured.")
     print("STAGE: fetching consent registry", flush=True)
@@ -276,30 +279,29 @@ def main():
                     f"user_id={player['user_id']} mode={mode} type={score_type}",
                     flush=True,
                 )
-                try:
-                    scores = get_scores(player["user_id"], mode, score_type, token, args.limit)
-                    print(
-                        f"DISCOVERY_DONE {query_number}/{total_queries}: "
-                        f"user_id={player['user_id']} mode={mode} type={score_type} "
-                        f"scores={len(scores) if isinstance(scores, list) else 0}",
-                        flush=True,
-                    )
-                except urllib.error.HTTPError as exc:
-                    print(f"API_ERROR user_id={player['user_id']} mode={mode} type={score_type} HTTP={exc.code}", flush=True)
-                    errors += 1
-                    if exc.code in (401, 403, 429):
-                        rate_limited = exc.code == 429
+                offset = 0
+                while len(candidates) < args.max_downloads:
+                    try:
+                        scores = get_scores(player["user_id"], mode, score_type, token, args.limit, offset)
+                        page = scores if isinstance(scores, list) else []
+                        print(f"DISCOVERY_PAGE {query_number}/{total_queries}: user_id={player['user_id']} mode={mode} type={score_type} offset={offset} scores={len(page)}", flush=True)
+                    except urllib.error.HTTPError as exc:
+                        print(f"API_ERROR user_id={player['user_id']} mode={mode} type={score_type} HTTP={exc.code}", flush=True)
+                        errors += 1
+                        if exc.code in (401, 403, 429):
+                            rate_limited = exc.code == 429
                         break
-                    continue
-                for score in scores if isinstance(scores, list) else []:
-                    sid = str(score.get("id", ""))
-                    legacy_sid = str(score.get("legacy_score_id") or "")
-                    if (not sid or sid in seen_scores
-                            or unavailable_until.get(sid, 0) > int(time.time())
-                            or not score.get("has_replay", False)):
-                        continue
-                    candidates.append((sid, mode, score_type, player["user_id"], legacy_sid))
-                time.sleep(max(0.5, args.delay))
+                    for score in page:
+                        sid = str(score.get("id", ""))
+                        legacy_sid = str(score.get("legacy_score_id") or "")
+                        if (sid and sid not in seen_scores and unavailable_until.get(sid, 0) <= int(time.time()) and score.get("has_replay", False)):
+                            candidates.append((sid, mode, score_type, player["user_id"], legacy_sid))
+                    if len(page) < args.limit:
+                        break
+                    offset += len(page)
+                    time.sleep(max(0.5, args.delay))
+                if rate_limited or len(candidates) >= args.max_downloads:
+                    break
             if rate_limited:
                 break
         if rate_limited:
@@ -312,7 +314,7 @@ def main():
     candidates = list(unique.values())
     print(json.dumps({
         "consented_players": len(players), "candidate_scores": len(candidates),
-        "download_mode": args.download, "max_downloads": args.max_downloads,
+        "download_mode": args.download, "max_downloads": args.max_downloads, "target_new": args.target_new,
         "api_errors": errors,
     }, indent=2))
 
@@ -340,8 +342,10 @@ def main():
         )
         temp_path.replace(args.manifest_file)
     for sid, mode, source, user_id, legacy_sid in candidates:
-        # Enforce the cap on actual replay-download requests, not only on
-        # successfully saved unique files. Duplicate payloads and 404s count.
+        if downloaded >= args.target_new:
+            print(f"TARGET_REACHED: new_replays={downloaded} target={args.target_new}", flush=True)
+            break
+        # Hard cap: duplicate and unavailable downloads count toward this safety limit.
         if download_attempts >= args.max_downloads:
             print(f"DOWNLOAD_LIMIT_REACHED: attempts={download_attempts} limit={args.max_downloads}", flush=True)
             break
@@ -421,7 +425,7 @@ def main():
         "unavailable_until": unavailable_until,
     }, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({
-        "download_attempts": download_attempts, "downloaded": downloaded, "duplicates": duplicates,
+        "download_attempts": download_attempts, "downloaded": downloaded, "target_new": args.target_new, "target_reached": downloaded >= args.target_new, "duplicates": duplicates,
         "replay_unavailable": unavailable, "failures": failures,
         "state_file": str(args.state_file),
     }, indent=2))
