@@ -336,7 +336,19 @@ def split_groups(samples,groups,seed):
         ),reverse=True)
         assigned={name:[] for name in names}
         current={name:{key:0 for key in dimensions} for name in names}
-        for group in order:
+        # Reserve at least three independent groups per split whenever the
+        # dataset has enough groups. A one-group seed is insufficient: after a
+        # very large player lands in validation/test, the greedy optimizer can
+        # send every remaining group to train.
+        minimum_groups = min(3, len(order) // len(names))
+        seed_groups = order[:minimum_groups * len(names)]
+        for index, group in enumerate(seed_groups):
+            name = names[index % len(names)]
+            assigned[name].append(group)
+            for key in dimensions:
+                current[name][key] += group_vectors[group][key]
+
+        for group in order[len(seed_groups):]:
             scores={}
             for name in names:
                 score=0.0
@@ -344,11 +356,6 @@ def split_groups(samples,groups,seed):
                     expected=totals[key]*ratios[name]
                     proposed=current[name][key]+group_vectors[group][key]
                     score+=weights[key]*((proposed-expected)/max(expected,1.0))**2
-                # Seed every split with an independent player group before
-                # optimizing proportions; otherwise greedy placement can starve
-                # validation/test when the first groups are unusually large.
-                if not assigned[name]:
-                    score -= 100000.0
                 score+=0.15*((len(assigned[name])+1)-len(entries)*ratios[name])**2/max(len(entries)*ratios[name],1.0)
                 scores[name]=score
             chosen=min(names,key=lambda n:(scores[n],rng.random()))
