@@ -20,6 +20,21 @@ Enter the osu! OAuth client ID, client secret, and the existing
 stored at `~/.config/osu-replay-collector/credentials.json` with mode 0600.
 Never commit or share that file.
 
+## GitHub publishing access
+
+The tablet checkout must be on the `main` branch and have an `origin`
+remote with Git push authentication already configured. Check this before
+starting the daemon:
+
+```bash
+git branch --show-current
+git remote -v
+git push --dry-run origin main
+```
+
+The dry run must succeed. Do not put a personal access token into the remote
+URL or into the collector credentials file.
+
 ## Test one cycle
 
 ```bash
