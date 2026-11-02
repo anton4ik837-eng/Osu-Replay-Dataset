@@ -195,7 +195,16 @@ def main():
     players = load_consent(args.consent_file)
     print(f"STAGE: active consented players={len(players)}", flush=True)
     if not players:
-        raise SystemExit("No valid explicitly consented players in the registry.")
+        # The registry was fetched successfully and contains no active opt-ins.
+        # Write an empty manifest and exit successfully so the daemon can
+        # reconcile locally owned files after consent withdrawal.
+        args.manifest_file.parent.mkdir(parents=True, exist_ok=True)
+        args.manifest_file.write_text(
+            json.dumps({"schema_version": 1, "files": []}, indent=2) + "\\n",
+            encoding="utf-8",
+        )
+        print("No active consented players; collection skipped.", flush=True)
+        return
     state = {}
     if args.state_file.exists():
         try:
