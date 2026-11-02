@@ -286,7 +286,7 @@ def main():
                 stream.write(payload)
             seen_hashes.add(digest)
             downloaded += 1
-            manifest.append({"user_id": user_id, "path": str(destination).replace("\\", "/"), "sha256": digest})
+            manifest.append({"user_id": user_id, "score_id": sid, "path": str(destination).replace("\\", "/"), "sha256": digest})
             print(f"DOWNLOADED {destination.name} bytes={len(payload)} sha256={digest[:12]}")
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
