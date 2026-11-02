@@ -157,7 +157,9 @@ def main():
     ap.add_argument("--consent-url", default=os.environ.get("REPLAY_CONSENT_URL", "").strip(),
                     help="Protected server endpoint returning the active consent registry")
     ap.add_argument("--consent-token", default=os.environ.get("REPLAY_CONSENT_TOKEN", "").strip(),
-                    help="Bearer token for the protected consent endpoint")
+                    help="Bearer token for protected collector endpoints")
+    ap.add_argument("--files-url", default=os.environ.get("REPLAY_FILES_URL", "").strip(),
+                    help="Protected endpoint for registering downloaded files")
     ap.add_argument("--manifest-file", type=Path,
                     default=Path("metadata/replay_collector_manifest.local.json"))
     ap.add_argument("--limit", type=int, default=30,
@@ -172,6 +174,8 @@ def main():
 
     if not 1 <= args.limit <= 100 or args.max_downloads < 1:
         raise SystemExit("--limit must be 1..100 and --max-downloads must be positive")
+    if args.files_url and not args.consent_token:
+        raise SystemExit("Set REPLAY_CONSENT_TOKEN when REPLAY_FILES_URL is configured.")
     print("STAGE: fetching consent registry", flush=True)
     if args.consent_url:
         if not args.consent_token:
@@ -288,6 +292,15 @@ def main():
 
     downloaded = download_attempts = duplicates = unavailable = failures = 0
     manifest = []
+
+    def save_manifest():
+        args.manifest_file.parent.mkdir(parents=True, exist_ok=True)
+        temp_path = args.manifest_file.with_suffix(args.manifest_file.suffix + ".tmp")
+        temp_path.write_text(
+            json.dumps({"schema_version": 1, "files": manifest}, indent=2) + "\\n",
+            encoding="utf-8",
+        )
+        temp_path.replace(args.manifest_file)
     for sid, mode, source, user_id, legacy_sid in candidates:
         # Enforce the cap on actual replay-download requests, not only on
         # successfully saved unique files. Duplicate payloads and 404s count.
