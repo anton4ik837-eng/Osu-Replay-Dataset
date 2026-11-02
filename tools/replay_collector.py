@@ -129,6 +129,25 @@ def replay_filename(prefix, digest):
     return f"{prefix}{digest[:32]}.osr"
 
 
+def scan_existing_replay_hashes(root=Path("replays")):
+    """Hash replay contents, independent of filenames, to catch cross-ingestion duplicates."""
+    hashes = set()
+    if not root.exists():
+        return hashes
+    for path in root.rglob("*.osr"):
+        if not path.is_file():
+            continue
+        digest = hashlib.sha256()
+        try:
+            with path.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+        except OSError as exc:
+            raise RuntimeError(f"Cannot inspect existing replay {path}: {exc}") from exc
+        hashes.add(digest.hexdigest())
+    return hashes
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--consent-file", type=Path,
@@ -176,7 +195,16 @@ def main():
     players = load_consent(args.consent_file)
     print(f"STAGE: active consented players={len(players)}", flush=True)
     if not players:
-        raise SystemExit("No valid explicitly consented players in the registry.")
+        # The registry was fetched successfully and contains no active opt-ins.
+        # Write an empty manifest and exit successfully so the daemon can
+        # reconcile locally owned files after consent withdrawal.
+        args.manifest_file.parent.mkdir(parents=True, exist_ok=True)
+        args.manifest_file.write_text(
+            json.dumps({"schema_version": 1, "files": []}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        print("No active consented players; collection skipped.", flush=True)
+        return
     state = {}
     if args.state_file.exists():
         try:
@@ -185,6 +213,11 @@ def main():
             raise SystemExit("Collector state is invalid; inspect it before continuing.")
     seen_scores = set(str(x) for x in state.get("seen_score_ids", []))
     seen_hashes = set(state.get("sha256", []))
+    # Rebuild the content index from every local .osr file. This catches
+    # duplicates uploaded by the app under sequential filenames as well.
+    existing_hashes = scan_existing_replay_hashes()
+    seen_hashes.update(existing_hashes)
+    print(f"STAGE: existing replay content hashes={len(existing_hashes)}", flush=True)
     # A 404 can be temporary or caused by stale replay metadata. Keep it on
     # a cooldown instead of permanently marking the score as processed.
     unavailable_until = {
@@ -279,7 +312,13 @@ def main():
             # avoid sequential ID races between independent collectors.
             destination = directory / replay_filename(prefix, digest)
             if destination.exists():
+                existing_digest = hashlib.sha256(destination.read_bytes()).hexdigest()
+                if existing_digest != digest:
+                    raise RuntimeError(
+                        f"SHA filename collision with different content; refusing to overwrite: {destination}"
+                    )
                 duplicates += 1
+                seen_hashes.add(digest)
                 continue
             # Exclusive creation is a final guard against a concurrent writer.
             with destination.open("xb") as stream:

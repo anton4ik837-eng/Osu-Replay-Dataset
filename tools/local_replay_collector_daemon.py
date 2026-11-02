@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Run the consent-only replay collector locally on the Android/Termux tablet.
+"""Run the consent-only replay collector and publisher on the Android/Termux tablet.
 
-Credentials are stored outside the repository with owner-only permissions.
-The collector writes replay files and state locally; this daemon never pushes
-replays to GitHub and never starts model training.
+Credentials and collector state stay outside the repository. Only active-consent
+collector-owned .osr files are published; this daemon never starts model training.
 """
 from __future__ import annotations
 
@@ -141,6 +140,158 @@ def reconcile_consent_and_ownership() -> None:
         print(f"Удалено локальных реплеев после отзыва согласия: {len(removed_paths)}", flush=True)
 
 
+def git_run(*command: str, check: bool = True, capture: bool = True):
+    return subprocess.run(
+        ["git", *command], cwd=ROOT, check=check,
+        stdout=subprocess.PIPE if capture else None,
+        stderr=subprocess.PIPE if capture else None,
+    )
+
+
+def sync_remote_main_for_dedup() -> None:
+    """Fast-forward the local dataset before hashing, so remote app uploads are included."""
+    branch = git_run("branch", "--show-current").stdout.decode().strip()
+    if branch != "main":
+        raise RuntimeError(f"Сбор остановлен: checkout должен быть на main, сейчас {branch!r}.")
+    index_path = STATE_DIR / "file-owners.json"
+    owned_paths = set()
+    if index_path.exists():
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+        owned_paths = {str(item.get("path", "")) for item in index.get("files", [])}
+    status = git_run("status", "--porcelain", "--untracked-files=all").stdout.decode().splitlines()
+    for line in status:
+        rel = line[3:].strip().strip('"')
+        if rel not in owned_paths:
+            raise RuntimeError(
+                f"Сбор остановлен: есть посторонние локальные изменения ({rel}); "
+                "сначала сохрани их отдельно."
+            )
+    git_run("fetch", "origin", "main")
+    merged = git_run("merge", "--ff-only", "origin/main", check=False)
+    if merged.returncode != 0:
+        ahead = git_run("diff", "--name-only", "origin/main...HEAD").stdout.decode().splitlines()
+        if not ahead or not set(ahead).issubset(owned_paths):
+            raise RuntimeError(
+                "Локальная ветка разошлась с GitHub и содержит не только ожидающие реплеи; "
+                "автоматическое объединение остановлено."
+            )
+        rebased = git_run("rebase", "origin/main", check=False)
+        if rebased.returncode != 0:
+            git_run("rebase", "--abort", check=False)
+            raise RuntimeError("Не удалось безопасно перенести ожидающий commit на свежий main.")
+
+
+def push_pending_commit(owned_paths: set[str]) -> int:
+    ahead = git_run("diff", "--name-only", "origin/main...HEAD").stdout.decode().splitlines()
+    if not ahead:
+        return 0
+    if not set(ahead).issubset(owned_paths):
+        raise RuntimeError("Локальный commit содержит файлы вне ownership index; push запрещён.")
+    for attempt in range(3):
+        pushed = git_run("push", "origin", "HEAD:main", check=False)
+        if pushed.returncode == 0:
+            print(f"Публикация завершена: commit с {len(ahead)} файлами отправлен.", flush=True)
+            return len(ahead)
+        if attempt == 2:
+            detail = pushed.stderr.decode(errors="replace")[-1000:]
+            raise RuntimeError(f"Git push не удался; commit сохранён для повтора: {detail}")
+        rebased = git_run("pull", "--rebase", "origin", "main", check=False)
+        if rebased.returncode != 0:
+            git_run("rebase", "--abort", check=False)
+            detail = rebased.stderr.decode(errors="replace")[-1000:]
+            raise RuntimeError(f"Не удалось безопасно повторить push: {detail}")
+    return 0
+
+
+def publish_owned_replays() -> int:
+    """Publish only consented collector-owned .osr files; never stage unrelated changes."""
+    index_path = STATE_DIR / "file-owners.json"
+    if not index_path.exists():
+        print("Публикация: нет ownership index, пропуск.", flush=True)
+        return 0
+
+    active = active_consent_ids()
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    owned = {}
+    for item in index.get("files", []):
+        rel = str(item.get("path", ""))
+        uid = item.get("user_id")
+        if uid not in active:
+            continue
+        candidate = (ROOT / rel).resolve()
+        replay_root = (ROOT / "replays").resolve()
+        if replay_root not in candidate.parents or candidate.suffix.lower() != ".osr":
+            raise RuntimeError(f"Unsafe collector-owned replay path: {rel}")
+        if not candidate.is_file():
+            continue
+        digest = __import__("hashlib").sha256(candidate.read_bytes()).hexdigest()
+        if digest != str(item.get("sha256", "")):
+            raise RuntimeError(f"Replay content changed after collection; refusing publish: {rel}")
+        owned[rel] = digest
+
+    if not owned:
+        print("Публикация: нет файлов активных участников.", flush=True)
+        return 0
+
+    branch = git_run("branch", "--show-current").stdout.decode().strip()
+    if branch != "main":
+        raise RuntimeError(f"Публикация остановлена: checkout должен быть на main, сейчас {branch!r}.")
+    status = git_run("status", "--porcelain", "--untracked-files=all").stdout.decode().splitlines()
+    for line in status:
+        rel = line[3:].strip().strip('"')
+        if rel not in owned:
+            raise RuntimeError(
+                f"Публикация остановлена: обнаружены посторонние локальные изменения ({rel}). "
+                "Они не будут затронуты."
+            )
+
+    git_run("fetch", "origin", "main")
+    merged = git_run("merge", "--ff-only", "origin/main", check=False)
+    if merged.returncode != 0:
+        ahead = git_run("diff", "--name-only", "origin/main...HEAD").stdout.decode().splitlines()
+        if not ahead or not set(ahead).issubset(set(owned)):
+            raise RuntimeError("Локальная ветка разошлась с main; push остановлен без перезаписи.")
+        rebased = git_run("rebase", "origin/main", check=False)
+        if rebased.returncode != 0:
+            git_run("rebase", "--abort", check=False)
+            raise RuntimeError("Конфликт rebase; локальный commit сохранён.")
+
+    pending = push_pending_commit(set(owned))
+    if pending:
+        return pending
+
+    to_add = []
+    for rel, digest in owned.items():
+        remote = git_run("cat-file", "-e", f"origin/main:{rel}", check=False)
+        if remote.returncode == 0:
+            blob = git_run("show", f"origin/main:{rel}").stdout
+            remote_digest = __import__("hashlib").sha256(blob).hexdigest()
+            if remote_digest != digest:
+                raise RuntimeError(
+                    f"Путь уже существует в GitHub с другим содержимым: {rel}. "
+                    "Перезапись запрещена."
+                )
+            continue
+        to_add.append(rel)
+
+    if not to_add:
+        print("Публикация: все файлы уже есть в GitHub; изменений нет.", flush=True)
+        return 0
+
+    git_run("add", "--", *to_add)
+    staged = git_run("diff", "--cached", "--name-only").stdout.decode().splitlines()
+    if set(staged) != set(to_add):
+        raise RuntimeError("Проверка staged-файлов не прошла; commit отменён.")
+    git_run(
+        "-c", "user.name=Osu Replay Collector",
+        "-c", "user.email=osu-replay-collector@users.noreply.github.com",
+        "commit", "-m", f"Add {len(to_add)} consented tablet replay(s)",
+        capture=False,
+    )
+
+    return push_pending_commit(set(owned))
+
+
 def run_cycle(config: dict[str, str], args: argparse.Namespace) -> int:
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
@@ -148,6 +299,11 @@ def run_cycle(config: dict[str, str], args: argparse.Namespace) -> int:
     env["REPLAY_CONSENT_URL"] = (
         "https://osu-daily-tracker-oauth.anton4ik837.workers.dev/api/internal/replay-consents"
     )
+    try:
+        sync_remote_main_for_dedup()
+    except Exception as exc:
+        print(f"СИНХРОНИЗАЦИЯ ПЕРЕД ПРОВЕРКОЙ ДУБЛЕЙ НЕ УДАЛАСЬ: {exc}", flush=True)
+        return 1
     command = [
         sys.executable, str(COLLECTOR),
         "--consent-url", env["REPLAY_CONSENT_URL"],
@@ -166,6 +322,11 @@ def run_cycle(config: dict[str, str], args: argparse.Namespace) -> int:
     result = subprocess.run(command, cwd=ROOT, env=env, check=False)
     if result.returncode == 0 and (ROOT / "metadata" / "consented_players.local.json").exists():
         reconcile_consent_and_ownership()
+        try:
+            publish_owned_replays()
+        except Exception as exc:
+            print(f"ПУБЛИКАЦИЯ ОТЛОЖЕНА: {exc}", flush=True)
+            # Keep downloaded files and ownership metadata; the next cycle retries.
     print(f"Цикл завершён: exit_code={result.returncode}", flush=True)
     return result.returncode
 
@@ -197,13 +358,13 @@ def main() -> int:
     while True:
         started = time.monotonic()
         try:
-            run_cycle(config, args)
+            cycle_result = run_cycle(config, args)
         except KeyboardInterrupt:
             print("\nСборщик остановлен.", flush=True)
             return 0
         elapsed = time.monotonic() - started
         if args.once:
-            return 0
+            return cycle_result
         wait = max(0, args.interval_minutes * 60 - elapsed)
         print(f"Следующий цикл через {wait / 60:.1f} мин.", flush=True)
         try:
