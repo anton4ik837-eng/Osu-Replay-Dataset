@@ -167,7 +167,40 @@ def sync_remote_main_for_dedup() -> None:
                 "сначала сохрани их отдельно."
             )
     git_run("fetch", "origin", "main")
-    git_run("merge", "--ff-only", "origin/main")
+    merged = git_run("merge", "--ff-only", "origin/main", check=False)
+    if merged.returncode != 0:
+        ahead = git_run("diff", "--name-only", "origin/main...HEAD").stdout.decode().splitlines()
+        if not ahead or not set(ahead).issubset(owned_paths):
+            raise RuntimeError(
+                "Локальная ветка разошлась с GitHub и содержит не только ожидающие реплеи; "
+                "автоматическое объединение остановлено."
+            )
+        rebased = git_run("rebase", "origin/main", check=False)
+        if rebased.returncode != 0:
+            git_run("rebase", "--abort", check=False)
+            raise RuntimeError("Не удалось безопасно перенести ожидающий commit на свежий main.")
+
+
+def push_pending_commit(owned_paths: set[str]) -> int:
+    ahead = git_run("diff", "--name-only", "origin/main...HEAD").stdout.decode().splitlines()
+    if not ahead:
+        return 0
+    if not set(ahead).issubset(owned_paths):
+        raise RuntimeError("Локальный commit содержит файлы вне ownership index; push запрещён.")
+    for attempt in range(3):
+        pushed = git_run("push", "origin", "HEAD:main", check=False)
+        if pushed.returncode == 0:
+            print(f"Публикация завершена: commit с {len(ahead)} файлами отправлен.", flush=True)
+            return len(ahead)
+        if attempt == 2:
+            detail = pushed.stderr.decode(errors="replace")[-1000:]
+            raise RuntimeError(f"Git push не удался; commit сохранён для повтора: {detail}")
+        rebased = git_run("pull", "--rebase", "origin", "main", check=False)
+        if rebased.returncode != 0:
+            git_run("rebase", "--abort", check=False)
+            detail = rebased.stderr.decode(errors="replace")[-1000:]
+            raise RuntimeError(f"Не удалось безопасно повторить push: {detail}")
+    return 0
 
 
 def publish_owned_replays() -> int:
@@ -213,7 +246,19 @@ def publish_owned_replays() -> int:
             )
 
     git_run("fetch", "origin", "main")
-    git_run("merge", "--ff-only", "origin/main")
+    merged = git_run("merge", "--ff-only", "origin/main", check=False)
+    if merged.returncode != 0:
+        ahead = git_run("diff", "--name-only", "origin/main...HEAD").stdout.decode().splitlines()
+        if not ahead or not set(ahead).issubset(set(owned)):
+            raise RuntimeError("Локальная ветка разошлась с main; push остановлен без перезаписи.")
+        rebased = git_run("rebase", "origin/main", check=False)
+        if rebased.returncode != 0:
+            git_run("rebase", "--abort", check=False)
+            raise RuntimeError("Конфликт rebase; локальный commit сохранён.")
+
+    pending = push_pending_commit(set(owned))
+    if pending:
+        return pending
 
     to_add = []
     for rel, digest in owned.items():
@@ -244,24 +289,7 @@ def publish_owned_replays() -> int:
         capture=False,
     )
 
-    for attempt in range(3):
-        pushed = git_run("push", "origin", "HEAD:main", check=False)
-        if pushed.returncode == 0:
-            print(f"Публикация завершена: {len(to_add)} новых реплеев.", flush=True)
-            return len(to_add)
-        if attempt == 2:
-            detail = pushed.stderr.decode(errors="replace")[-1000:]
-            raise RuntimeError(f"Git push не удался; локальный commit сохранён для повтора: {detail}")
-        # Preserve our local commit and replay it on top of concurrent app uploads.
-        rebased = git_run("pull", "--rebase", "origin", "main", check=False)
-        if rebased.returncode != 0:
-            git_run("rebase", "--abort", check=False)
-            detail = rebased.stderr.decode(errors="replace")[-1000:]
-            raise RuntimeError(
-                "Конфликт при синхронизации с main; локальные файлы и commit сохранены. "
-                f"Автоматическая перезапись запрещена: {detail}"
-            )
-    return 0
+    return push_pending_commit(set(owned))
 
 
 def run_cycle(config: dict[str, str], args: argparse.Namespace) -> int:
