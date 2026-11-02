@@ -1,16 +1,16 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-11-02T04:19:22.743363+00:00",
+  "generated_at": "2026-11-02T04:30:30.895273+00:00",
   "status": "trained",
-  "training_cycles": 65,
+  "training_cycles": 66,
   "comparison_due_at": 7,
   "latest": {
-    "run_id": "41387247271",
+    "run_id": "41388277477",
     "run_attempt": 1,
-    "run_url": "https://github.com/anton4ik837-eng/Osu-Replay-Dataset/actions/runs/41387247271",
+    "run_url": "https://github.com/anton4ik837-eng/Osu-Replay-Dataset/actions/runs/41388277477",
     "started_at": "",
-    "finished_at": "2026-11-02T04:19:22.743334+00:00",
-    "cycle": 65,
+    "finished_at": "2026-11-02T04:30:30.895246+00:00",
+    "cycle": 66,
     "epoch": 20,
     "total_epochs": 20,
     "best_epoch": 0,
@@ -327,17 +327,6 @@
     "status": "trained"
   },
   "history": [
-    {
-      "run_id": "41351412922",
-      "cycle": 16,
-      "started_at": "",
-      "finished_at": "2026-11-01T21:25:50.496004+00:00",
-      "replay_count": 281,
-      "segment_count": 3667,
-      "warm_started": true,
-      "validation_loss": 0.005320766534036744,
-      "status": "trained"
-    },
     {
       "run_id": "41352177480",
       "cycle": 17,
@@ -871,6 +860,17 @@
       "cycle": 65,
       "started_at": "",
       "finished_at": "2026-11-02T04:19:22.743334+00:00",
+      "replay_count": 314,
+      "segment_count": 4341,
+      "warm_started": true,
+      "validation_loss": 0.005320766534036745,
+      "status": "trained"
+    },
+    {
+      "run_id": "41388277477",
+      "cycle": 66,
+      "started_at": "",
+      "finished_at": "2026-11-02T04:30:30.895246+00:00",
       "replay_count": 314,
       "segment_count": 4341,
       "warm_started": true,
