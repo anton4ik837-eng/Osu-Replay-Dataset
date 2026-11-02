@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import hashlib
 import json
 import os
 import subprocess
@@ -182,6 +183,28 @@ def sync_remote_main_for_dedup() -> None:
     if index_path.exists():
         index = json.loads(index_path.read_text(encoding="utf-8"))
         owned_paths = {str(item.get("path", "")) for item in index.get("files", [])}
+
+    # Recover a cycle interrupted after the collector wrote its manifest but
+    # before ownership reconciliation completed. The manifest is local state,
+    # not proof of consent: fresh consent is checked later before publishing.
+    manifest_path = STATE_DIR / "last-manifest.json"
+    if manifest_path.exists():
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        replay_root = (ROOT / "replays").resolve()
+        for item in manifest.get("files", []):
+            rel = str(item.get("path", ""))
+            expected = str(item.get("sha256", ""))
+            if not rel.startswith("replays/") or not rel.lower().endswith(".osr"):
+                raise RuntimeError("В last-manifest обнаружен небезопасный путь; синхронизация остановлена.")
+            candidate = (ROOT / rel).resolve()
+            if replay_root not in candidate.parents:
+                raise RuntimeError("Путь из last-manifest выходит за пределы replays/; синхронизация остановлена.")
+            if candidate.is_file():
+                actual = hashlib.sha256(candidate.read_bytes()).hexdigest()
+                if len(expected) != 64 or actual != expected:
+                    raise RuntimeError(f"Файл из last-manifest изменился; синхронизация остановлена: {rel}")
+                owned_paths.add(rel)
+
     status = git_run("status", "--porcelain", "--untracked-files=all").stdout.decode().splitlines()
     for line in status:
         rel = line[3:].strip().strip('"')
