@@ -98,7 +98,16 @@ def load_device_token(force_pair: bool = False) -> str:
 
 
 def post_event(token: str, payload: dict) -> None:
-    request_json("POST", "/api/device/local-training/event", token, payload)
+    last_error = None
+    for attempt in range(3):
+        try:
+            request_json("POST", "/api/device/local-training/event", token, payload)
+            return
+        except Exception as exc:
+            last_error = exc
+            if attempt < 2:
+                time.sleep(attempt + 1)
+    raise RuntimeError(f"Telemetry delivery failed after retries: {last_error}")
 
 
 def send_failure(token: str, run_id: str, message: str, stopped: bool = False) -> None:
@@ -183,7 +192,11 @@ def check_stop(token: str, run_id: str) -> bool:
 
 def execute_job(token: str, job: dict) -> None:
     run_id = str(job["run_id"])
-    command, env, checkpoint, telemetry, candidate = prepare_training(job)
+    try:
+        command, env, checkpoint, telemetry, candidate = prepare_training(job)
+    except Exception as exc:
+        send_failure(token, run_id, f"Не удалось подготовить локальное обучение: {type(exc).__name__}: {exc}")
+        raise
     log_path = checkpoint / "training.log"
     print(f"Локальное обучение запущено: {run_id}", flush=True)
     offset = 0
