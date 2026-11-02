@@ -224,7 +224,7 @@ def main():
             item["registered"] = True
         if pending:
             temp_path = args.manifest_file.with_suffix(args.manifest_file.suffix + ".tmp")
-            temp_path.write_text(json.dumps(previous_manifest, indent=2) + "\\n", encoding="utf-8")
+            temp_path.write_text(json.dumps(previous_manifest, indent=2) + "\n", encoding="utf-8")
             temp_path.replace(args.manifest_file)
             print(f"STAGE: previous file registrations reconciled={len(pending)}", flush=True)
     if not players:
@@ -321,6 +321,12 @@ def main():
 
     downloaded = download_attempts = duplicates = unavailable = failures = 0
     manifest = []
+    if args.manifest_file.exists():
+        try:
+            saved_manifest = json.loads(args.manifest_file.read_text(encoding="utf-8"))
+            manifest = saved_manifest.get("files", [])
+        except (OSError, json.JSONDecodeError):
+            raise SystemExit("Replay manifest is invalid; inspect it before continuing.")
 
     def save_manifest():
         args.manifest_file.parent.mkdir(parents=True, exist_ok=True)
