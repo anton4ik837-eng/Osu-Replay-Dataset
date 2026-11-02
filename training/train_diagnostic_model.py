@@ -697,7 +697,7 @@ def main():
         timestamp=datetime.now(timezone.utc).isoformat()
         record={"event":event,"run_id":run_id,"run_attempt":run_attempt,
                 "run_url":(os.environ.get("GITHUB_SERVER_URL","https://github.com")+"/"+
-                    os.environ.get("GITHUB_REPOSITORY","")+"/actions/runs/"+run_id) if run_id else None,
+                    os.environ.get("GITHUB_REPOSITORY","")+"/actions/runs/"+run_id) if os.environ.get("GITHUB_RUN_ID") else None,
                 "cycle":int(cycle_value) if cycle_value.isdigit() else None,
                 "timestamp":timestamp,
                 **({"started_at":timestamp} if event=="started" else {}),
