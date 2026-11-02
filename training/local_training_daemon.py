@@ -188,23 +188,32 @@ def execute_job(token: str, job: dict) -> None:
     with log_path.open("w", encoding="utf-8") as log:
         process = subprocess.Popen(command, cwd=ROOT, env=env, stdout=log,
                                    stderr=subprocess.STDOUT)
-        while process.poll() is None:
+        try:
+            while process.poll() is None:
+                try:
+                    offset, pending = forward_events(token, run_id, telemetry, offset, True)
+                    if pending:
+                        pending_completed = pending
+                    if check_stop(token, run_id):
+                        stop_requested = True
+                        process.terminate()
+                        try:
+                            process.wait(timeout=12)
+                        except subprocess.TimeoutExpired:
+                            process.kill()
+                            process.wait(timeout=5)
+                        break
+                except Exception as exc:
+                    print(f"Связь с панелью временно недоступна: {exc}", file=sys.stderr, flush=True)
+                time.sleep(3)
+        except KeyboardInterrupt:
+            stop_requested = True
+            process.terminate()
             try:
-                offset, pending = forward_events(token, run_id, telemetry, offset, True)
-                if pending:
-                    pending_completed = pending
-                if check_stop(token, run_id):
-                    stop_requested = True
-                    process.terminate()
-                    try:
-                        process.wait(timeout=12)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
-                        process.wait(timeout=5)
-                    break
-            except Exception as exc:
-                print(f"Связь с панелью временно недоступна: {exc}", file=sys.stderr, flush=True)
-            time.sleep(3)
+                process.wait(timeout=12)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
 
         exit_code = process.wait()
         try:
