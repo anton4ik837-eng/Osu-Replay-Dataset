@@ -148,6 +148,28 @@ def git_run(*command: str, check: bool = True, capture: bool = True):
     )
 
 
+def sync_remote_main_for_dedup() -> None:
+    """Fast-forward the local dataset before hashing, so remote app uploads are included."""
+    branch = git_run("branch", "--show-current").stdout.decode().strip()
+    if branch != "main":
+        raise RuntimeError(f"Сбор остановлен: checkout должен быть на main, сейчас {branch!r}.")
+    index_path = STATE_DIR / "file-owners.json"
+    owned_paths = set()
+    if index_path.exists():
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+        owned_paths = {str(item.get("path", "")) for item in index.get("files", [])}
+    status = git_run("status", "--porcelain", "--untracked-files=all").stdout.decode().splitlines()
+    for line in status:
+        rel = line[3:].strip().strip('"')
+        if rel not in owned_paths:
+            raise RuntimeError(
+                f"Сбор остановлен: есть посторонние локальные изменения ({rel}); "
+                "сначала сохрани их отдельно."
+            )
+    git_run("fetch", "origin", "main")
+    git_run("merge", "--ff-only", "origin/main")
+
+
 def publish_owned_replays() -> int:
     """Publish only consented collector-owned .osr files; never stage unrelated changes."""
     index_path = STATE_DIR / "file-owners.json"
@@ -249,6 +271,11 @@ def run_cycle(config: dict[str, str], args: argparse.Namespace) -> int:
     env["REPLAY_CONSENT_URL"] = (
         "https://osu-daily-tracker-oauth.anton4ik837.workers.dev/api/internal/replay-consents"
     )
+    try:
+        sync_remote_main_for_dedup()
+    except Exception as exc:
+        print(f"СИНХРОНИЗАЦИЯ ПЕРЕД ПРОВЕРКОЙ ДУБЛЕЙ НЕ УДАЛАСЬ: {exc}", flush=True)
+        return 1
     command = [
         sys.executable, str(COLLECTOR),
         "--consent-url", env["REPLAY_CONSENT_URL"],
