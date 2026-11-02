@@ -154,14 +154,14 @@ def is_training_artifact_path(rel: str) -> bool:
     if rel == "models/replay-diagnostic-last-trained.json":
         return True
     parts = Path(rel).parts
-    if len(parts) == 3 and parts[0] == "models" and parts[1] == "checkpoints":
+    if len(parts) == 4 and parts[0] == "models" and parts[1] == "checkpoints":
         folder = parts[2]
         if folder.startswith("local-") and len(folder) == 42:
             try:
                 uuid.UUID(folder[6:])
             except ValueError:
                 return False
-            return Path(rel).name in {
+            return parts[3] in {
                 "diagnostic_segments.jsonl", "manifest.json",
                 "previous-last-trained.backup.json",
                 "replay-diagnostic-model.candidate.json",
