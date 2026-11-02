@@ -392,7 +392,7 @@ def forward(x,p):
 
 
 def warm_start_parameters(previous, feature_mean, feature_scale, target_names, seed, hidden=32):
-    """Reuse prior weights while adapting normalization and output-head ordering."""
+    """Warm-start an equal-width model or expand it while preserving its predictions."""
     rng=np.random.default_rng(seed)
     n=len(FEATURES); out=len(target_names)
     p={"w1":rng.normal(0,math.sqrt(2/(n+hidden)),(n,hidden)),
@@ -410,28 +410,31 @@ def warm_start_parameters(previous, feature_mean, feature_scale, target_names, s
     old_weights={k:np.asarray(v,dtype=float) for k,v in previous.get("weights",{}).items()}
     if old_mean.shape!=(n,) or old_scale.shape!=(n,) or any(k not in old_weights for k in ("w1","b1","w2","b2")):
         raise ValueError("Warm-start checkpoint is missing compatible normalization or weights.")
-    if old_weights["w1"].shape!=(n,hidden) or old_weights["b1"].shape!=(hidden,):
-        raise ValueError("Warm-start checkpoint hidden-layer architecture differs.")
+    old_hidden=old_weights["w1"].shape[1] if old_weights["w1"].ndim==2 else 0
+    if old_weights["w1"].shape!=(n,old_hidden) or old_weights["b1"].shape!=(old_hidden,):
+        raise ValueError("Warm-start checkpoint hidden-layer weights are malformed.")
+    if old_hidden>hidden:
+        raise ValueError(f"Cannot shrink a {old_hidden}-unit checkpoint to {hidden} units; choose {old_hidden} or a larger architecture.")
     old_scale=np.where(old_scale<1e-8,1.0,old_scale)
     new_scale=np.where(np.asarray(feature_scale,dtype=float)<1e-8,1.0,np.asarray(feature_scale,dtype=float))
-    # Preserve the previous function despite recalculating feature normalization.
-    p["w1"]=(new_scale/old_scale)[:,None]*old_weights["w1"]
-    p["b1"]=old_weights["b1"]+((np.asarray(feature_mean)-old_mean)/old_scale)@old_weights["w1"]
+    # Copy old units into the expanded layer. New units start with zero output
+    # weights, so the 64-unit model initially reproduces the 32-unit model.
+    p["w1"][:,:old_hidden]=(new_scale/old_scale)[:,None]*old_weights["w1"]
+    p["b1"][:old_hidden]=old_weights["b1"]+((np.asarray(feature_mean)-old_mean)/old_scale)@old_weights["w1"]
     p["w2"][:]=0.0
     p["b2"][:]=0.0
     old_w2=old_weights["w2"]; old_b2=old_weights["b2"]
-    if old_w2.shape[0]!=hidden or old_w2.shape[1]!=len(old_targets) or old_b2.shape!=(len(old_targets),):
+    if old_w2.shape!=(old_hidden,len(old_targets)) or old_b2.shape!=(len(old_targets),):
         raise ValueError("Warm-start checkpoint output heads are incompatible.")
     old_index={name:i for i,name in enumerate(old_targets)}
     for j,name in enumerate(target_names):
         if name in old_index:
             k=old_index[name]
-            p["w2"][:,j]=old_w2[:,k]
+            p["w2"][:old_hidden,j]=old_w2[:,k]
             p["b2"][j]=old_b2[k]
         else:
             p["w2"][:,j]=rng.normal(0,math.sqrt(2/(hidden+out)),hidden)
     return p, True
-
 
 def train(x,y,mask,xv,yv,mv,epochs,seed,hidden=32,initial_params=None,patience=20,learning_rate=0.00025,on_epoch=None):
     """Train with conservative Adam updates and validation-safe checkpointing.
@@ -626,6 +629,7 @@ def main():
     ap.add_argument("--output",type=Path,default=Path("models/replay-diagnostic-model.json"))
     ap.add_argument("--segments-output",type=Path,default=Path("processed/diagnostic_segments.jsonl"))
     ap.add_argument("--epochs",type=int,default=200)
+    ap.add_argument("--hidden",type=int,choices=(32,64),default=32,help="Hidden units; 64 can expand a 32-unit checkpoint without discarding its learned function.")
     ap.add_argument("--patience",type=int,default=20,help="Stop after this many epochs without validation improvement.")
     ap.add_argument("--learning-rate",type=float,default=0.00025,help="Initial Adam learning rate; reduced automatically on validation plateau.")
     ap.add_argument("--telemetry-log",type=Path,default=None,help="Append live epoch events to a local JSONL file.")
@@ -689,7 +693,7 @@ def main():
             if previous_model.get("model_type")!="objective_replay_outcome_evaluator":
                 raise ValueError("Warm-start file is not a compatible replay evaluator.")
     initial_params,warm_started=warm_start_parameters(
-        previous_model,mean,scale,target_names,args.seed
+        previous_model,mean,scale,target_names,args.seed,hidden=args.hidden
     )
     telemetry_path=args.telemetry_log or (Path(os.environ["TELEMETRY_LOG"]) if os.environ.get("TELEMETRY_LOG") else None)
     run_id=os.environ.get("LOCAL_TRAINING_RUN_ID") or os.environ.get("GITHUB_RUN_ID","")
@@ -764,7 +768,7 @@ def main():
               player_group_count=len(groups),feature_count=len(FEATURES),
               target_candidate_count=len(all_target_names),target_label_coverage=label_coverage,
               skipped_targets=skipped_targets,encoder=encoder_summary,
-              architecture={"type":"MLP","input":len(FEATURES),"hidden":32,
+              architecture={"type":"MLP","input":len(FEATURES),"hidden":args.hidden,
                             "output":len(target_names),"activation":"tanh","output_activation":"linear"})
     trials=[]
     for trial in range(args.trials):
@@ -772,7 +776,7 @@ def main():
         trial_params,trial_epoch,trial_loss,trial_history=train(
             x["train"],y["train"],masks["train"],
             x["validation"],y["validation"],masks["validation"],
-            args.epochs,trial_seed,initial_params=initial_params,patience=args.patience,learning_rate=args.learning_rate,
+            args.epochs,trial_seed,hidden=args.hidden,initial_params=initial_params,patience=args.patience,learning_rate=args.learning_rate,
             on_epoch=lambda record, trial_index=trial+1: emit_live("epoch",trial=trial_index,
                 epoch=record["epoch"],total_epochs=args.epochs,train_loss=record["train_loss"],
                 validation_loss=record["validation_loss"],learning_rate=record["learning_rate"])
@@ -812,14 +816,14 @@ def main():
     output=args.output if args.output.is_absolute() else root/args.output
     output.parent.mkdir(parents=True,exist_ok=True)
     payload={
-      "model_name":"Replay Lab replay outcome evaluator","model_version":"0.1.2",
+      "model_name":"Replay Lab replay outcome evaluator","model_version":"0.2.0",
       "model_type":"objective_replay_outcome_evaluator","model_stage":"continued_training" if warm_started else "first_trainable_evaluator","trained":True,
       "feature_names":names,"target_names":list(target_names),"active_target_names":active,"target_ranges":RANGES,
       "baseline_wins":active,
-      "architecture":{"hidden":32,"activation":"tanh","output":"linear"},
+      "architecture":{"hidden":args.hidden,"activation":"tanh","output":"linear"},
       "normalization":{"feature_mean":mean.tolist(),"feature_scale":scale.tolist()},
       "weights":{k:v.tolist() for k,v in params.items()},
-      "training":{"seed":selected_seed,"trials":args.trials,"best_epoch":epoch,"validation_loss":val_loss,"epoch_history":epoch_history,"warm_started":warm_started,"initial_checkpoint":str(init_path) if warm_started else None,
+      "training":{"seed":selected_seed,"trials":args.trials,"hidden_units":args.hidden,"best_epoch":epoch,"validation_loss":val_loss,"epoch_history":epoch_history,"warm_started":warm_started,"initial_checkpoint":str(init_path) if warm_started else None,
         "segment_counts":{n:len(splits[n]) for n in splits},
         "replay_counts":{n:len({s["replay_id"] for s in splits[n]}) for n in splits},
         "player_group_counts":{n:len({s["group"] for s in splits[n]}) for n in splits},

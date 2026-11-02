@@ -126,8 +126,9 @@ def prepare_training(job: dict) -> tuple[list[str], dict[str, str], Path, Path, 
     patience = int(cfg.get("patience", 20))
     trials = int(cfg.get("trials", 1))
     learning_rate = float(cfg.get("learning_rate", 0.00025))
-    if mode not in ("continue", "fresh") or not 50 <= epochs <= 400 or not 5 <= patience <= 50 or not 1 <= trials <= 5 or not 0.00001 <= learning_rate <= 0.005:
-        raise ValueError("Server sent invalid training parameters.")
+    hidden_units = int(cfg.get("hidden_units", 32))
+    if mode not in ("continue", "fresh") or not 50 <= epochs <= 400 or not 5 <= patience <= 50 or not 1 <= trials <= 5 or not 0.00001 <= learning_rate <= 0.005 or hidden_units not in (32, 64):
+        raise ValueError("Server sent invalid training parameters (hidden_units must be 32 or 64).")
 
     checkpoint = ROOT / "models" / "checkpoints" / run_id
     checkpoint.mkdir(parents=True, exist_ok=False)
@@ -140,7 +141,7 @@ def prepare_training(job: dict) -> tuple[list[str], dict[str, str], Path, Path, 
         sys.executable, str(ROOT / "training" / "train_diagnostic_model.py"),
         "--data-root", ".", "--output", str(candidate.relative_to(ROOT)),
         "--segments-output", str(segments.relative_to(ROOT)),
-        "--epochs", str(epochs), "--patience", str(patience), "--trials", str(trials),
+        "--epochs", str(epochs), "--hidden", str(hidden_units), "--patience", str(patience), "--trials", str(trials),
         "--learning-rate", str(learning_rate), "--telemetry-log", str(telemetry.relative_to(ROOT))
     ]
     if mode == "continue":

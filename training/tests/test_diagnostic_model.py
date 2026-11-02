@@ -210,5 +210,54 @@ class DiagnosticModelTests(unittest.TestCase):
         self.assertTrue(np.isfinite(best_loss))
         self.assertGreater(len(history), 0)
 
+    def test_64_unit_expansion_preserves_32_unit_checkpoint_predictions(self):
+        rng = np.random.default_rng(19)
+        old_mean = rng.normal(size=len(dm.FEATURES))
+        old_scale = rng.uniform(0.5, 2.0, size=len(dm.FEATURES))
+        new_mean = rng.normal(size=len(dm.FEATURES))
+        new_scale = rng.uniform(0.5, 2.0, size=len(dm.FEATURES))
+        targets = list(dm.TARGETS[:2])
+        old = {
+            "feature_names": list(dm.FEATURES),
+            "target_names": targets,
+            "normalization": {"feature_mean": old_mean.tolist(), "feature_scale": old_scale.tolist()},
+            "weights": {
+                "w1": rng.normal(size=(len(dm.FEATURES), 32)).tolist(),
+                "b1": rng.normal(size=32).tolist(),
+                "w2": rng.normal(size=(32, len(targets))).tolist(),
+                "b2": rng.normal(size=len(targets)).tolist(),
+            },
+        }
+        expanded, warm = dm.warm_start_parameters(old, new_mean, new_scale, targets, seed=5, hidden=64)
+        self.assertTrue(warm)
+        raw = rng.normal(size=(12, len(dm.FEATURES)))
+        old_params = {k: np.asarray(v) for k, v in old["weights"].items()}
+        old_prediction = dm.forward((raw - old_mean) / old_scale, old_params)[1]
+        new_prediction = dm.forward((raw - new_mean) / new_scale, expanded)[1]
+        np.testing.assert_allclose(new_prediction, old_prediction, rtol=1e-10, atol=1e-10)
+        self.assertEqual(expanded["w1"].shape, (len(dm.FEATURES), 64))
+        self.assertTrue(np.all(expanded["w2"][32:] == 0.0))
+
+    def test_expanded_checkpoint_cannot_be_silently_shrunk(self):
+        rng = np.random.default_rng(23)
+        previous = {
+            "feature_names": list(dm.FEATURES),
+            "target_names": list(dm.TARGETS[:2]),
+            "normalization": {
+                "feature_mean": np.zeros(len(dm.FEATURES)).tolist(),
+                "feature_scale": np.ones(len(dm.FEATURES)).tolist(),
+            },
+            "weights": {
+                "w1": rng.normal(size=(len(dm.FEATURES), 64)).tolist(),
+                "b1": np.zeros(64).tolist(),
+                "w2": rng.normal(size=(64, 2)).tolist(),
+                "b2": np.zeros(2).tolist(),
+            },
+        }
+        with self.assertRaisesRegex(ValueError, "Cannot shrink"):
+            dm.warm_start_parameters(previous, np.zeros(len(dm.FEATURES)),
+                                     np.ones(len(dm.FEATURES)), list(dm.TARGETS[:2]),
+                                     seed=1, hidden=32)
+
 if __name__ == "__main__":
     unittest.main()
