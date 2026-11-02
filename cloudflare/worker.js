@@ -371,6 +371,7 @@ async function ensureNightSchedule(db) {
     night_epochs INTEGER NOT NULL DEFAULT 400,
     night_patience INTEGER NOT NULL DEFAULT 40,
     night_trials INTEGER NOT NULL DEFAULT 3,
+    night_learning_rate REAL NOT NULL DEFAULT 0.00025,
     last_window_date TEXT,
     last_dispatch_at TEXT,
     last_run_id TEXT,
@@ -381,18 +382,19 @@ async function ensureNightSchedule(db) {
   for (const sql of [
     "ALTER TABLE night_training_schedule ADD COLUMN night_epochs INTEGER NOT NULL DEFAULT 400",
     "ALTER TABLE night_training_schedule ADD COLUMN night_patience INTEGER NOT NULL DEFAULT 40",
-    "ALTER TABLE night_training_schedule ADD COLUMN night_trials INTEGER NOT NULL DEFAULT 3"
+    "ALTER TABLE night_training_schedule ADD COLUMN night_trials INTEGER NOT NULL DEFAULT 3",
+    "ALTER TABLE night_training_schedule ADD COLUMN night_learning_rate REAL NOT NULL DEFAULT 0.00025"
   ]) {
     try { await db.prepare(sql).run(); }
     catch (error) { if (!String(error).toLowerCase().includes("duplicate column")) throw error; }
   }
   await db.prepare(`INSERT OR IGNORE INTO night_training_schedule
-    (id, enabled, start_time, end_time, timezone, night_epochs, night_patience, night_trials, updated_at)
-    VALUES (1,0,'23:00','07:00','Asia/Almaty',400,40,3,?)`).bind(new Date().toISOString()).run();
+    (id, enabled, start_time, end_time, timezone, night_epochs, night_patience, night_trials, night_learning_rate, updated_at)
+    VALUES (1,0,'23:00','07:00','Asia/Almaty',400,40,3,0.00025,?)`).bind(new Date().toISOString()).run();
 }
 async function getNightSchedule(db) {
   await ensureNightSchedule(db);
-  const row = await db.prepare("SELECT enabled,start_time,end_time,timezone,night_epochs,night_patience,night_trials,last_window_date,last_dispatch_at,last_run_id,updated_at FROM night_training_schedule WHERE id=1").first();
+  const row = await db.prepare("SELECT enabled,start_time,end_time,timezone,night_epochs,night_patience,night_trials,night_learning_rate,last_window_date,last_dispatch_at,last_run_id,updated_at FROM night_training_schedule WHERE id=1").first();
   return {...row, enabled:Boolean(row.enabled)};
 }
 function validClock(value) { return typeof value === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value); }
@@ -405,16 +407,17 @@ async function adminNightSchedule(request, env, save=false) {
   let body; try { body=await request.json(); } catch { return json({error:"Invalid JSON"},400); }
   const enabled=body.enabled===true;
   const start=String(body.start_time||""), end=String(body.end_time||"");
-  const epochs=Number(body.night_epochs), patience=Number(body.night_patience), trials=Number(body.night_trials);
+  const epochs=Number(body.night_epochs), patience=Number(body.night_patience), trials=Number(body.night_trials), learningRate=Number(body.night_learning_rate);
   if (!validClock(start)||!validClock(end)||start===end)
     return json({error:"Укажи корректное время начала и окончания; они не должны совпадать."},400);
   if (!Number.isInteger(epochs)||epochs<50||epochs>400||
       !Number.isInteger(patience)||patience<5||patience>50||
-      !Number.isInteger(trials)||trials<1||trials>5)
-    return json({error:"Параметры ночного обучения: эпохи 50–400, patience 5–50, trials 1–5."},400);
+      !Number.isInteger(trials)||trials<1||trials>5||
+      !Number.isFinite(learningRate)||learningRate<0.00001||learningRate>0.005)
+    return json({error:"Параметры ночного обучения: эпохи 50–400, patience 5–50, trials 1–5, LR 0.00001–0.005."},400);
   await env.DB.prepare(`UPDATE night_training_schedule SET enabled=?,start_time=?,end_time=?,
-    night_epochs=?,night_patience=?,night_trials=?,timezone='Asia/Almaty',updated_at=? WHERE id=1`)
-    .bind(enabled?1:0,start,end,epochs,patience,trials,new Date().toISOString()).run();
+    night_epochs=?,night_patience=?,night_trials=?,night_learning_rate=?,timezone='Asia/Almaty',updated_at=? WHERE id=1`)
+    .bind(enabled?1:0,start,end,epochs,patience,trials,learningRate,new Date().toISOString()).run();
   return json({ok:true,schedule:await getNightSchedule(env.DB)});
 }
 async function ensureCollectorSchedule(db) {
@@ -553,16 +556,17 @@ async function adminLocalTraining(request,env,action="status") {
   }
   if(action==="queue") {
     let body;try{body=await request.json()}catch{return json({error:"Invalid JSON."},400)}
-    const mode=String(body.training_mode||"continue"),epochs=Number(body.epochs),patience=Number(body.patience),trials=Number(body.trials);
+    const mode=String(body.training_mode||"continue"),epochs=Number(body.epochs),patience=Number(body.patience),trials=Number(body.trials),learningRate=Number(body.learning_rate);
     if(!["continue","fresh"].includes(mode)||!Number.isInteger(epochs)||epochs<50||epochs>400||
-      !Number.isInteger(patience)||patience<5||patience>50||!Number.isInteger(trials)||trials<1||trials>5)
-      return json({error:"Invalid training settings."},400);
+      !Number.isInteger(patience)||patience<5||patience>50||!Number.isInteger(trials)||trials<1||trials>5||
+      !Number.isFinite(learningRate)||learningRate<0.00001||learningRate>0.005)
+      return json({error:"Invalid training settings. Learning rate must be 0.00001–0.005."},400);
     const device=await env.DB.prepare("SELECT device_id,last_seen FROM local_training_devices ORDER BY last_seen DESC LIMIT 1").first();
     if(!device||now-new Date(device.last_seen).getTime()>=45000)
       return json({error:"Планшет не подключён. Запусти локальный агент обучения в Termux."},409);
     const active=await env.DB.prepare("SELECT run_id,status FROM local_training_jobs WHERE status IN ('queued','running') ORDER BY created_at DESC LIMIT 1").first();
     if(active) return json({error:"Обучение уже запущено или ожидает планшет.",run_id:active.run_id,status:active.status},409);
-    const runId=await queueLocalTrainingJob(env.DB,{training_mode:mode,epochs,patience,trials},"manual");
+    const runId=await queueLocalTrainingJob(env.DB,{training_mode:mode,epochs,patience,trials,learning_rate:learningRate},"manual");
     return json({ok:true,run_id:runId,status:"queued",executor:"local-tablet"});
   }
   if(action==="stop") {
@@ -660,7 +664,7 @@ async function runNightScheduler(env) {
       return;
     }
     if (!latest || cfg.last_window_date!==windowDate || cfg.last_run_id===latest.run_id) {
-      await queueLocalTrainingJob(env.DB,{training_mode:"continue",epochs:cfg.night_epochs,patience:cfg.night_patience,trials:cfg.night_trials},"nightly");
+      await queueLocalTrainingJob(env.DB,{training_mode:"continue",epochs:cfg.night_epochs,patience:cfg.night_patience,trials:cfg.night_trials,learning_rate:cfg.night_learning_rate},"nightly");
       await env.DB.prepare("UPDATE night_training_schedule SET last_window_date=?,last_dispatch_at=?,last_run_id=NULL,updated_at=? WHERE id=1")
         .bind(windowDate,iso,iso).run();
     }
