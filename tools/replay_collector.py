@@ -199,10 +199,13 @@ def main():
         # Write an empty manifest and exit successfully so the daemon can
         # reconcile locally owned files after consent withdrawal.
         args.manifest_file.parent.mkdir(parents=True, exist_ok=True)
-        args.manifest_file.write_text(
-            json.dumps({"schema_version": 1, "files": []}, indent=2) + "\n",
-            encoding="utf-8",
-        )
+        # Keep a prior manifest until the daemon reconciles ownership and
+        # removes files belonging to users whose consent has been withdrawn.
+        if not args.manifest_file.exists():
+            args.manifest_file.write_text(
+                json.dumps({"schema_version": 1, "files": []}, indent=2) + "\n",
+                encoding="utf-8",
+            )
         print("No active consented players; collection skipped.", flush=True)
         return
     state = {}
