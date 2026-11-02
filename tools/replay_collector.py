@@ -380,6 +380,7 @@ def main():
                         scores = get_scores(player["user_id"], mode, score_type, token, args.limit, offset)
                         page = scores if isinstance(scores, list) else []
                         print(f"DISCOVERY_PAGE {query_number}/{total_queries}: user_id={player['user_id']} mode={mode} type={score_type} offset={offset} scores={len(page)}", flush=True)
+                        time.sleep(max(0.5, args.delay))
                     except urllib.error.HTTPError as exc:
                         print(f"API_ERROR user_id={player['user_id']} mode={mode} type={score_type} HTTP={exc.code}", flush=True)
                         errors += 1
@@ -394,7 +395,6 @@ def main():
                     if len(page) < args.limit:
                         break
                     offset += len(page)
-                    time.sleep(max(0.5, args.delay))
 
     print(f"STAGE: discovery complete raw_candidates={len(candidates)}", flush=True)
     unique = {}
@@ -441,6 +441,7 @@ def main():
             save_state()
             if digest in seen_hashes:
                 duplicates += 1
+                time.sleep(max(0.5, args.delay))
                 continue
             directory = Path("replays") / folder
             directory.mkdir(parents=True, exist_ok=True)
@@ -455,6 +456,8 @@ def main():
                     )
                 duplicates += 1
                 seen_hashes.add(digest)
+                save_state()
+                time.sleep(max(0.5, args.delay))
                 continue
             # Exclusive creation is a final guard against a concurrent writer.
             with destination.open("xb") as stream:
@@ -492,8 +495,9 @@ def main():
                 failures += 1
                 print(f"DOWNLOAD_ERROR score={sid} HTTP={exc.code}")
                 if exc.code == 429:
-                    print("RATE_LIMIT_STOP: preserving this batch and stopping further requests.")
-                    break
+                    # request() normally retries 429 internally; keep this
+                    # defensive path non-fatal if an upstream wrapper raises it.
+                    print("RATE_LIMIT_DEFER: score will be retried on the next pass.", flush=True)
         except (OSError, ValueError) as exc:
             failures += 1
             print(f"DOWNLOAD_ERROR score={sid} reason={exc}")
