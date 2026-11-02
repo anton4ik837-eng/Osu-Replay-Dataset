@@ -462,8 +462,32 @@ def main():
         "sha256": sorted(seen_hashes),
         "unavailable_until": unavailable_until,
     }, indent=2) + "\n", encoding="utf-8")
-    if newly_downloaded_paths:
-        commit_and_push_replays(newly_downloaded_paths)
+    # Publish every locally saved replay owned by this collector and still
+    # covered by an active opt-in, not only files downloaded in this run.
+    # This also flushes a previous batch when osu! returns HTTP 429 before
+    # the current run downloads anything new.
+    active_ids = {player["user_id"] for player in players}
+    publishable_paths = []
+    for item in manifest:
+        if item.get("user_id") not in active_ids:
+            continue
+        raw_path = item.get("path", "")
+        expected_sha = item.get("sha") or item.get("sha256")
+        path = Path(raw_path)
+        if (not expected_sha or path.is_absolute() or ".." in path.parts
+                or path.parts[:1] != ("replays",) or path.suffix.lower() != ".osr"
+                or not path.is_file()):
+            continue
+        actual_sha = hashlib.sha256(path.read_bytes()).hexdigest()
+        if actual_sha != expected_sha:
+            print(f"PUBLISH_SKIP: manifest hash mismatch for {path}", flush=True)
+            continue
+        publishable_paths.append(path.as_posix())
+    if publishable_paths:
+        print(f"PUBLISH_BATCH: flushing {len(set(publishable_paths))} consented replay file(s)", flush=True)
+        commit_and_push_replays(publishable_paths)
+    else:
+        print("PUBLISH_BATCH: no locally saved consented replay files to publish", flush=True)
     print(json.dumps({
         "download_attempts": download_attempts, "downloaded": downloaded, "target_new": args.target_new, "target_reached": downloaded >= args.target_new, "duplicates": duplicates,
         "replay_unavailable": unavailable, "failures": failures,
