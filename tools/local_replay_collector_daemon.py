@@ -13,6 +13,7 @@ import os
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -148,6 +149,29 @@ def git_run(*command: str, check: bool = True, capture: bool = True):
     )
 
 
+def is_training_artifact_path(rel: str) -> bool:
+    """Allow known local training outputs without ever staging or committing them."""
+    if rel == "models/replay-diagnostic-last-trained.json":
+        return True
+    parts = Path(rel).parts
+    if len(parts) == 3 and parts[0] == "models" and parts[1] == "checkpoints":
+        folder = parts[2]
+        if folder.startswith("local-") and len(folder) == 42:
+            try:
+                uuid.UUID(folder[6:])
+            except ValueError:
+                return False
+            return Path(rel).name in {
+                "diagnostic_segments.jsonl", "manifest.json",
+                "previous-last-trained.backup.json",
+                "replay-diagnostic-model.candidate.json",
+                "telemetry.jsonl", "training.log",
+            }
+    if rel.startswith(("tools/pycache/", "training/pycache/")) and rel.endswith(".pyc"):
+        return True
+    return False
+
+
 def sync_remote_main_for_dedup() -> None:
     """Fast-forward the local dataset before hashing, so remote app uploads are included."""
     branch = git_run("branch", "--show-current").stdout.decode().strip()
@@ -161,7 +185,7 @@ def sync_remote_main_for_dedup() -> None:
     status = git_run("status", "--porcelain", "--untracked-files=all").stdout.decode().splitlines()
     for line in status:
         rel = line[3:].strip().strip('"')
-        if rel not in owned_paths:
+        if rel not in owned_paths and not is_training_artifact_path(rel):
             raise RuntimeError(
                 f"Сбор остановлен: есть посторонние локальные изменения ({rel}); "
                 "сначала сохрани их отдельно."
@@ -239,7 +263,7 @@ def publish_owned_replays() -> int:
     status = git_run("status", "--porcelain", "--untracked-files=all").stdout.decode().splitlines()
     for line in status:
         rel = line[3:].strip().strip('"')
-        if rel not in owned:
+        if rel not in owned and not is_training_artifact_path(rel):
             raise RuntimeError(
                 f"Публикация остановлена: обнаружены посторонние локальные изменения ({rel}). "
                 "Они не будут затронуты."
