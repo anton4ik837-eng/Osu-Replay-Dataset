@@ -500,7 +500,10 @@ async function runNightScheduler(env) {
     const active=await env.DB.prepare("SELECT run_id FROM local_training_jobs WHERE status IN ('queued','running') LIMIT 1").first();
     if (active) return;
     const latest=await env.DB.prepare("SELECT run_id,status FROM local_training_jobs ORDER BY created_at DESC LIMIT 1").first();
-    if (latest && latest.status!=="completed") return;
+    if (latest && !["completed","failed","stopped"].includes(latest.status)) return;
+    if (latest && ["failed","stopped"].includes(latest.status)) {
+      if (cfg.last_window_date===windowDate) return;
+    }
     if (latest && latest.status==="completed" && cfg.last_run_id!==latest.run_id) {
       await env.DB.prepare("UPDATE night_training_schedule SET last_run_id=?,updated_at=? WHERE id=1")
         .bind(latest.run_id,iso).run();
@@ -516,9 +519,6 @@ async function runNightScheduler(env) {
   }
 }
 
-async function dispatchTraining() {
-  return json({error:"GitHub Actions training dispatch is disabled. Use local tablet training."},410);
-}
 
 export default {
   async scheduled(controller, env, ctx) { ctx.waitUntil((async()=>{ await runReplayCollectorScheduler(env); await runNightScheduler(env); })()); },
