@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import time
 import urllib.error
 import urllib.parse
@@ -146,6 +147,47 @@ def scan_existing_replay_hashes(root=Path("replays")):
             raise RuntimeError(f"Cannot inspect existing replay {path}: {exc}") from exc
         hashes.add(digest.hexdigest())
     return hashes
+
+
+
+def commit_and_push_replays(paths):
+    """Commit only collector-created replay files and push the commit to origin/main."""
+    clean_paths = []
+    for raw_path in paths:
+        path = Path(raw_path)
+        if path.is_absolute() or ".." in path.parts or path.parts[:1] != ("replays",):
+            raise RuntimeError(f"Refusing to publish a path outside replays/: {raw_path}")
+        if path.suffix.lower() == ".osr" and path.is_file():
+            clean_paths.append(path.as_posix())
+    clean_paths = sorted(set(clean_paths))
+    if not clean_paths:
+        print("GIT_PUSH: no new replay files to publish", flush=True)
+        return
+
+    def git(*args):
+        result = subprocess.run(["git", *args], text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if result.returncode:
+            raise RuntimeError(f"Git {' '.join(args)} failed: {result.stdout.strip()}")
+        return result
+
+    git("rev-parse", "--show-toplevel")
+    branch = git("branch", "--show-current").stdout.strip()
+    if branch != "main":
+        raise RuntimeError(f"Refusing to publish from branch '{branch}'; switch to main first.")
+    git("add", "--", *clean_paths)
+    staged = git("diff", "--cached", "--name-only").stdout.splitlines()
+    unexpected = [p for p in staged if p not in clean_paths]
+    if unexpected:
+        git("reset", "--", *clean_paths)
+        raise RuntimeError("Refusing to commit because unrelated files are already staged.")
+    if not staged:
+        print("GIT_PUSH: replay files are already committed", flush=True)
+        return
+    git("commit", "-m", f"Add {len(staged)} collected replay(s)")
+    print(f"GIT_PUSH: committed {len(staged)} replay file(s); pushing origin/main", flush=True)
+    git("push", "origin", "HEAD:main")
+    print("GIT_PUSH: origin/main updated successfully", flush=True)
 
 
 def main():
@@ -323,6 +365,7 @@ def main():
         return
 
     downloaded = download_attempts = duplicates = unavailable = failures = 0
+    newly_downloaded_paths = []
     manifest = []
     if args.manifest_file.exists():
         try:
@@ -374,6 +417,7 @@ def main():
                 stream.write(payload)
             seen_hashes.add(digest)
             downloaded += 1
+            newly_downloaded_paths.append(destination.as_posix())
             file_record = {
                 "user_id": user_id, "score_id": sid,
                 "path": str(destination).replace("\\", "/"),
@@ -418,6 +462,8 @@ def main():
         "sha256": sorted(seen_hashes),
         "unavailable_until": unavailable_until,
     }, indent=2) + "\n", encoding="utf-8")
+    if newly_downloaded_paths:
+        commit_and_push_replays(newly_downloaded_paths)
     print(json.dumps({
         "download_attempts": download_attempts, "downloaded": downloaded, "target_new": args.target_new, "target_reached": downloaded >= args.target_new, "duplicates": duplicates,
         "replay_unavailable": unavailable, "failures": failures,
