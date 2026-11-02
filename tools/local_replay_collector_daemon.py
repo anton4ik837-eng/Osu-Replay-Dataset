@@ -172,6 +172,43 @@ def is_training_artifact_path(rel: str) -> bool:
     return False
 
 
+def unexpected_git_status_entries(status_lines: list[str], owned_paths: set[str]) -> list[dict[str, object]]:
+    """Return actionable diagnostics for every dirty path not explicitly allowed."""
+    rejected = []
+    for raw in status_lines:
+        rel = raw[3:].strip().strip('"') if len(raw) >= 4 else ""
+        owned = rel in owned_paths
+        training_artifact = is_training_artifact_path(rel)
+        if not owned and not training_artifact:
+            rejected.append({
+                "raw": raw,
+                "status": raw[:2],
+                "parsed_path": rel,
+                "owned": owned,
+                "training_artifact": training_artifact,
+            })
+    return rejected
+
+
+def format_git_status_error(action: str, rejected: list[dict[str, object]]) -> str:
+    """Show raw porcelain data and each decision, without dumping the whole worktree."""
+    details = []
+    for item in rejected[:8]:
+        details.append(
+            "  - raw={raw!r}; status={status!r}; parsed_path={path!r}; "
+            "owned={owned}; training_artifact={training}".format(
+                raw=item["raw"], status=item["status"], path=item["parsed_path"],
+                owned=item["owned"], training=item["training_artifact"],
+            )
+        )
+    more = f"\n  ... ещё {len(rejected) - 8}" if len(rejected) > 8 else ""
+    return (
+        f"{action}: обнаружено {len(rejected)} неподдерживаемых изменений "
+        f"(проверка выполняется в {ROOT}).\n"
+        + "\n".join(details) + more
+    )
+
+
 def sync_remote_main_for_dedup() -> None:
     """Fast-forward the local dataset before hashing, so remote app uploads are included."""
     branch = git_run("branch", "--show-current").stdout.decode().strip()
@@ -183,13 +220,9 @@ def sync_remote_main_for_dedup() -> None:
         index = json.loads(index_path.read_text(encoding="utf-8"))
         owned_paths = {str(item.get("path", "")) for item in index.get("files", [])}
     status = git_run("status", "--porcelain", "--untracked-files=all").stdout.decode().splitlines()
-    for line in status:
-        rel = line[3:].strip().strip('"')
-        if rel not in owned_paths and not is_training_artifact_path(rel):
-            raise RuntimeError(
-                f"Сбор остановлен: есть посторонние локальные изменения ({rel}); "
-                "сначала сохрани их отдельно."
-            )
+    rejected = unexpected_git_status_entries(status, owned_paths)
+    if rejected:
+        raise RuntimeError(format_git_status_error("Сбор остановлен", rejected))
     git_run("fetch", "origin", "main")
     merged = git_run("merge", "--ff-only", "origin/main", check=False)
     if merged.returncode != 0:
@@ -261,13 +294,9 @@ def publish_owned_replays() -> int:
     if branch != "main":
         raise RuntimeError(f"Публикация остановлена: checkout должен быть на main, сейчас {branch!r}.")
     status = git_run("status", "--porcelain", "--untracked-files=all").stdout.decode().splitlines()
-    for line in status:
-        rel = line[3:].strip().strip('"')
-        if rel not in owned and not is_training_artifact_path(rel):
-            raise RuntimeError(
-                f"Публикация остановлена: обнаружены посторонние локальные изменения ({rel}). "
-                "Они не будут затронуты."
-            )
+    rejected = unexpected_git_status_entries(status, set(owned))
+    if rejected:
+        raise RuntimeError(format_git_status_error("Публикация остановлена", rejected))
 
     git_run("fetch", "origin", "main")
     merged = git_run("merge", "--ff-only", "origin/main", check=False)
