@@ -200,7 +200,7 @@ def main():
         # reconcile locally owned files after consent withdrawal.
         args.manifest_file.parent.mkdir(parents=True, exist_ok=True)
         args.manifest_file.write_text(
-            json.dumps({"schema_version": 1, "files": []}, indent=2) + "\\n",
+            json.dumps({"schema_version": 1, "files": []}, indent=2) + "\n",
             encoding="utf-8",
         )
         print("No active consented players; collection skipped.", flush=True)
