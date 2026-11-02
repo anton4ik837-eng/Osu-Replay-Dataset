@@ -176,10 +176,12 @@ async function ingestWorkflowSnapshot(request, env) {
   return json({ ok: true, run_id: runId, jobs: jobs.length });
 }
 
-async function ingest(request, env) {
-  if (!env.INGEST_TOKEN) return json({ error: "INGEST_TOKEN secret is not configured." }, 503);
-  const auth = request.headers.get("Authorization") || "";
-  if (auth !== `Bearer ${env.INGEST_TOKEN}`) return json({ error: "Unauthorized" }, 401);
+async function ingest(request, env, trustedDevice = false) {
+  if (!trustedDevice) {
+    if (!env.INGEST_TOKEN) return json({ error: "INGEST_TOKEN secret is not configured." }, 503);
+    const auth = request.headers.get("Authorization") || "";
+    if (auth !== `Bearer ${env.INGEST_TOKEN}`) return json({ error: "Unauthorized" }, 401);
+  }
 
   let data;
   try { data = await request.json(); }
@@ -479,8 +481,9 @@ function inWindow(clock,start,end) {
   return start<end ? clock>=start&&clock<end : clock>=start||clock<end;
 }
 async function runNightScheduler(env) {
-  if (!env.DB || !env.GITHUB_ACTIONS_TOKEN) return;
+  if (!env.DB) return;
   await ensureNightSchedule(env.DB);
+  await ensureLocalTrainingTables(env.DB);
   const now=Date.now(), iso=new Date(now).toISOString();
   const lock=await env.DB.prepare("UPDATE night_training_schedule SET lease_until=? WHERE id=1 AND lease_until<?")
     .bind(now+50000,now).run();
@@ -492,59 +495,29 @@ async function runNightScheduler(env) {
     if (!inWindow(local.clock,cfg.start_time,cfg.end_time)) return;
     const windowDate=cfg.start_time<cfg.end_time||local.clock>=cfg.start_time?local.date:
       localClockParts(new Date(now-86400000),cfg.timezone).date;
-    const collectorRuns=await githubCollectorWorkflowRuns(env);
-    if (collectorRuns.some(run=>run.status==="queued"||run.status==="in_progress")) return;
-    const runs=await githubWorkflowRuns(env);
-    const nightly=runs.filter(run=>String(run.display_title||"").toLowerCase().includes("nightly ai training"));
-    const latest=nightly.sort((a,b)=>new Date(b.created_at)-new Date(a.created_at))[0];
-    if (!latest) {
-      if (cfg.last_window_date===windowDate) return;
-      await dispatchNightCycle(env);
-      await env.DB.prepare("UPDATE night_training_schedule SET last_window_date=?,last_dispatch_at=?,last_run_id=NULL,lease_until=0,updated_at=? WHERE id=1")
-        .bind(windowDate,iso,iso).run();
-      return;
-    }
-    if (latest.status!=="completed") return;
-    if (latest.conclusion!=="success") {
-      await env.DB.prepare("UPDATE night_training_schedule SET last_run_id=?,updated_at=? WHERE id=1").bind(String(latest.id),iso).run();
-      return;
-    }
-    if (cfg.last_run_id===String(latest.id)) {
-      if (cfg.last_window_date!==windowDate) {
-        await env.DB.prepare("UPDATE night_training_schedule SET last_window_date=?,last_dispatch_at=NULL,last_run_id=NULL WHERE id=1")
-          .bind(windowDate).run();
-      } else {
-        await dispatchNightCycle(env);
-        await env.DB.prepare("UPDATE night_training_schedule SET last_dispatch_at=?,last_run_id=NULL,updated_at=? WHERE id=1")
-          .bind(iso,iso).run();
-      }
-      return;
-    }
-    if (!cfg.last_dispatch_at || new Date(latest.created_at).getTime()>=new Date(cfg.last_dispatch_at).getTime()-60000) {
+    const device=await env.DB.prepare("SELECT last_seen FROM local_training_devices ORDER BY last_seen DESC LIMIT 1").first();
+    if (!device || now-new Date(device.last_seen).getTime()>=45000) return;
+    const active=await env.DB.prepare("SELECT run_id FROM local_training_jobs WHERE status IN ('queued','running') LIMIT 1").first();
+    if (active) return;
+    const latest=await env.DB.prepare("SELECT run_id,status FROM local_training_jobs ORDER BY created_at DESC LIMIT 1").first();
+    if (latest && latest.status!=="completed") return;
+    if (latest && latest.status==="completed" && cfg.last_run_id!==latest.run_id) {
       await env.DB.prepare("UPDATE night_training_schedule SET last_run_id=?,updated_at=? WHERE id=1")
-        .bind(String(latest.id),iso).run();
+        .bind(latest.run_id,iso).run();
+      return;
+    }
+    if (!latest || cfg.last_window_date!==windowDate || cfg.last_run_id===latest.run_id) {
+      await queueLocalTrainingJob(env.DB,{training_mode:"continue",epochs:200,patience:20,trials:1},"nightly");
+      await env.DB.prepare("UPDATE night_training_schedule SET last_window_date=?,last_dispatch_at=?,last_run_id=NULL,updated_at=? WHERE id=1")
+        .bind(windowDate,iso,iso).run();
     }
   } finally {
     await env.DB.prepare("UPDATE night_training_schedule SET lease_until=0 WHERE id=1").run();
   }
 }
 
-async function dispatchTraining(request,env) {
-  if (!env.SESSION_SECRET) return json({error:"SESSION_SECRET is not configured"},503);
-  const s=await readSession(request,env.SESSION_SECRET);
-  if (!s || s.login.toLowerCase()!==OWNER) return json({error:"Admin access required"},403);
-  if (!env.GITHUB_ACTIONS_TOKEN) return json({error:"GITHUB_ACTIONS_TOKEN is not configured"},503);
-  let b; try {b=await request.json()} catch {return json({error:"Invalid JSON"},400)}
-  const mode=String(b.training_mode||"continue"), epochs=Number(b.epochs), patience=Number(b.patience), trials=Number(b.trials);
-  if (!["continue","fresh"].includes(mode) || !Number.isInteger(epochs)||epochs<50||epochs>400 ||
-      !Number.isInteger(patience)||patience<5||patience>50 || !Number.isInteger(trials)||trials<1||trials>5)
-    return json({error:"Invalid training settings"},400);
-  const response=await fetch("https://api.github.com/repos/"+DATA_REPO+"/actions/workflows/"+TRAINING_WORKFLOW+"/dispatches",{
-    method:"POST",headers:{Authorization:"Bearer "+env.GITHUB_ACTIONS_TOKEN,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","Content-Type":"application/json","User-Agent":"Osu-AI-Training-Panel"},
-    body:JSON.stringify({ref:"main",inputs:{training_mode:mode,epochs:String(epochs),patience:String(patience),trials:String(trials)}})
-  });
-  if(response.status!==204) return json({error:"GitHub workflow dispatch failed",status:response.status,detail:(await response.text()).slice(0,500)},502);
-  return json({ok:true,message:"Training workflow dispatched"});
+async function dispatchTraining() {
+  return json({error:"GitHub Actions training dispatch is disabled. Use local tablet training."},410);
 }
 
 export default {
@@ -565,9 +538,22 @@ export default {
     if (request.method === "POST" && url.pathname === "/api/admin/night-training") {
       try { return await adminNightSchedule(request,env,true); } catch(e) { return json({error:"Schedule save failed",detail:String(e)},500); }
     }
-    if (request.method === "POST" && url.pathname === "/api/admin/training/dispatch") {
-      try { return await dispatchTraining(request,env); } catch(e) { return json({error:"Training dispatch failed"},500); }
-    }
+    if (request.method === "GET" && url.pathname === "/api/admin/local-training")
+      return adminLocalTraining(request,env,"status");
+    if (request.method === "POST" && url.pathname === "/api/admin/local-training")
+      return adminLocalTraining(request,env,"queue");
+    if (request.method === "POST" && url.pathname === "/api/admin/local-training/stop")
+      return adminLocalTraining(request,env,"stop");
+    if (request.method === "POST" && url.pathname === "/api/device/local-training/pair")
+      return deviceLocalTrainingPair(request,env);
+    if (request.method === "GET" && url.pathname === "/api/device/local-training/next")
+      return deviceLocalTrainingNext(request,env);
+    if (request.method === "GET" && url.pathname === "/api/device/local-training/stop")
+      return deviceLocalTrainingStop(request,env);
+    if (request.method === "POST" && url.pathname === "/api/device/local-training/event")
+      return deviceLocalTrainingEvent(request,env);
+    if (request.method === "POST" && url.pathname === "/api/admin/training/dispatch")
+      return json({error:"GitHub Actions training dispatch is disabled. Use local tablet training."},410);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/health")) {
       return json({ ok: true, service: "osu-ai-training-telemetry", database_bound: Boolean(env.DB),
