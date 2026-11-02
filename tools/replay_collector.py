@@ -157,7 +157,9 @@ def main():
     ap.add_argument("--consent-url", default=os.environ.get("REPLAY_CONSENT_URL", "").strip(),
                     help="Protected server endpoint returning the active consent registry")
     ap.add_argument("--consent-token", default=os.environ.get("REPLAY_CONSENT_TOKEN", "").strip(),
-                    help="Bearer token for the protected consent endpoint")
+                    help="Bearer token for protected collector endpoints")
+    ap.add_argument("--files-url", default=os.environ.get("REPLAY_FILES_URL", "").strip(),
+                    help="Protected endpoint for registering downloaded files")
     ap.add_argument("--manifest-file", type=Path,
                     default=Path("metadata/replay_collector_manifest.local.json"))
     ap.add_argument("--limit", type=int, default=30,
@@ -170,8 +172,13 @@ def main():
     ap.add_argument("--max-downloads", type=int, default=25)
     args = ap.parse_args()
 
+    if not args.files_url and args.consent_url.endswith("/api/internal/replay-consents"):
+        args.files_url = args.consent_url[:-len("/api/internal/replay-consents")] + "/api/internal/replay-files"
+
     if not 1 <= args.limit <= 100 or args.max_downloads < 1:
         raise SystemExit("--limit must be 1..100 and --max-downloads must be positive")
+    if args.files_url and not args.consent_token:
+        raise SystemExit("Set REPLAY_CONSENT_TOKEN when REPLAY_FILES_URL is configured.")
     print("STAGE: fetching consent registry", flush=True)
     if args.consent_url:
         if not args.consent_token:
@@ -194,6 +201,35 @@ def main():
 
     players = load_consent(args.consent_file)
     print(f"STAGE: active consented players={len(players)}", flush=True)
+    if args.files_url and players and args.manifest_file.exists():
+        # Retry registrations left pending by an interrupted run. The Worker
+        # operation is idempotent because records are keyed by replay path.
+        try:
+            previous_manifest = json.loads(args.manifest_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            raise SystemExit("Replay manifest is invalid; inspect it before continuing.")
+        active_ids = {player["user_id"] for player in players}
+        pending = [
+            item for item in previous_manifest.get("files", [])
+            if item.get("registered") is not True
+            and item.get("user_id") in active_ids
+            and item.get("path") and (item.get("sha") or item.get("sha256"))
+        ]
+        for item in pending:
+            response = request(args.files_url, token=args.consent_token, data={
+                "files": [{
+                    "user_id": item["user_id"], "path": item["path"],
+                    "sha": item.get("sha") or item.get("sha256"),
+                }]
+            })
+            if response.get("skipped", 0) or response.get("registered", 0) != 1:
+                raise SystemExit("Worker did not confirm a pending replay registration.")
+            item["registered"] = True
+        if pending:
+            temp_path = args.manifest_file.with_suffix(args.manifest_file.suffix + ".tmp")
+            temp_path.write_text(json.dumps(previous_manifest, indent=2) + "\n", encoding="utf-8")
+            temp_path.replace(args.manifest_file)
+            print(f"STAGE: previous file registrations reconciled={len(pending)}", flush=True)
     if not players:
         # The registry was fetched successfully and contains no active opt-ins.
         # Write an empty manifest and exit successfully so the daemon can
@@ -288,6 +324,21 @@ def main():
 
     downloaded = download_attempts = duplicates = unavailable = failures = 0
     manifest = []
+    if args.manifest_file.exists():
+        try:
+            saved_manifest = json.loads(args.manifest_file.read_text(encoding="utf-8"))
+            manifest = saved_manifest.get("files", [])
+        except (OSError, json.JSONDecodeError):
+            raise SystemExit("Replay manifest is invalid; inspect it before continuing.")
+
+    def save_manifest():
+        args.manifest_file.parent.mkdir(parents=True, exist_ok=True)
+        temp_path = args.manifest_file.with_suffix(args.manifest_file.suffix + ".tmp")
+        temp_path.write_text(
+            json.dumps({"schema_version": 1, "files": manifest}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        temp_path.replace(args.manifest_file)
     for sid, mode, source, user_id, legacy_sid in candidates:
         # Enforce the cap on actual replay-download requests, not only on
         # successfully saved unique files. Duplicate payloads and 404s count.
@@ -325,8 +376,25 @@ def main():
                 stream.write(payload)
             seen_hashes.add(digest)
             downloaded += 1
-            manifest.append({"user_id": user_id, "score_id": sid, "path": str(destination).replace("\\", "/"), "sha256": digest})
-            print(f"DOWNLOADED {destination.name} bytes={len(payload)} sha256={digest[:12]}")
+            file_record = {
+                "user_id": user_id, "score_id": sid,
+                "path": str(destination).replace("\\", "/"),
+                "sha": digest, "sha256": digest,
+            }
+            manifest.append(file_record)
+            save_manifest()
+            print(f"DOWNLOADED {destination.name} bytes={len(payload)} sha256={digest[:12]}", flush=True)
+            if args.files_url:
+                # Register immediately so an interruption cannot leave an
+                # untracked consented contribution in the private dataset.
+                registration = request(args.files_url, token=args.consent_token, data={
+                    "files": [{"user_id": user_id, "path": file_record["path"], "sha": digest}]
+                })
+                if registration.get("skipped", 0) or registration.get("registered", 0) != 1:
+                    raise RuntimeError("Worker did not confirm this replay registration; stopping collection.")
+                file_record["registered"] = True
+                save_manifest()
+                print(f"REGISTERED score={sid} sha256={digest[:12]}", flush=True)
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
                 unavailable += 1
