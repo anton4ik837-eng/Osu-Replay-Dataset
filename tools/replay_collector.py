@@ -172,6 +172,9 @@ def main():
     ap.add_argument("--max-downloads", type=int, default=25)
     args = ap.parse_args()
 
+    if not args.files_url and args.consent_url.endswith("/api/internal/replay-consents"):
+        args.files_url = args.consent_url[:-len("/api/internal/replay-consents")] + "/api/internal/replay-files"
+
     if not 1 <= args.limit <= 100 or args.max_downloads < 1:
         raise SystemExit("--limit must be 1..100 and --max-downloads must be positive")
     if args.files_url and not args.consent_token:
