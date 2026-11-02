@@ -198,7 +198,7 @@ def main():
 
     players = load_consent(args.consent_file)
     print(f"STAGE: active consented players={len(players)}", flush=True)
-    if args.files_url and args.manifest_file.exists():
+    if args.files_url and players and args.manifest_file.exists():
         # Retry registrations left pending by an interrupted run. The Worker
         # operation is idempotent because records are keyed by replay path.
         try:
