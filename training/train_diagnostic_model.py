@@ -688,8 +688,8 @@ def main():
         previous_model,mean,scale,target_names,args.seed
     )
     telemetry_path=args.telemetry_log or (Path(os.environ["TELEMETRY_LOG"]) if os.environ.get("TELEMETRY_LOG") else None)
-    run_id=os.environ.get("GITHUB_RUN_ID","")
-    run_attempt=int(os.environ.get("GITHUB_RUN_ATTEMPT","1"))
+    run_id=os.environ.get("LOCAL_TRAINING_RUN_ID") or os.environ.get("GITHUB_RUN_ID","")
+    run_attempt=int(os.environ.get("LOCAL_TRAINING_RUN_ATTEMPT",os.environ.get("GITHUB_RUN_ATTEMPT","1")))
     def emit_live(event, **values):
         if telemetry_path is None:
             return
