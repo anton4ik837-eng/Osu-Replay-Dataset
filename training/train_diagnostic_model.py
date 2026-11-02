@@ -433,7 +433,7 @@ def warm_start_parameters(previous, feature_mean, feature_scale, target_names, s
     return p, True
 
 
-def train(x,y,mask,xv,yv,mv,epochs,seed,hidden=32,initial_params=None,patience=20,on_epoch=None):
+def train(x,y,mask,xv,yv,mv,epochs,seed,hidden=32,initial_params=None,patience=20,learning_rate=0.00025,on_epoch=None):
     """Train with conservative Adam updates and validation-safe checkpointing.
 
     The previous 3e-3 step was too aggressive for warm-started tanh weights:
@@ -455,7 +455,8 @@ def train(x,y,mask,xv,yv,mv,epochs,seed,hidden=32,initial_params=None,patience=2
     adam_m={k:np.zeros_like(v) for k,v in p.items()}
     adam_v={k:np.zeros_like(v) for k,v in p.items()}
     step=0
-    learning_rate=0.00025
+    initial_learning_rate=float(learning_rate)
+    min_learning_rate=initial_learning_rate*0.1
     batch_size=min(64,max(16,len(x)))
     for epoch in range(1,epochs+1):
         order=rng.permutation(len(x))
@@ -501,7 +502,7 @@ def train(x,y,mask,xv,yv,mv,epochs,seed,hidden=32,initial_params=None,patience=2
             # Reduce the step size after a plateau instead of stopping while
             # the optimizer is still taking updates that are too large.
             if stale in (max(3,patience//3), max(6,2*patience//3)):
-                learning_rate=max(learning_rate*0.5,0.00005)
+                learning_rate=max(learning_rate*0.5,min_learning_rate)
             if stale>=patience:
                 break
     return best,best_epoch,best_loss,epoch_history
@@ -626,12 +627,15 @@ def main():
     ap.add_argument("--segments-output",type=Path,default=Path("processed/diagnostic_segments.jsonl"))
     ap.add_argument("--epochs",type=int,default=200)
     ap.add_argument("--patience",type=int,default=20,help="Stop after this many epochs without validation improvement.")
+    ap.add_argument("--learning-rate",type=float,default=0.00025,help="Initial Adam learning rate; reduced automatically on validation plateau.")
     ap.add_argument("--telemetry-log",type=Path,default=None,help="Append live epoch events to a local JSONL file.")
     ap.add_argument("--seed",type=int,default=42)
     ap.add_argument("--trials",type=int,default=5)
     ap.add_argument("--init-model",type=Path,default=None,
                     help="Previous training checkpoint to continue from.")
     args=ap.parse_args()
+    if not math.isfinite(args.learning_rate) or not 0.00001<=args.learning_rate<=0.005:
+        raise ValueError("Learning rate must be between 0.00001 and 0.005.")
     if args.predict_event_file or args.predict_matched_file or args.predict_beatmap_file:
         if not (args.predict_event_file and args.predict_matched_file and args.predict_beatmap_file):
             raise ValueError("Prediction requires event, matched and beatmap files.")
@@ -751,7 +755,7 @@ def main():
             }
         except (OSError, ValueError, TypeError):
             encoder_summary = {"available": False}
-    emit_live("started",total_epochs=args.epochs,trials=args.trials,
+    emit_live("started",total_epochs=args.epochs,trials=args.trials,initial_learning_rate=args.learning_rate,
               replay_count=counts.get("matched_replays",0),segment_count=counts.get("segments",0),
               warm_started=warm_started,player_disjoint=player_disjoint,
               raw_replay_files=raw_replay_files,raw_replay_counts=raw_replay_counts,
@@ -768,10 +772,10 @@ def main():
         trial_params,trial_epoch,trial_loss,trial_history=train(
             x["train"],y["train"],masks["train"],
             x["validation"],y["validation"],masks["validation"],
-            args.epochs,trial_seed,initial_params=initial_params,patience=args.patience,
+            args.epochs,trial_seed,initial_params=initial_params,patience=args.patience,learning_rate=args.learning_rate,
             on_epoch=lambda record, trial_index=trial+1: emit_live("epoch",trial=trial_index,
                 epoch=record["epoch"],total_epochs=args.epochs,train_loss=record["train_loss"],
-                validation_loss=record["validation_loss"])
+                validation_loss=record["validation_loss"],learning_rate=record["learning_rate"])
         )
         trials.append((trial_loss,trial_seed,trial_params,trial_epoch,trial_history))
     val_loss,selected_seed,params,epoch,epoch_history=min(trials,key=lambda item:item[0])
