@@ -160,6 +160,38 @@ def prepare_training(job: dict) -> tuple[list[str], dict[str, str], Path, Path, 
     return command, env, checkpoint, telemetry, candidate
 
 
+def print_training_event(event: dict) -> None:
+    kind = event.get("event")
+    if kind == "started":
+        print("\\n" + "=" * 54, flush=True)
+        print("ОБУЧЕНИЕ НА ПЛАНШЕТЕ: СТАРТ", flush=True)
+        print(f"Реплеев: {event.get('replay_count', '?')} | Сегментов: {event.get('segment_count', '?')} | "
+              f"Игроков-групп: {event.get('player_group_count', '?')}", flush=True)
+        print(f"Эпох: {event.get('total_epochs', '?')} | Попыток: {event.get('trials', '?')} | "
+              f"Warm start: {'да' if event.get('warm_started') else 'нет'}", flush=True)
+        splits = event.get("split_summary") or {}
+        if splits:
+            print("Разделение: " + " | ".join(
+                f"{name}: {data.get('player_groups', '?')} групп / {data.get('segments', '?')} сегм."
+                for name, data in splits.items()), flush=True)
+        print("=" * 54, flush=True)
+    elif kind == "epoch":
+        epoch = event.get("epoch", "?")
+        total = event.get("total_epochs", "?")
+        train_loss = event.get("train_loss")
+        val_loss = event.get("validation_loss")
+        lr = event.get("learning_rate")
+        def fmt(value):
+            return f"{value:.6f}" if isinstance(value, (int, float)) else "—"
+        print(f"[Попытка {event.get('trial', 1)}] Эпоха {epoch}/{total} | "
+              f"train loss: {fmt(train_loss)} | val loss: {fmt(val_loss)}"
+              + (f" | LR: {fmt(lr)}" if lr is not None else ""), flush=True)
+    elif kind == "completed":
+        print("Тренер завершил эпохи; проверяю candidate-модель и сохранение чекпоинта…", flush=True)
+    elif kind in ("failed", "error"):
+        print(f"Событие тренера {kind}: {event.get('error', event)}", file=sys.stderr, flush=True)
+
+
 def forward_events(token: str, run_id: str, telemetry: Path, offset: int,
                    hold_completed: bool = True) -> tuple[int, dict | None]:
     pending = None
@@ -178,6 +210,7 @@ def forward_events(token: str, run_id: str, telemetry: Path, offset: int,
                 continue
             if event.get("run_id") != run_id:
                 continue
+            print_training_event(event)
             if event.get("event") == "completed" and hold_completed:
                 pending = event
                 continue
@@ -198,7 +231,9 @@ def execute_job(token: str, job: dict) -> None:
         send_failure(token, run_id, f"Не удалось подготовить локальное обучение: {type(exc).__name__}: {exc}")
         raise
     log_path = checkpoint / "training.log"
-    print(f"Локальное обучение запущено: {run_id}", flush=True)
+    print(f"\\nПолучено задание: {run_id}", flush=True)
+    print(f"Лог: {log_path}", flush=True)
+    print("Подготовка датасета и запуск тренера…", flush=True)
     offset = 0
     pending_completed = None
     stop_requested = False
@@ -302,7 +337,8 @@ def main() -> int:
         return 2
 
     token = load_device_token(args.pair)
-    print("Local training agent online. The tablet will poll the website for jobs.", flush=True)
+    print("Локальный агент подключён. Ожидаю задание с сайта…", flush=True)
+    print(f"Проверка очереди каждые {POLL_SECONDS} сек. Для остановки агента нажми Ctrl+C.", flush=True)
     while True:
         try:
             response = request_json("GET", "/api/device/local-training/next", token)
