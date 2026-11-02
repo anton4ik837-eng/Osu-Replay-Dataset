@@ -70,9 +70,12 @@ optimization if continuous operation is required.
   A match is skipped even when the existing file has a sequential or otherwise
   different filename.
 - New tablet files keep the established SHA-256 filename scheme.
-- Before publishing, the daemon re-fetches `origin/main`, verifies that the
-  working tree has no unrelated changes, and stages only paths in its ownership
-  index for users with current consent.
+- Before publishing, the daemon re-fetches `origin/main` and stages only paths
+  in its ownership index for users with current consent.
+- Known local training outputs (the last-trained state, UUID-named local
+  checkpoints, and Python bytecode caches) may remain in the working tree.
+  They are never staged or committed by the collector. If a remote update
+  conflicts with a locally modified tracked training file, Git stops safely.
 - Existing remote paths are compared by content. A different-content collision
   stops publication; no existing file is overwritten.
 - A concurrent update to `main` is handled with a non-force rebase/push retry.
