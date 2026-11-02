@@ -125,7 +125,8 @@ def prepare_training(job: dict) -> tuple[list[str], dict[str, str], Path, Path, 
     epochs = int(cfg.get("epochs", 200))
     patience = int(cfg.get("patience", 20))
     trials = int(cfg.get("trials", 1))
-    if mode not in ("continue", "fresh") or not 50 <= epochs <= 400 or not 5 <= patience <= 50 or not 1 <= trials <= 5:
+    learning_rate = float(cfg.get("learning_rate", 0.00025))
+    if mode not in ("continue", "fresh") or not 50 <= epochs <= 400 or not 5 <= patience <= 50 or not 1 <= trials <= 5 or not 0.00001 <= learning_rate <= 0.005:
         raise ValueError("Server sent invalid training parameters.")
 
     checkpoint = ROOT / "models" / "checkpoints" / run_id
@@ -140,7 +141,7 @@ def prepare_training(job: dict) -> tuple[list[str], dict[str, str], Path, Path, 
         "--data-root", ".", "--output", str(candidate.relative_to(ROOT)),
         "--segments-output", str(segments.relative_to(ROOT)),
         "--epochs", str(epochs), "--patience", str(patience), "--trials", str(trials),
-        "--telemetry-log", str(telemetry.relative_to(ROOT))
+        "--learning-rate", str(learning_rate), "--telemetry-log", str(telemetry.relative_to(ROOT))
     ]
     if mode == "continue":
         last_trained = ROOT / "models" / "replay-diagnostic-last-trained.json"
