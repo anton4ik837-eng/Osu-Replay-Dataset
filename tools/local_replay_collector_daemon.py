@@ -167,7 +167,18 @@ def is_training_artifact_path(rel: str) -> bool:
                 "replay-diagnostic-model.candidate.json",
                 "telemetry.jsonl", "training.log",
             }
-    if rel.startswith(("tools/pycache/", "training/pycache/")) and rel.endswith(".pyc"):
+    # Normalize separators and inspect path components instead of relying on a
+    # literal prefix; Termux may report these cache paths with different separators.
+    normalized = rel.replace("\\", "/")
+    while normalized.startswith("./"):
+        normalized = normalized[2:]
+    path_parts = tuple(part for part in normalized.split("/") if part)
+    if (
+        len(path_parts) >= 3
+        and path_parts[0] in {"tools", "training"}
+        and path_parts[1] in {"pycache", "__pycache__"}
+        and path_parts[-1].endswith(".pyc")
+    ):
         return True
     return False
 
