@@ -132,6 +132,24 @@ def prepare_training(job: dict) -> tuple[list[str], dict[str, str], Path, Path, 
     if mode not in ("continue", "fresh") or not 50 <= epochs <= 400 or not 5 <= patience <= 50 or not 1 <= trials <= 5 or not 0.00001 <= learning_rate <= 0.005 or hidden_units not in (32, 64):
         raise ValueError("Server sent invalid training parameters (hidden_units must be explicitly 32 or 64).")
 
+    init_model = None
+    if mode == "continue":
+        last_trained = ROOT / "models" / "replay-diagnostic-last-trained.json"
+        incumbent = ROOT / "models" / "replay-diagnostic-model.json"
+        init_model = last_trained if last_trained.is_file() else incumbent
+        if init_model.is_file():
+            try:
+                saved = json.loads(init_model.read_text(encoding="utf-8"))
+                saved_hidden = int((saved.get("architecture") or {}).get("hidden") or 0)
+                if not saved_hidden:
+                    saved_weights = saved.get("weights") or {}
+                    saved_hidden = len(saved_weights.get("b1") or [])
+                if saved_hidden > hidden_units:
+                    print(f"АРХИТЕКТУРА: задание запросило {hidden_units}, но чекпоинт содержит {saved_hidden}. Сохраняю {saved_hidden} нейронов; уменьшение запрещено.", flush=True)
+                    hidden_units = saved_hidden
+            except Exception as exc:
+                raise ValueError(f"Не удалось проверить архитектуру исходного чекпоинта: {exc}") from exc
+
     checkpoint = ROOT / "models" / "checkpoints" / run_id
     checkpoint.mkdir(parents=True, exist_ok=False)
     candidate = checkpoint / "replay-diagnostic-model.candidate.json"
@@ -146,12 +164,8 @@ def prepare_training(job: dict) -> tuple[list[str], dict[str, str], Path, Path, 
         "--epochs", str(epochs), "--hidden", str(hidden_units), "--patience", str(patience), "--trials", str(trials),
         "--learning-rate", str(learning_rate), "--telemetry-log", str(telemetry.relative_to(ROOT))
     ]
-    if mode == "continue":
-        last_trained = ROOT / "models" / "replay-diagnostic-last-trained.json"
-        incumbent = ROOT / "models" / "replay-diagnostic-model.json"
-        init_model = last_trained if last_trained.is_file() else incumbent
-        if init_model.is_file():
-            command.extend(["--init-model", str(init_model.relative_to(ROOT))])
+    if mode == "continue" and init_model is not None and init_model.is_file():
+        command.extend(["--init-model", str(init_model.relative_to(ROOT))])
 
     env = dict(os.environ)
     env["LOCAL_TRAINING_RUN_ID"] = run_id
