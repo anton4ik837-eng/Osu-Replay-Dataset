@@ -5,6 +5,7 @@ The consent registry and collector state are local/private files and must never
 be committed. Discovery is dry-run by default; pass --download to save .osr files.
 """
 import argparse
+import email.utils
 import hashlib
 import json
 import os
@@ -37,7 +38,9 @@ def request(url, token=None, data=None, binary=False, api_version=None):
         headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(url, data=body, headers=headers,
                                  method="POST" if body is not None else "GET")
-    for attempt in range(4):
+    server_attempt = 0
+    rate_limit_attempt = 0
+    while True:
         try:
             with urllib.request.urlopen(req, timeout=45) as response:
                 return response.read() if binary else json.loads(response.read().decode("utf-8"))
@@ -47,10 +50,30 @@ def request(url, token=None, data=None, binary=False, api_version=None):
             if exc.code == 404:
                 raise
             if exc.code == 429:
-                # Do not spend minutes retrying a rate-limited request.
-                # The caller can stop and preserve any completed downloads.
-                raise
-            if exc.code not in (500, 502, 503, 504) or attempt == 3:
+                # Keep the collector alive: honor Retry-After, then use bounded
+                # exponential backoff if osu! does not provide a usable value.
+                retry_after = exc.headers.get("Retry-After")
+                wait = None
+                if retry_after:
+                    try:
+                        wait = float(retry_after)
+                    except ValueError:
+                        try:
+                            wait = email.utils.parsedate_to_datetime(retry_after).timestamp() - time.time()
+                        except (TypeError, ValueError, OverflowError):
+                            wait = None
+                if wait is None:
+                    wait = min(900.0, 30.0 * (2 ** min(rate_limit_attempt, 5)))
+                wait = max(1.0, wait)
+                rate_limit_attempt += 1
+                print(
+                    f"RATE_LIMIT_WAIT: osu! HTTP 429; пауза {wait:.0f} сек. "
+                    f"(повтор №{rate_limit_attempt})",
+                    flush=True,
+                )
+                time.sleep(wait)
+                continue
+            if exc.code not in (500, 502, 503, 504) or server_attempt >= 3:
                 # Surface safe upstream diagnostics in Actions logs. Never print
                 # request headers or credentials; redact the bearer token from body.
                 raw_error = exc.read(1200).decode("utf-8", errors="replace")
@@ -67,10 +90,11 @@ def request(url, token=None, data=None, binary=False, api_version=None):
                 ) from None
             retry_after = exc.headers.get("Retry-After")
             try:
-                wait = float(retry_after) if retry_after else 2 ** attempt
+                wait = float(retry_after) if retry_after else 2 ** server_attempt
             except ValueError:
-                wait = 2 ** attempt
+                wait = 2 ** server_attempt
             time.sleep(min(60.0, max(1.0, wait)))
+            server_attempt += 1
 
 
 def get_token(client_id, client_secret):
@@ -292,22 +316,53 @@ def main():
             raise SystemExit("Collector state is invalid; inspect it before continuing.")
     seen_scores = set(str(x) for x in state.get("seen_score_ids", []))
     seen_hashes = set(state.get("sha256", []))
+    unavailable_until = {
+        str(k): int(v) for k, v in state.get("unavailable_until", {}).items()
+    }
+    active_ids = {player["user_id"] for player in players}
+    manifest = []
+    if args.manifest_file.exists():
+        try:
+            saved_manifest = json.loads(args.manifest_file.read_text(encoding="utf-8"))
+            manifest = saved_manifest.get("files", [])
+        except (OSError, json.JSONDecodeError):
+            raise SystemExit("Replay manifest is invalid; inspect it before continuing.")
+
+    # The manifest is a second durable source of processed score IDs. Load it
+    # before discovery so already-saved replays are never downloaded again,
+    # even if the state file was interrupted or restored from an older backup.
+    for item in manifest:
+        rel = Path(str(item.get("path", "")))
+        sid = str(item.get("score_id", ""))
+        if (item.get("user_id") in active_ids and sid and not rel.is_absolute()
+                and ".." not in rel.parts and rel.parts[:1] == ("replays",)
+                and rel.suffix.lower() == ".osr" and rel.is_file()):
+            seen_scores.add(sid)
+
+    def save_state():
+        args.state_file.parent.mkdir(parents=True, exist_ok=True)
+        temp_state = args.state_file.with_suffix(args.state_file.suffix + ".tmp")
+        temp_state.write_text(json.dumps({
+            "schema_version": 2,
+            "seen_score_ids": sorted(seen_scores),
+            "sha256": sorted(seen_hashes),
+            "unavailable_until": unavailable_until,
+        }, indent=2) + "\n", encoding="utf-8")
+        temp_state.replace(args.state_file)
+
+    # Persist the manifest-derived IDs immediately before requesting more scores.
+    save_state()
+
     # Rebuild the content index from every local .osr file. This catches
     # duplicates uploaded by the app under sequential filenames as well.
     existing_hashes = scan_existing_replay_hashes()
     seen_hashes.update(existing_hashes)
     print(f"STAGE: existing replay content hashes={len(existing_hashes)}", flush=True)
-    # A 404 can be temporary or caused by stale replay metadata. Keep it on
-    # a cooldown instead of permanently marking the score as processed.
-    unavailable_until = {
-        str(k): int(v) for k, v in state.get("unavailable_until", {}).items()
-    }
     print("STAGE: requesting osu! API token", flush=True)
     token = get_token(client_id, client_secret)
     print("STAGE: osu! API token acquired", flush=True)
 
     candidates, errors = [], 0
-    rate_limited = False
     total_queries = sum(len(player["modes"]) * len(args.types) for player in players)
     query_number = 0
     for player in players:
@@ -325,11 +380,12 @@ def main():
                         scores = get_scores(player["user_id"], mode, score_type, token, args.limit, offset)
                         page = scores if isinstance(scores, list) else []
                         print(f"DISCOVERY_PAGE {query_number}/{total_queries}: user_id={player['user_id']} mode={mode} type={score_type} offset={offset} scores={len(page)}", flush=True)
+                        time.sleep(max(0.5, args.delay))
                     except urllib.error.HTTPError as exc:
                         print(f"API_ERROR user_id={player['user_id']} mode={mode} type={score_type} HTTP={exc.code}", flush=True)
                         errors += 1
-                        if exc.code in (401, 403, 429):
-                            rate_limited = exc.code == 429
+                        if exc.code in (401, 403):
+                            print("AUTH_STOP: osu! API access denied; следующий цикл повторит проверку.", flush=True)
                         break
                     for score in page:
                         sid = str(score.get("id", ""))
@@ -339,13 +395,6 @@ def main():
                     if len(page) < args.limit:
                         break
                     offset += len(page)
-                    time.sleep(max(0.5, args.delay))
-                if rate_limited:
-                    break
-            if rate_limited:
-                break
-        if rate_limited:
-            break
 
     print(f"STAGE: discovery complete raw_candidates={len(candidates)}", flush=True)
     unique = {}
@@ -366,14 +415,6 @@ def main():
 
     downloaded = download_attempts = duplicates = unavailable = failures = 0
     newly_downloaded_paths = []
-    manifest = []
-    if args.manifest_file.exists():
-        try:
-            saved_manifest = json.loads(args.manifest_file.read_text(encoding="utf-8"))
-            manifest = saved_manifest.get("files", [])
-        except (OSError, json.JSONDecodeError):
-            raise SystemExit("Replay manifest is invalid; inspect it before continuing.")
-
     def save_manifest():
         args.manifest_file.parent.mkdir(parents=True, exist_ok=True)
         temp_path = args.manifest_file.with_suffix(args.manifest_file.suffix + ".tmp")
@@ -395,8 +436,12 @@ def main():
                 raise ValueError("Downloaded file is empty, truncated, or has wrong mode byte")
             digest = hashlib.sha256(payload).hexdigest()
             seen_scores.add(sid)
+            # Save the score ID immediately, including content duplicates. This
+            # prevents the same score from being downloaded again next cycle.
+            save_state()
             if digest in seen_hashes:
                 duplicates += 1
+                time.sleep(max(0.5, args.delay))
                 continue
             directory = Path("replays") / folder
             directory.mkdir(parents=True, exist_ok=True)
@@ -411,6 +456,8 @@ def main():
                     )
                 duplicates += 1
                 seen_hashes.add(digest)
+                save_state()
+                time.sleep(max(0.5, args.delay))
                 continue
             # Exclusive creation is a final guard against a concurrent writer.
             with destination.open("xb") as stream:
@@ -441,14 +488,16 @@ def main():
             if exc.code == 404:
                 unavailable += 1
                 unavailable_until[sid] = int(time.time()) + 86400
+                save_state()
                 detail = exc.read(500).decode("utf-8", errors="replace")
                 print(f"REPLAY_404 score={sid} mode={mode} response={' '.join(detail.split())[:300]}", flush=True)
             else:
                 failures += 1
                 print(f"DOWNLOAD_ERROR score={sid} HTTP={exc.code}")
                 if exc.code == 429:
-                    print("RATE_LIMIT_STOP: preserving this batch and stopping further requests.")
-                    break
+                    # request() normally retries 429 internally; keep this
+                    # defensive path non-fatal if an upstream wrapper raises it.
+                    print("RATE_LIMIT_DEFER: score will be retried on the next pass.", flush=True)
         except (OSError, ValueError) as exc:
             failures += 1
             print(f"DOWNLOAD_ERROR score={sid} reason={exc}")
@@ -456,12 +505,7 @@ def main():
 
     args.manifest_file.parent.mkdir(parents=True, exist_ok=True)
     args.manifest_file.write_text(json.dumps({"schema_version": 1, "files": manifest}, indent=2) + "\n", encoding="utf-8")
-    args.state_file.parent.mkdir(parents=True, exist_ok=True)
-    args.state_file.write_text(json.dumps({
-        "schema_version": 2, "seen_score_ids": sorted(seen_scores),
-        "sha256": sorted(seen_hashes),
-        "unavailable_until": unavailable_until,
-    }, indent=2) + "\n", encoding="utf-8")
+    save_state()
     # Publish every locally saved replay owned by this collector and still
     # covered by an active opt-in, not only files downloaded in this run.
     # This also flushes a previous batch when osu! returns HTTP 429 before
