@@ -132,11 +132,11 @@ def reconcile_consent_and_ownership() -> None:
         state = json.loads(state_path.read_text(encoding="utf-8"))
         state["sha256"] = [x for x in state.get("sha256", []) if x not in removed_hashes]
         state["seen_score_ids"] = [x for x in state.get("seen_score_ids", []) if x not in removed_scores]
-        state_path.write_text(json.dumps(state, indent=2) + "\\n", encoding="utf-8")
+        state_path.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
 
     index_path.write_text(json.dumps({
         "schema_version": 1, "files": sorted(retained, key=lambda item: item["path"])
-    }, indent=2) + "\\n", encoding="utf-8")
+    }, indent=2) + "\n", encoding="utf-8")
     if removed_paths:
         print(f"Удалено локальных реплеев после отзыва согласия: {len(removed_paths)}", flush=True)
 
