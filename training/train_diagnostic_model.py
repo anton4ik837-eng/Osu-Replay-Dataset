@@ -692,6 +692,14 @@ def main():
             previous_model=json.loads(init_path.read_text(encoding="utf-8"))
             if previous_model.get("model_type")!="objective_replay_outcome_evaluator":
                 raise ValueError("Warm-start file is not a compatible replay evaluator.")
+            saved_hidden=int((previous_model.get("architecture") or {}).get("hidden") or 0)
+            if not saved_hidden:
+                saved_hidden=len((previous_model.get("weights") or {}).get("b1") or [])
+            if saved_hidden not in (32,64):
+                raise ValueError(f"Cannot determine checkpoint architecture safely (hidden={saved_hidden}).")
+            if args.hidden < saved_hidden:
+                print(f"АРХИТЕКТУРА: запрос {args.hidden}, чекпоинт {saved_hidden}. Автоматически сохраняю {saved_hidden} нейронов.",flush=True)
+                args.hidden=saved_hidden
     initial_params,warm_started=warm_start_parameters(
         previous_model,mean,scale,target_names,args.seed,hidden=args.hidden
     )
