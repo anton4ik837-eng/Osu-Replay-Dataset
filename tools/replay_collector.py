@@ -196,13 +196,16 @@ def main():
     print(f"STAGE: active consented players={len(players)}", flush=True)
     if not players:
         # The registry was fetched successfully and contains no active opt-ins.
-        # Write an empty manifest and exit successfully so the daemon can
-        # reconcile locally owned files after consent withdrawal.
+        # Exit successfully so the daemon can reconcile local ownership after
+        # consent withdrawal; do not erase an unprocessed recovery manifest.
         args.manifest_file.parent.mkdir(parents=True, exist_ok=True)
-        args.manifest_file.write_text(
-            json.dumps({"schema_version": 1, "files": []}, indent=2) + "\n",
-            encoding="utf-8",
-        )
+        # Keep a prior manifest until the daemon reconciles ownership and
+        # removes files belonging to users whose consent has been withdrawn.
+        if not args.manifest_file.exists():
+            args.manifest_file.write_text(
+                json.dumps({"schema_version": 1, "files": []}, indent=2) + "\n",
+                encoding="utf-8",
+            )
         print("No active consented players; collection skipped.", flush=True)
         return
     state = {}
@@ -287,7 +290,15 @@ def main():
         return
 
     downloaded = download_attempts = duplicates = unavailable = failures = 0
+    # Preserve the previous manifest until reconciliation has consumed it.
+    # This lets the daemon recover ownership after an interrupted prior cycle.
     manifest = []
+    if args.manifest_file.exists():
+        try:
+            previous_manifest = json.loads(args.manifest_file.read_text(encoding="utf-8"))
+            manifest = list(previous_manifest.get("files", []))
+        except (OSError, json.JSONDecodeError, AttributeError):
+            raise SystemExit("Collector manifest is invalid; inspect it before continuing.")
     for sid, mode, source, user_id, legacy_sid in candidates:
         # Enforce the cap on actual replay-download requests, not only on
         # successfully saved unique files. Duplicate payloads and 404s count.
@@ -326,6 +337,11 @@ def main():
             seen_hashes.add(digest)
             downloaded += 1
             manifest.append({"user_id": user_id, "score_id": sid, "path": str(destination).replace("\\", "/"), "sha256": digest})
+            args.manifest_file.parent.mkdir(parents=True, exist_ok=True)
+            args.manifest_file.write_text(
+                json.dumps({"schema_version": 1, "files": manifest}, indent=2) + "\n",
+                encoding="utf-8",
+            )
             print(f"DOWNLOADED {destination.name} bytes={len(payload)} sha256={digest[:12]}")
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
