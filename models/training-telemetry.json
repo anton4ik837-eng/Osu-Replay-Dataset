@@ -1,16 +1,16 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-11-02T01:35:11.834440+00:00",
+  "generated_at": "2026-11-02T01:43:24.231656+00:00",
   "status": "trained",
-  "training_cycles": 45,
+  "training_cycles": 46,
   "comparison_due_at": 7,
   "latest": {
-    "run_id": "41372918831",
+    "run_id": "41373442967",
     "run_attempt": 1,
-    "run_url": "https://github.com/anton4ik837-eng/Osu-Replay-Dataset/actions/runs/41372918831",
+    "run_url": "https://github.com/anton4ik837-eng/Osu-Replay-Dataset/actions/runs/41373442967",
     "started_at": "",
-    "finished_at": "2026-11-02T01:35:11.834421+00:00",
-    "cycle": 45,
+    "finished_at": "2026-11-02T01:43:24.231628+00:00",
+    "cycle": 46,
     "epoch": 20,
     "total_epochs": 20,
     "best_epoch": 0,
@@ -107,7 +107,7 @@
       },
       {
         "epoch": 3,
-        "train_loss": 0.007684409007483112,
+        "train_loss": 0.00768440900748311,
         "validation_loss": 0.005559114460937834,
         "learning_rate": 0.00025
       },
@@ -132,13 +132,13 @@
       {
         "epoch": 7,
         "train_loss": 0.007334949544977319,
-        "validation_loss": 0.005633893195868906,
+        "validation_loss": 0.005633893195868908,
         "learning_rate": 0.000125
       },
       {
         "epoch": 8,
         "train_loss": 0.007302795355914652,
-        "validation_loss": 0.005644172704051536,
+        "validation_loss": 0.005644172704051537,
         "learning_rate": 0.000125
       },
       {
@@ -168,12 +168,12 @@
       {
         "epoch": 13,
         "train_loss": 0.007179462437632566,
-        "validation_loss": 0.005667847279614091,
+        "validation_loss": 0.005667847279614092,
         "learning_rate": 0.000125
       },
       {
         "epoch": 14,
-        "train_loss": 0.007167385973414317,
+        "train_loss": 0.007167385973414318,
         "validation_loss": 0.00567253589890753,
         "learning_rate": 6.25e-05
       },
@@ -209,8 +209,8 @@
       },
       {
         "epoch": 20,
-        "train_loss": 0.007110047776942898,
-        "validation_loss": 0.00566771150187875,
+        "train_loss": 0.0071100477769429,
+        "validation_loss": 0.005667711501878751,
         "learning_rate": 6.25e-05
       }
     ],
@@ -796,6 +796,17 @@
       "cycle": 45,
       "started_at": "",
       "finished_at": "2026-11-02T01:35:11.834421+00:00",
+      "replay_count": 314,
+      "segment_count": 4341,
+      "warm_started": true,
+      "validation_loss": 0.005320766534036745,
+      "status": "trained"
+    },
+    {
+      "run_id": "41373442967",
+      "cycle": 46,
+      "started_at": "",
+      "finished_at": "2026-11-02T01:43:24.231628+00:00",
       "replay_count": 314,
       "segment_count": 4341,
       "warm_started": true,
