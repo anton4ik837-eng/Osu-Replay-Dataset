@@ -346,7 +346,7 @@ def main():
         folder, prefix, mode_byte = MODES[mode]
         try:
             download_attempts += 1
-            print(f"DOWNLOAD_START {download_attempts}/{args.max_downloads} score={sid} legacy_score_id={legacy_sid or '-'} mode={mode} user_id={user_id}", flush=True)
+            print(f"DOWNLOAD_START {download_attempts} score={sid} legacy_score_id={legacy_sid or '-'} mode={mode} user_id={user_id}", flush=True)
             payload = safe_download(sid, mode, token, legacy_score_id=legacy_sid or None)
             if len(payload) < 16 or payload[0] != mode_byte:
                 raise ValueError("Downloaded file is empty, truncated, or has wrong mode byte")
