@@ -1,0 +1,305 @@
+#!/usr/bin/env python3
+"""Local tablet training worker. Pair once, then keep this process running."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+API = "https://osu-ai-training-telemetry.anton4ik837.workers.dev"
+ROOT = Path(__file__).resolve().parents[1]
+TOKEN_PATH = Path.home() / ".config" / "osu-ai-training" / "device.json"
+POLL_SECONDS = 8
+
+
+def request_json(method: str, path: str, token: str = "", payload: dict | None = None) -> dict:
+    body = None if payload is None else json.dumps(payload, separators=(",", ":")).encode()
+    headers = {"Accept": "application/json"}
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    req = urllib.request.Request(API + path, data=body, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=20) as response:
+            raw = response.read(2_000_000).decode("utf-8")
+    except urllib.error.HTTPError as exc:
+        raw = exc.read(4000).decode("utf-8", "replace")
+        try:
+            detail = json.loads(raw).get("error", raw)
+        except Exception:
+            detail = raw
+        raise RuntimeError(f"HTTP {exc.code}: {detail}") from None
+    try:
+        value = json.loads(raw)
+    except json.JSONDecodeError:
+        raise RuntimeError("Worker returned invalid JSON") from None
+    if not isinstance(value, dict):
+        raise RuntimeError("Worker returned an unexpected response")
+    return value
+
+
+def github_cli_token() -> str:
+    result = subprocess.run(["gh", "auth", "token"], cwd=ROOT, text=True,
+                            capture_output=True, timeout=15)
+    if result.returncode:
+        raise RuntimeError("GitHub CLI is not authenticated. Run gh auth login first.")
+    token = result.stdout.strip()
+    if not token:
+        raise RuntimeError("GitHub CLI returned an empty token.")
+    return token
+
+
+def save_device_token(token: str, device_id: str) -> None:
+    TOKEN_PATH.parent.mkdir(parents=True, exist_ok=True)
+    temp = TOKEN_PATH.with_suffix(".tmp")
+    temp.write_text(json.dumps({"token": token, "device_id": device_id}, indent=2), encoding="utf-8")
+    try:
+        os.chmod(temp, 0o600)
+    except OSError:
+        pass
+    temp.replace(TOKEN_PATH)
+    try:
+        os.chmod(TOKEN_PATH, 0o600)
+    except OSError:
+        pass
+
+
+def pair_device() -> str:
+    result = request_json("POST", "/api/device/local-training/pair",
+                          github_cli_token(), {"label": "Lenovo Xiaoxin Pad Pro GT · Termux"})
+    token = str(result.get("device_token") or "")
+    device_id = str(result.get("device_id") or "")
+    if not token or not device_id:
+        raise RuntimeError("Device pairing response is incomplete.")
+    save_device_token(token, device_id)
+    print("Планшет привязан к панели обучения.", flush=True)
+    return token
+
+
+def load_device_token(force_pair: bool = False) -> str:
+    if not force_pair:
+        try:
+            saved = json.loads(TOKEN_PATH.read_text(encoding="utf-8"))
+            token = str(saved.get("token") or "")
+            if token:
+                return token
+        except (OSError, ValueError, TypeError):
+            pass
+    return pair_device()
+
+
+def post_event(token: str, payload: dict) -> None:
+    request_json("POST", "/api/device/local-training/event", token, payload)
+
+
+def send_failure(token: str, run_id: str, message: str, stopped: bool = False) -> None:
+    post_event(token, {
+        "event": "failed", "run_id": run_id, "run_attempt": 1, "trial": 1,
+        "error": message[:1000], "job_status": "stopped" if stopped else "failed",
+        "status": "stopped" if stopped else "failure"
+    })
+
+
+def prepare_training(job: dict) -> tuple[list[str], dict[str, str], Path, Path, Path]:
+    run_id = str(job["run_id"])
+    cfg = job.get("config") or {}
+    mode = str(cfg.get("training_mode", "continue"))
+    epochs = int(cfg.get("epochs", 200))
+    patience = int(cfg.get("patience", 20))
+    trials = int(cfg.get("trials", 1))
+    if mode not in ("continue", "fresh") or not 50 <= epochs <= 400 or not 5 <= patience <= 50 or not 1 <= trials <= 5:
+        raise ValueError("Server sent invalid training parameters.")
+
+    checkpoint = ROOT / "models" / "checkpoints" / run_id
+    checkpoint.mkdir(parents=True, exist_ok=False)
+    candidate = checkpoint / "replay-diagnostic-model.candidate.json"
+    segments = checkpoint / "diagnostic_segments.jsonl"
+    telemetry = checkpoint / "telemetry.jsonl"
+    log = checkpoint / "training.log"
+
+    command = [
+        sys.executable, str(ROOT / "training" / "train_diagnostic_model.py"),
+        "--data-root", ".", "--output", str(candidate.relative_to(ROOT)),
+        "--segments-output", str(segments.relative_to(ROOT)),
+        "--epochs", str(epochs), "--patience", str(patience), "--trials", str(trials),
+        "--telemetry-log", str(telemetry.relative_to(ROOT))
+    ]
+    if mode == "continue":
+        last_trained = ROOT / "models" / "replay-diagnostic-last-trained.json"
+        incumbent = ROOT / "models" / "replay-diagnostic-model.json"
+        init_model = last_trained if last_trained.is_file() else incumbent
+        if init_model.is_file():
+            command.extend(["--init-model", str(init_model.relative_to(ROOT))])
+
+    env = dict(os.environ)
+    env["LOCAL_TRAINING_RUN_ID"] = run_id
+    env["LOCAL_TRAINING_RUN_ATTEMPT"] = "1"
+    env["PYTHONUNBUFFERED"] = "1"
+    return command, env, checkpoint, telemetry, candidate
+
+
+def forward_events(token: str, run_id: str, telemetry: Path, offset: int,
+                   hold_completed: bool = True) -> tuple[int, dict | None]:
+    pending = None
+    if not telemetry.exists():
+        return offset, pending
+    with telemetry.open("r", encoding="utf-8") as stream:
+        stream.seek(offset)
+        while True:
+            line = stream.readline()
+            if not line:
+                break
+            offset = stream.tell()
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if event.get("run_id") != run_id:
+                continue
+            if event.get("event") == "completed" and hold_completed:
+                pending = event
+                continue
+            post_event(token, event)
+    return offset, pending
+
+
+def check_stop(token: str, run_id: str) -> bool:
+    result = request_json("GET", "/api/device/local-training/stop?run_id=" + run_id, token)
+    return bool(result.get("stop_requested"))
+
+
+def execute_job(token: str, job: dict) -> None:
+    run_id = str(job["run_id"])
+    command, env, checkpoint, telemetry, candidate = prepare_training(job)
+    log_path = checkpoint / "training.log"
+    print(f"Локальное обучение запущено: {run_id}", flush=True)
+    offset = 0
+    pending_completed = None
+    stop_requested = False
+    with log_path.open("w", encoding="utf-8") as log:
+        process = subprocess.Popen(command, cwd=ROOT, env=env, stdout=log,
+                                   stderr=subprocess.STDOUT)
+        while process.poll() is None:
+            try:
+                offset, pending = forward_events(token, run_id, telemetry, offset, True)
+                if pending:
+                    pending_completed = pending
+                if check_stop(token, run_id):
+                    stop_requested = True
+                    process.terminate()
+                    try:
+                        process.wait(timeout=12)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=5)
+                    break
+            except Exception as exc:
+                print(f"Связь с панелью временно недоступна: {exc}", file=sys.stderr, flush=True)
+            time.sleep(3)
+
+        exit_code = process.wait()
+        try:
+            offset, pending = forward_events(token, run_id, telemetry, offset, True)
+            if pending:
+                pending_completed = pending
+        except Exception as exc:
+            print(f"Не удалось дочитать телеметрию: {exc}", file=sys.stderr, flush=True)
+
+    if stop_requested:
+        send_failure(token, run_id, "Остановлено владельцем через сайт.", stopped=True)
+        print("Обучение остановлено по команде сайта.", flush=True)
+        return
+    if exit_code != 0:
+        tail = log_path.read_text(encoding="utf-8", errors="replace")[-2500:]
+        send_failure(token, run_id, f"Тренер завершился с кодом {exit_code}. {tail}")
+        print(f"Ошибка обучения, код {exit_code}. Лог: {log_path}", file=sys.stderr, flush=True)
+        return
+    if not candidate.is_file():
+        send_failure(token, run_id, "Тренер завершился без candidate checkpoint.")
+        raise RuntimeError("Candidate checkpoint was not created.")
+
+    model = json.loads(candidate.read_text(encoding="utf-8"))
+    if model.get("model_type") != "objective_replay_outcome_evaluator" or not model.get("weights"):
+        send_failure(token, run_id, "Candidate checkpoint failed model validation.")
+        raise RuntimeError("Candidate checkpoint validation failed.")
+
+    # Preserve the active inference model. Only update the separate warm-start checkpoint.
+    last_trained = ROOT / "models" / "replay-diagnostic-last-trained.json"
+    if last_trained.exists():
+        shutil.copy2(last_trained, checkpoint / "previous-last-trained.backup.json")
+    shutil.copy2(candidate, last_trained)
+    manifest = {
+        "run_id": run_id, "executor": "local-tablet", "training_mode": (job.get("config") or {}).get("training_mode"),
+        "candidate": str(candidate.relative_to(ROOT)),
+        "warm_start_checkpoint": str(last_trained.relative_to(ROOT)),
+        "active_model_modified": False, "completed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "training": model.get("training", {})
+    }
+    (checkpoint / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    final_event = pending_completed or {
+        "event": "completed", "run_id": run_id, "run_attempt": 1, "trial": int((job.get("config") or {}).get("trials", 1)),
+        "epoch": model.get("training", {}).get("best_epoch", 0),
+        "best_epoch": model.get("training", {}).get("best_epoch"),
+        "total_epochs": len(model.get("training", {}).get("epoch_history", [])),
+        "validation_loss": model.get("training", {}).get("validation_loss"),
+        "replay_count": sum(model.get("training", {}).get("replay_counts", {}).values()),
+        "segment_count": sum(model.get("training", {}).get("segment_counts", {}).values()),
+        "warm_started": model.get("training", {}).get("warm_started"),
+        "player_disjoint": model.get("training", {}).get("player_disjoint"),
+        "metrics": model.get("training", {}).get("objective_test_metrics", {}),
+        "validation_metrics": model.get("training", {}).get("validation_head_selection", {})
+    }
+    final_event["event"] = "completed"
+    final_event["run_id"] = run_id
+    final_event["run_attempt"] = 1
+    post_event(token, final_event)
+    print(f"Обучение завершено. Candidate сохранён: {candidate}", flush=True)
+    print("Активная модель replay-diagnostic-model.json не изменялась.", flush=True)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pair", action="store_true", help="Renew the local device pairing.")
+    parser.add_argument("--once", action="store_true", help="Poll once, then exit.")
+    args = parser.parse_args()
+    if not (ROOT / "training" / "train_diagnostic_model.py").is_file():
+        print("Run this script from the Osu-Replay-Dataset checkout.", file=sys.stderr)
+        return 2
+
+    token = load_device_token(args.pair)
+    print("Local training agent online. The tablet will poll the website for jobs.", flush=True)
+    while True:
+        try:
+            response = request_json("GET", "/api/device/local-training/next", token)
+            job = response.get("job")
+            if job:
+                execute_job(token, job)
+            elif args.once:
+                return 0
+        except RuntimeError as exc:
+            message = str(exc)
+            if "401" in message or "expired device token" in message.lower():
+                token = pair_device()
+            else:
+                print(f"Связь с сервером: {message}", file=sys.stderr, flush=True)
+        except KeyboardInterrupt:
+            print("Local training agent stopped.", flush=True)
+            return 0
+        except Exception as exc:
+            print(f"Ошибка локального агента: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+        if args.once:
+            return 0
+        time.sleep(POLL_SECONDS)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
