@@ -143,6 +143,10 @@ def prepare_training(job: dict) -> tuple[list[str], dict[str, str], Path, Path, 
     env = dict(os.environ)
     env["LOCAL_TRAINING_RUN_ID"] = run_id
     env["LOCAL_TRAINING_RUN_ATTEMPT"] = "1"
+    # Older local trainer checkouts also read the standard Actions variables.
+    # The Worker strips run_url for local-* IDs, so no fake Actions link is published.
+    env["GITHUB_RUN_ID"] = run_id
+    env["GITHUB_RUN_ATTEMPT"] = "1"
     env["PYTHONUNBUFFERED"] = "1"
     return command, env, checkpoint, telemetry, candidate
 
