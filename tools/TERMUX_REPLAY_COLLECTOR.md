@@ -1,10 +1,11 @@
 # Local replay collection on Android / Termux
 
 The local daemon replaces scheduled GitHub Actions collection. It writes `.osr`
-files directly into this checkout's `replays/` folders and keeps collector
-state, manifests, ownership metadata, and credentials under the tablet user's
-home directory. It does not push replay files to GitHub and does not start
-model training.
+files directly into this checkout's `replays/` folders, hashes replay contents
+to detect duplicates regardless of filename, and publishes only active-consent
+collector-owned files to `origin/main`. Collector state, manifests, ownership
+metadata, and credentials stay under the tablet user's home directory. It never
+starts model training or GitHub Actions.
 
 ## One-time setup
 
@@ -50,9 +51,18 @@ optimization if continuous operation is required.
 ## Data and safety
 
 - No GitHub Actions workflow is started by this daemon.
-- No Git push or replay upload is performed.
-- Replay files are stored only in the local checkout until separately copied
-  or backed up by the owner.
+- Before downloading, every existing local `.osr` file is hashed by content.
+  A match is skipped even when the existing file has a sequential or otherwise
+  different filename.
+- New tablet files keep the established SHA-256 filename scheme.
+- Before publishing, the daemon re-fetches `origin/main`, verifies that the
+  working tree has no unrelated changes, and stages only paths in its ownership
+  index for users with current consent.
+- Existing remote paths are compared by content. A different-content collision
+  stops publication; no existing file is overwritten.
+- A concurrent update to `main` is handled with a non-force rebase/push retry.
+  If that cannot be completed safely, files and the local commit are retained
+  for a later retry.
 - Collector state and ownership index are outside the repository.
 - Active consent is re-fetched before every cycle; withdrawal cleanup only
   touches files created and indexed by this local collector.
