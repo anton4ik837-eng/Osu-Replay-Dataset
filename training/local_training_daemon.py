@@ -22,7 +22,7 @@ POLL_SECONDS = 8
 
 def request_json(method: str, path: str, token: str = "", payload: dict | None = None) -> dict:
     body = None if payload is None else json.dumps(payload, separators=(",", ":")).encode()
-    headers = {"Accept": "application/json"}
+    headers = {"Accept": "application/json", "User-Agent": "Osu-AI-Local-Training-Daemon/1.0"}
     if body is not None:
         headers["Content-Type"] = "application/json"
     if token:
