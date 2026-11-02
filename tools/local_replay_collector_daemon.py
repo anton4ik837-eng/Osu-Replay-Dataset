@@ -358,13 +358,13 @@ def main() -> int:
     while True:
         started = time.monotonic()
         try:
-            run_cycle(config, args)
+            cycle_result = run_cycle(config, args)
         except KeyboardInterrupt:
             print("\nСборщик остановлен.", flush=True)
             return 0
         elapsed = time.monotonic() - started
         if args.once:
-            return 0
+            return cycle_result
         wait = max(0, args.interval_minutes * 60 - elapsed)
         print(f"Следующий цикл через {wait / 60:.1f} мин.", flush=True)
         try:
