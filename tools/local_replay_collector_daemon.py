@@ -138,6 +138,12 @@ def reconcile_consent_and_ownership() -> None:
     index_path.write_text(json.dumps({
         "schema_version": 1, "files": sorted(retained, key=lambda item: item["path"])
     }, indent=2) + "\n", encoding="utf-8")
+    # The manifest is a recovery journal. Clear it only after ownership has
+    # been durably reconciled into file-owners.json.
+    manifest_path.write_text(
+        json.dumps({"schema_version": 1, "files": []}, indent=2) + "\n",
+        encoding="utf-8",
+    )
     if removed_paths:
         print(f"Удалено локальных реплеев после отзыва согласия: {len(removed_paths)}", flush=True)
 
