@@ -259,5 +259,52 @@ class DiagnosticModelTests(unittest.TestCase):
                                      np.ones(len(dm.FEATURES)), list(dm.TARGETS[:2]),
                                      seed=1, hidden=32)
 
+    def test_stream_and_burst_targets_are_separated_by_map_onsets(self):
+        rows = [
+            {"time": 100, "miss": False, "offset_ms": -20},
+            {"time": 200, "miss": False, "offset_ms": -10},
+            {"time": 300, "miss": False, "offset_ms": 0},
+            {"time": 400, "miss": False, "offset_ms": 10},
+            {"time": 1000, "miss": False, "offset_ms": 5},
+            {"time": 1100, "miss": False, "offset_ms": 15},
+            {"time": 1200, "miss": False, "offset_ms": 25},
+        ]
+        targets = dm.target_vector(rows, 30)
+        self.assertAlmostEqual(targets["stream_timing_abs_median_ms"], 10.0)
+        self.assertAlmostEqual(targets["stream_timing_bias_ms"], -5.0)
+        self.assertAlmostEqual(targets["burst_timing_abs_median_ms"], 15.0)
+        self.assertAlmostEqual(targets["burst_timing_bias_ms"], 15.0)
+        self.assertIsNotNone(targets["stream_timing_offset_std_ms"])
+        self.assertIsNotNone(targets["burst_timing_offset_std_ms"])
+
+    def test_simultaneous_chord_does_not_count_as_a_stream(self):
+        rows = [
+            {"time": 100, "miss": False, "offset_ms": -5},
+            {"time": 100, "miss": False, "offset_ms": 5},
+            {"time": 100, "miss": False, "offset_ms": 0},
+            {"time": 100, "miss": False, "offset_ms": 10},
+            {"time": 1000, "miss": False, "offset_ms": -10},
+            {"time": 1100, "miss": False, "offset_ms": 10},
+        ]
+        targets = dm.target_vector(rows, 30)
+        self.assertIsNone(targets["stream_timing_offset_std_ms"])
+        self.assertIsNotNone(targets["burst_timing_offset_std_ms"])
+
+    def test_skill_pattern_assessment_uses_measured_segment_evidence(self):
+        result = dm.assess_segment({
+            "stream_timing_abs_median_ms": 45.0,
+            "stream_timing_offset_std_ms": 42.0,
+            "burst_timing_abs_median_ms": 12.0,
+            "burst_timing_offset_std_ms": 12.0,
+        }, "standard")
+        self.assertIn("Большая ошибка тайминга на стримах", result["weaknesses"])
+        self.assertIn("Нестабильный тайминг на стримах", result["weaknesses"])
+        self.assertIn("Точный тайминг на бурстах", result["strengths"])
+        self.assertIn("Ровный тайминг на бурстах", result["strengths"])
+
+    def test_skill_targets_require_more_held_out_labels(self):
+        self.assertEqual(dm.target_minimums("stream_timing_offset_std_ms"), (40, 10, 20))
+        self.assertEqual(dm.target_minimums("burst_timing_bias_ms"), (40, 10, 20))
+
 if __name__ == "__main__":
     unittest.main()
