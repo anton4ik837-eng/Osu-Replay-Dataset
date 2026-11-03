@@ -550,9 +550,9 @@ def train(x,y,mask,xv,yv,mv,epochs,seed,hidden=32,initial_params=None,patience=2
             stale+=1
             # Reduce the step size after a plateau instead of stopping while
             # the optimizer is still taking updates that are too large.
-            if stale in (max(3,patience//3), max(6,2*patience//3)):
+            if patience > 0 and stale in (max(3,patience//3), max(6,2*patience//3)):
                 learning_rate=max(learning_rate*0.5,min_learning_rate)
-            if stale>=patience:
+            if patience > 0 and stale>=patience:
                 break
     return best,best_epoch,best_loss,epoch_history
 
@@ -676,7 +676,7 @@ def main():
     ap.add_argument("--segments-output",type=Path,default=Path("processed/diagnostic_segments.jsonl"))
     ap.add_argument("--epochs",type=int,default=200)
     ap.add_argument("--hidden",type=int,default=64,help="Hidden-layer width (16–512); larger widths expand a checkpoint while preserving its learned function.")
-    ap.add_argument("--patience",type=int,default=20,help="Stop after this many epochs without validation improvement.")
+    ap.add_argument("--patience",type=int,default=20,help="Stop after this many epochs without validation improvement; 0 disables early stopping.")
     ap.add_argument("--learning-rate",type=float,default=0.00025,help="Initial Adam learning rate; reduced automatically on validation plateau.")
     ap.add_argument("--telemetry-log",type=Path,default=None,help="Append live epoch events to a local JSONL file.")
     ap.add_argument("--seed",type=int,default=42)
