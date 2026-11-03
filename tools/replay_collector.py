@@ -336,6 +336,7 @@ def main():
         except (OSError, json.JSONDecodeError):
             raise SystemExit("Collector state is invalid; inspect it before continuing.")
     state_seen_scores = set(str(x) for x in state.get("seen_score_ids", []))
+    repository_blacklist = set()
     blacklist_path = Path("metadata/replay_score_blacklist.json")
     if blacklist_path.exists():
         try:
