@@ -129,8 +129,8 @@ def prepare_training(job: dict) -> tuple[list[str], dict[str, str], Path, Path, 
     if "hidden_units" not in cfg:
         raise ValueError("Задание не содержит hidden_units. Запуск отменён, чтобы не подменять выбранные 64 нейрона значением 32.")
     hidden_units = int(cfg["hidden_units"])
-    if mode not in ("continue", "fresh") or not 50 <= epochs <= 400 or not 5 <= patience <= 50 or not 1 <= trials <= 5 or not 0.00001 <= learning_rate <= 0.005 or hidden_units not in (32, 64):
-        raise ValueError("Server sent invalid training parameters (hidden_units must be explicitly 32 or 64).")
+    if mode not in ("continue", "fresh") or not 50 <= epochs <= 400 or not 5 <= patience <= 50 or not 1 <= trials <= 5 or not 0.00001 <= learning_rate <= 0.005 or not 16 <= hidden_units <= 512:
+        raise ValueError("Server sent invalid training parameters (hidden_units must be explicitly set to an integer from 16 to 512).")
 
     init_model = None
     if mode == "continue":
