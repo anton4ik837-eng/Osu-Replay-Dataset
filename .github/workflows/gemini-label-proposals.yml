@@ -39,7 +39,7 @@ jobs:
         env:
           GEMINI_TRAINING_KEY_1: ${{ secrets.GEMINI_TRAINING_KEY_1 }}
           GEMINI_TRAINING_KEY_2: ${{ secrets.GEMINI_TRAINING_KEY_2 }}
-          GEMINI_TRAINING_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
+          GEMINI_TRAINING_KEY_3: ${{ secrets.GEMINI_TRAINING_KEY_3 }}
         run: |
           test -n "$GEMINI_TRAINING_KEY_1"
           test -n "$GEMINI_TRAINING_KEY_2"
@@ -54,7 +54,7 @@ jobs:
         env:
           GEMINI_TRAINING_KEY_1: ${{ secrets.GEMINI_TRAINING_KEY_1 }}
           GEMINI_TRAINING_KEY_2: ${{ secrets.GEMINI_TRAINING_KEY_2 }}
-          GEMINI_TRAINING_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
+          GEMINI_TRAINING_KEY_3: ${{ secrets.GEMINI_TRAINING_KEY_3 }}
           GEMINI_MODEL: gemini-3.8-flash
           BATCH_SIZE: ${{ inputs.batch_size || '5' }}
         run: |
