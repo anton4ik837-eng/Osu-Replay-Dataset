@@ -413,10 +413,10 @@ async function adminNightSchedule(request, env, save=false) {
   if (!validClock(start)||!validClock(end)||start===end)
     return json({error:"Укажи корректное время начала и окончания; они не должны совпадать."},400);
   if (!Number.isInteger(epochs)||epochs<50||epochs>400||
-      !Number.isInteger(patience)||patience<5||patience>50||
+      !Number.isInteger(patience)||patience<0||patience>50||
       !Number.isInteger(trials)||trials<1||trials>5||
       !Number.isFinite(learningRate)||learningRate<0.00001||learningRate>0.005||(!Number.isInteger(hiddenUnits)||hiddenUnits<16||hiddenUnits>512))
-    return json({error:"Параметры ночного обучения: эпохи 50–400, patience 5–50, trials 1–5, LR 0.00001–0.005."},400);
+    return json({error:"Параметры ночного обучения: эпохи 50–400, patience 0–50 (0 = отключён), trials 1–5, LR 0.00001–0.005."},400);
   await env.DB.prepare(`UPDATE night_training_schedule SET enabled=?,start_time=?,end_time=?,
     night_epochs=?,night_patience=?,night_trials=?,night_learning_rate=?,night_hidden_units=?,timezone='Asia/Almaty',updated_at=? WHERE id=1`)
     .bind(enabled?1:0,start,end,epochs,patience,trials,learningRate,hiddenUnits,new Date().toISOString()).run();
@@ -560,7 +560,7 @@ async function adminLocalTraining(request,env,action="status") {
     let body;try{body=await request.json()}catch{return json({error:"Invalid JSON."},400)}
     const mode=String(body.training_mode||"continue"),epochs=Number(body.epochs),patience=Number(body.patience),trials=Number(body.trials),learningRate=Number(body.learning_rate),hiddenUnits=Number(body.hidden_units);
     if(!["continue","fresh"].includes(mode)||!Number.isInteger(epochs)||epochs<50||epochs>400||
-      !Number.isInteger(patience)||patience<5||patience>50||!Number.isInteger(trials)||trials<1||trials>5||
+      !Number.isInteger(patience)||patience<0||patience>50||!Number.isInteger(trials)||trials<1||trials>5||
       !Number.isFinite(learningRate)||learningRate<0.00001||learningRate>0.005||!Number.isInteger(hiddenUnits)||hiddenUnits<16||hiddenUnits>512)
       return json({error:"Invalid training settings. hidden_units must be an integer from 16 to 512; learning rate must be 0.00001–0.005."},400);
     const device=await env.DB.prepare("SELECT device_id,last_seen FROM local_training_devices ORDER BY last_seen DESC LIMIT 1").first();
