@@ -31,25 +31,22 @@ async function cachedPublicJson(request, loader) {
 
 // D1 schema checks/migrations run once per Worker isolate instead of on every
 // telemetry event and dashboard poll. A failed initialization can be retried.
-const schemaInitialization = new WeakMap();
-function ensureOnce(db, key, initialize) {
-  let entries = schemaInitialization.get(db);
-  if (!entries) {
-    entries = new Map();
-    schemaInitialization.set(db, entries);
-  }
-  if (!entries.has(key)) {
+// One Worker isolate serves one deployment environment and its D1 binding.
+// Cache each schema initializer by name for the lifetime of the isolate.
+const schemaInitialization = new Map();
+function ensureOnce(key, initialize) {
+  if (!schemaInitialization.has(key)) {
     const pending = Promise.resolve().then(initialize).catch(error => {
-      entries.delete(key);
+      schemaInitialization.delete(key);
       throw error;
     });
-    entries.set(key, pending);
+    schemaInitialization.set(key, pending);
   }
-  return entries.get(key);
+  return schemaInitialization.get(key);
 }
 
 async function ensureSchema(db) {
-  return ensureOnce(db, "training-telemetry", async () => {
+  return ensureOnce("training-telemetry", async () => {
     await db.batch([
       db.prepare(`CREATE TABLE IF NOT EXISTS training_runs (
         run_id TEXT NOT NULL, run_attempt INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'queued',
@@ -136,7 +133,7 @@ async function readTelemetry(db) {
 }
 
 async function readWorkflowSnapshot(db) {
-  await ensureOnce(db, "workflow-snapshot", () => db.prepare(`CREATE TABLE IF NOT EXISTS workflow_snapshots (
+  await ensureOnce("workflow-snapshot", () => db.prepare(`CREATE TABLE IF NOT EXISTS workflow_snapshots (
     run_id TEXT NOT NULL, run_attempt INTEGER NOT NULL, status TEXT NOT NULL,
     conclusion TEXT, run_url TEXT, run_number INTEGER, updated_at TEXT NOT NULL,
     jobs_json TEXT NOT NULL, PRIMARY KEY (run_id, run_attempt)
@@ -411,7 +408,7 @@ async function dispatchCoachVideoAnalysis(request, env) {
 }
 
 async function ensureNightSchedule(db) {
-  return ensureOnce(db, "night-training-schedule", async () => {
+  return ensureOnce("night-training-schedule", async () => {
     await db.prepare(`CREATE TABLE IF NOT EXISTS night_training_schedule (
       id INTEGER PRIMARY KEY CHECK (id = 1), enabled INTEGER NOT NULL DEFAULT 0,
       start_time TEXT NOT NULL DEFAULT '23:00', end_time TEXT NOT NULL DEFAULT '07:00',
@@ -466,7 +463,7 @@ async function adminNightSchedule(request, env, save=false) {
   return json({ok:true,schedule:await getNightSchedule(env.DB)});
 }
 async function ensureCollectorSchedule(db) {
-  return ensureOnce(db, "collector-schedule", async () => {
+  return ensureOnce("collector-schedule", async () => {
     await db.prepare(`CREATE TABLE IF NOT EXISTS replay_collector_schedule (
       id INTEGER PRIMARY KEY CHECK (id = 1), last_slot TEXT,
       lease_until INTEGER NOT NULL DEFAULT 0, last_dispatch_at TEXT, updated_at TEXT NOT NULL
@@ -531,7 +528,7 @@ function inWindow(clock,start,end) {
 }
 
 async function ensureLocalTrainingTables(db) {
-  return ensureOnce(db, "local-training-tables", async () => {
+  return ensureOnce("local-training-tables", async () => {
     await db.batch([
       db.prepare("CREATE TABLE IF NOT EXISTS local_training_devices (device_id TEXT PRIMARY KEY, login TEXT NOT NULL, label TEXT NOT NULL, created_at TEXT NOT NULL, last_seen TEXT NOT NULL)"),
       db.prepare("CREATE TABLE IF NOT EXISTS local_training_jobs (run_id TEXT PRIMARY KEY, status TEXT NOT NULL, config_json TEXT NOT NULL, device_id TEXT, stop_requested INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, started_at TEXT, updated_at TEXT NOT NULL, finished_at TEXT, last_error TEXT)")
