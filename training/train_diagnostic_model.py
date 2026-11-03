@@ -574,6 +574,11 @@ def train(x,y,mask,xv,yv,mv,epochs,seed,hidden=32,initial_params=None,patience=2
     min_learning_rate=initial_learning_rate*0.1
     batch_size=min(64,max(16,len(x)))
     for epoch in range(1,epochs+1):
+        if patience <= 0:
+            # With early stopping disabled, decay smoothly instead of keeping
+            # a fixed step size for the entire long run.
+            progress=(epoch-1)/max(epochs-1,1)
+            learning_rate=min_learning_rate+0.5*(initial_learning_rate-min_learning_rate)*(1+math.cos(math.pi*progress))
         order=rng.permutation(len(x))
         for start in range(0,len(order),batch_size):
             ix=order[start:start+batch_size]
