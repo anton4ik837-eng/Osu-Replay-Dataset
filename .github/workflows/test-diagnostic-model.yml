@@ -15,6 +15,8 @@ on:
       - ".github/workflows/approve-coach-video-item.yml"
       - "tools/approve_coach_video_item.py"
       - "tests/test_approve_coach_video_item.py"
+      - "training/coach_video_model.py"
+      - ".github/workflows/train-coach-video-model.yml"
   workflow_dispatch:
 
 permissions:
@@ -33,7 +35,7 @@ jobs:
       - name: Validate Cloudflare Worker JavaScript syntax
         run: node --check cloudflare/worker.js
       - name: Compile local training daemon and approval tool
-        run: python -m py_compile training/local_training_daemon.py tools/approve_coach_video_item.py
+        run: python -m py_compile training/local_training_daemon.py training/coach_video_model.py tools/approve_coach_video_item.py
       - name: Run diagnostic model tests
         working-directory: training
         run: python -m unittest discover -s tests -p "test_diagnostic_model.py" -v
