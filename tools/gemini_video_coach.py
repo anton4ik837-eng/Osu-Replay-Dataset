@@ -195,9 +195,9 @@ def main() -> int:
     parser.add_argument("--video-url", required=True)
     parser.add_argument("--output-dir", default="labels/coach_video_proposals")
     args = parser.parse_args()
-    api_key = os.getenv("GEMINI_API_KEY_3", "").strip()
+    api_key = os.getenv("GEMINI_TRAINING_KEY_3", "").strip()
     if not api_key:
-        raise SystemExit("GitHub secret GEMINI_API_KEY_3 is not configured.")
+        raise SystemExit("GitHub secret GEMINI_TRAINING_KEY_3 is not configured.")
     try:
         video_id = youtube_video_id(args.video_url)
         output_dir = Path(args.output_dir)
