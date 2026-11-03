@@ -174,7 +174,7 @@ def scan_existing_replay_hashes(root=Path("replays")):
 
 
 
-def commit_and_push_replays(paths):
+def commit_and_push_replays(paths, score_ids=()):
     """Commit only collector-created replay files and push the commit to origin/main."""
     clean_paths = []
     for raw_path in paths:
@@ -188,6 +188,23 @@ def commit_and_push_replays(paths):
         print("GIT_PUSH: no new replay files to publish", flush=True)
         return
 
+    # Persist score IDs only with the replay publication.
+    blacklist_path = Path("metadata/replay_score_blacklist.json")
+    blacklist_path.parent.mkdir(parents=True, exist_ok=True)
+    if blacklist_path.exists():
+        try:
+            blacklist_data = json.loads(blacklist_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            raise RuntimeError("Replay score blacklist is invalid; refusing collection.")
+    else:
+        blacklist_data = {"schema_version": 1, "score_ids": []}
+    known_ids = {str(value) for value in blacklist_data.get("score_ids", []) if str(value)}
+    known_ids.update(str(value) for value in score_ids if str(value))
+    blacklist_data = {"schema_version": 1, "score_ids": sorted(known_ids, key=lambda value: (len(value), value))}
+    temp_blacklist = blacklist_path.with_suffix(".json.tmp")
+    temp_blacklist.write_text(json.dumps(blacklist_data, indent=2) + "\n", encoding="utf-8")
+    temp_blacklist.replace(blacklist_path)
+
     def git(*args):
         result = subprocess.run(["git", *args], text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -199,11 +216,12 @@ def commit_and_push_replays(paths):
     branch = git("branch", "--show-current").stdout.strip()
     if branch != "main":
         raise RuntimeError(f"Refusing to publish from branch '{branch}'; switch to main first.")
-    git("add", "--", *clean_paths)
+    git("add", "--", *clean_paths, blacklist_path.as_posix())
     staged = git("diff", "--cached", "--name-only").stdout.splitlines()
-    unexpected = [p for p in staged if p not in clean_paths]
+    allowed = set(clean_paths) | {blacklist_path.as_posix()}
+    unexpected = [p for p in staged if p not in allowed]
     if unexpected:
-        git("reset", "--", *clean_paths)
+        git("reset", "--", *clean_paths, blacklist_path.as_posix())
         raise RuntimeError("Refusing to commit because unrelated files are already staged.")
     if not staged:
         print("GIT_PUSH: replay files are already committed", flush=True)
@@ -315,6 +333,17 @@ def main():
         except (OSError, json.JSONDecodeError):
             raise SystemExit("Collector state is invalid; inspect it before continuing.")
     seen_scores = set(str(x) for x in state.get("seen_score_ids", []))
+    blacklist_path = Path("metadata/replay_score_blacklist.json")
+    if blacklist_path.exists():
+        try:
+            blacklist_data = json.loads(blacklist_path.read_text(encoding="utf-8"))
+            repository_blacklist = {str(x) for x in blacklist_data.get("score_ids", []) if str(x)}
+        except (OSError, json.JSONDecodeError):
+            raise SystemExit("Repository replay score blacklist is invalid; inspect it before continuing.")
+        seen_scores.update(repository_blacklist)
+        print(f"STAGE: repository blacklist score IDs={len(repository_blacklist)}", flush=True)
+    else:
+        print("STAGE: repository blacklist not found; it will be created on first successful publish", flush=True)
     seen_hashes = set(state.get("sha256", []))
     unavailable_until = {
         str(k): int(v) for k, v in state.get("unavailable_until", {}).items()
@@ -529,7 +558,14 @@ def main():
         publishable_paths.append(path.as_posix())
     if publishable_paths:
         print(f"PUBLISH_BATCH: flushing {len(set(publishable_paths))} consented replay file(s)", flush=True)
-        commit_and_push_replays(publishable_paths)
+        publishable_set = set(publishable_paths)
+        publishable_score_ids = [
+            str(item.get("score_id")) for item in manifest
+            if item.get("user_id") in active_ids
+            and str(item.get("path", "")).replace("\\", "/") in publishable_set
+            and item.get("score_id")
+        ]
+        commit_and_push_replays(publishable_paths, publishable_score_ids)
     else:
         print("PUBLISH_BATCH: no locally saved consented replay files to publish", flush=True)
     print(json.dumps({
