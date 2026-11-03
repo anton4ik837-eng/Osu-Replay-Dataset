@@ -264,7 +264,11 @@ def main():
     client_id = os.environ.get("OSU_CLIENT_ID", "").strip()
     client_secret = os.environ.get("OSU_CLIENT_SECRET", "").strip()
     if missing and client_id and client_secret:
-        token = oauth_token(client_id, client_secret)
+        try:
+            token = oauth_token(client_id, client_secret)
+        except Exception as error:
+            token = None
+            print("NOTICE: osu! OAuth authentication failed; falling back to checksum-download proxy:", str(error)[:200])
     elif missing:
         print("NOTICE: osu! OAuth secrets are not configured; will use the same checksum-download proxy as Replay Lab.")
 
@@ -320,7 +324,7 @@ def main():
                "local_maps": len(local)}
     print(json.dumps(summary, indent=2))
     if failed:
-        raise SystemExit(1)
+        print("NOTICE: some beatmaps failed parsing; valid downloaded maps were retained.")
 
 
 if __name__ == "__main__":
