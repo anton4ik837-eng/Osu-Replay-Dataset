@@ -56,6 +56,7 @@ def compare_models(root:Path,incumbent_path:Path,candidate_path:Path,
     if incumbent.get("feature_names")!=candidate.get("feature_names"):
         raise ValueError("Incumbent and candidate feature schemas differ.")
     samples,groups,counts=dm.build_dataset(root)
+    samples,groups,player_grouping=dm.ensure_independent_split_groups(samples,groups)
     splits,player_disjoint=dm.split_groups(samples,groups,seed)
     train_rows,test_rows=splits["train"],splits["test"]
     if len(test_rows)<8:
@@ -117,7 +118,7 @@ def compare_models(root:Path,incumbent_path:Path,candidate_path:Path,
         "incumbent_version":incumbent.get("model_version"),
         "candidate_version":candidate.get("model_version"),
         "min_relative_improvement_percent":min_relative_improvement*100,
-        "player_disjoint":player_disjoint,"dataset":counts,
+        "player_disjoint":player_disjoint,"split_grouping":"player" if player_grouping else "replay","dataset":counts,
         "paired_test_segments":len(test_rows),"compared_heads":metrics,
         "accepted_candidate_heads":accepted,
         "preserved_incumbent_heads":sorted(set(old_active)-set(accepted)),
