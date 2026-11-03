@@ -417,7 +417,7 @@ def main():
         "already_seen_blacklist": 0,
         "already_seen_manifest": 0,
         "already_seen_multiple_sources": 0,
-        "already_seen_state_only": 0,
+        "state_only_recheck_candidates": 0,
     }
     total_queries = sum(len(player["modes"]) * len(args.types) for player in players)
     query_number = 0
@@ -475,6 +475,8 @@ def main():
                             discovery_stats["temporarily_unavailable"] += 1
                             continue
                         discovery_stats["eligible_before_dedup"] += 1
+                        if sid in state_only_seen_scores:
+                            discovery_stats["state_only_recheck_candidates"] += 1
                         candidates.append((sid, mode, score_type, player["user_id"], legacy_sid))
                     if len(page) < args.limit:
                         break
