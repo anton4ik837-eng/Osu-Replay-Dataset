@@ -389,7 +389,8 @@ async function dispatchCoachVideoAnalysis(request, env) {
     ["shorts", "embed", "live"].includes(parts[0]) ? parts[1] : null;
   if (parsed.protocol !== "https:" || !allowed.includes(host) || !/^[A-Za-z0-9_-]{11}$/.test(videoId || ""))
     return json({ error: "Поддерживаются только публичные YouTube-ссылки." }, 400);
-  const response = await fetch("https://api.github.com/repos/" + DATA_REPO +
+  const videoWorkflowRepo = "anton4ik837-eng/Osu-Daliy-Tracker";
+  const response = await fetch("https://api.github.com/repos/" + videoWorkflowRepo +
     "/actions/workflows/coach-video-knowledge.yml/dispatches", {
       method: "POST",
       headers: {
@@ -406,7 +407,7 @@ async function dispatchCoachVideoAnalysis(request, env) {
     return json({ error: "Не удалось поставить анализ в очередь.", detail }, 502);
   }
   return json({ ok: true, status: "queued", video_id: videoId,
-    message: "Видео отправлено в GitHub Actions. Результат появится в labels/coach_video_proposals/ после проверки." }, 202);
+    message: "Видео отправлено в бесплатный GitHub Actions runner публичного репозитория. Предложение будет сохранено в приватный датасет после анализа." }, 202);
 }
 
 async function ensureNightSchedule(db) {
