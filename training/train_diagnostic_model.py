@@ -446,9 +446,23 @@ def warm_start_parameters(previous, feature_mean, feature_scale, target_names, s
     p["w2"][:]=0.0
     p["b2"][:]=0.0
     old_w2=old_weights["w2"]; old_b2=old_weights["b2"]
-    if old_w2.shape!=(old_hidden,len(old_targets)) or old_b2.shape!=(len(old_targets),):
-        raise ValueError("Warm-start checkpoint output heads are incompatible.")
-    old_index={name:i for i,name in enumerate(old_targets)}
+    # Checkpoints created while target eligibility changed can contain stale
+    # target_names metadata or a partially written output head. Preserve every
+    # head whose name and both weight/bias entries are present; initialize
+    # newly eligible targets independently instead of aborting the whole run.
+    if old_w2.ndim!=2 or old_w2.shape[0]!=old_hidden or old_b2.ndim!=1:
+        raise ValueError("Warm-start checkpoint output weights are malformed.")
+    compatible_head_count=min(old_w2.shape[1],old_b2.shape[0],len(old_targets))
+    if compatible_head_count<=0:
+        raise ValueError("Warm-start checkpoint has no compatible output heads.")
+    if old_w2.shape[1]!=len(old_targets) or old_b2.shape[0]!=len(old_targets):
+        print(
+            "ПРЕДУПРЕЖДЕНИЕ: checkpoint содержит несовпадающие выходные головы "
+            f"(names={len(old_targets)}, weights={old_w2.shape[1]}, biases={old_b2.shape[0]}). "
+            f"Сохраняю {compatible_head_count} совместимых голов.",
+            flush=True,
+        )
+    old_index={name:i for i,name in enumerate(old_targets[:compatible_head_count])}
     for j,name in enumerate(target_names):
         if name in old_index:
             k=old_index[name]
