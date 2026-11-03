@@ -97,6 +97,15 @@ This is a rules-based, evidence-backed coach, not the supervised neural skill mo
 
 The auxiliary coach-video model currently has 24 hidden units and classifies one replay segment as good/weak for one of six skills. It is separate from the 256-neuron beatmap-aware diagnostic model; it does not silently change that model's weights or architecture. Its recommendations are retrieved from reviewed examples. This is the first supervised bridge, not yet a merged multi-task 256-neuron coach.
 
+### Adaptive video segmentation and FPS
+
+The analyzer now works in two passes:
+
+- **Timeline pass:** Gemini uses agentic navigation to classify intervals as `explanation`, `gameplay`, `coach_feedback` or `mixed`. It links a later coach review to a gameplay interval only when the video supports that connection.
+- **Detail pass:** only the classified clips are re-read with static sampling. Explanations use 1 FPS; gameplay and coach feedback use 15 FPS, with 30 FPS for clips up to 12 seconds. Each detailed clip is limited to 45 seconds; longer material must be split into consecutive intervals instead of silently dropping its tail.
+
+The proposal stores segment boundaries, sampling rates, and links between gameplay and feedback. These are review suggestions, not verified replay labels. Video alone must not be used to invent UR, exact hit offsets, key presses or BPM. Human review and an exact replay link are still required before a supervised label can be approved. The analyzer never starts training.
+
 Predict a labelled skill in a replay segment:
 
     python training/coach_video_model.py --data-root . --predict-event-file processed/events/std_000089.json --skill stream_stability --start-ms 42000 --end-ms 51000
