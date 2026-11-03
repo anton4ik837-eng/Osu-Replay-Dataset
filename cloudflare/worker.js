@@ -8,7 +8,7 @@ const cors = {
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { "Content-Type": "application/json; charset=utf-8", ...cors }
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store, max-age=0", ...cors }
   });
 }
 
@@ -550,7 +550,22 @@ async function adminLocalTraining(request,env,action="status") {
   const now=Date.now();
   if(action==="status") {
     const device=await env.DB.prepare("SELECT device_id,label,last_seen FROM local_training_devices ORDER BY last_seen DESC LIMIT 1").first();
-    const job=await env.DB.prepare("SELECT run_id,status,config_json,created_at,started_at,updated_at,finished_at,last_error,stop_requested FROM local_training_jobs ORDER BY created_at DESC LIMIT 1").first();
+    let job=await env.DB.prepare("SELECT run_id,status,config_json,device_id,created_at,started_at,updated_at,finished_at,last_error,stop_requested FROM local_training_jobs ORDER BY created_at DESC LIMIT 1").first();
+    // A powered-off tablet cannot send a final event. Expire only a running job
+    // whose own device has stopped heartbeating; queued jobs remain available.
+    if(job?.status==="running") {
+      const heartbeat=job.device_id
+        ? await env.DB.prepare("SELECT last_seen FROM local_training_devices WHERE device_id=?").bind(job.device_id).first()
+        : null;
+      const heartbeatAt=Date.parse(heartbeat?.last_seen || job.updated_at || job.started_at || "");
+      if(Number.isFinite(heartbeatAt) && now-heartbeatAt>90000) {
+        const finished=new Date(now).toISOString();
+        const reason="Потеряна связь с локальным агентом: heartbeat отсутствует более 90 секунд. Обучение помечено как прерванное; результаты candidate не подтверждены.";
+        await env.DB.prepare("UPDATE local_training_jobs SET status='failed',finished_at=?,updated_at=?,last_error=? WHERE run_id=? AND status='running'")
+          .bind(finished,finished,reason,job.run_id).run();
+        job={...job,status:"failed",finished_at:finished,updated_at:finished,last_error:reason};
+      }
+    }
     let config=null;try{config=job?JSON.parse(job.config_json):null}catch{}
     return json({ok:true,device:device?{...device,online:now-new Date(device.last_seen).getTime()<45000}:null,
       job:job?{...job,config,stop_requested:Boolean(job.stop_requested)}:null,
