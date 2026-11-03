@@ -449,6 +449,8 @@ async function dispatchReplayCollector(env) {
   if(response.status!==204) throw new Error("Replay collector dispatch failed: HTTP "+response.status+" "+(await response.text()).slice(0,300));
 }
 async function runReplayCollectorScheduler(env) {
+  // Automatic replay collection is paused to preserve GitHub Actions minutes.
+  return;
   if (!env.DB || !env.GITHUB_ACTIONS_TOKEN) return;
   await ensureCollectorSchedule(env.DB);
   const now=Date.now(), iso=new Date(now).toISOString();
