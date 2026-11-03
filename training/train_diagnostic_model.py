@@ -281,6 +281,28 @@ def build_dataset(root):
     return samples,groups,counts
 
 
+def ensure_independent_split_groups(samples, groups):
+    """Use player-disjoint groups when possible; otherwise fall back to replay-disjoint groups.
+
+    With fewer than six represented players it is mathematically impossible to
+    populate train/validation/test with at least two independent players each.
+    Replay-level grouping keeps the run trainable without leaking segments from
+    the same replay across splits; player_disjoint remains explicitly false.
+    """
+    if len(groups) >= 6:
+        return samples, groups, True
+    replay_groups = {}
+    for sample in samples:
+        mode_prefix = "std" if sample.get("mode") == "standard" else "mania"
+        group = f"{mode_prefix}_{sample['replay_id']}"
+        sample["group"] = group
+        entry = replay_groups.setdefault(group, {"ids": [], "modes": {"standard": 0, "mania": 0}})
+        if sample["replay_id"] not in entry["ids"]:
+            entry["ids"].append(sample["replay_id"])
+            entry["modes"][sample["mode"]] += 1
+    return samples, replay_groups, False
+
+
 def split_groups(samples,groups,seed):
     """Balance segment volume, mode and target-label coverage without player leakage."""
     rng=random.Random(seed)
@@ -655,8 +677,11 @@ def main():
         return
     root=args.data_root.resolve()
     samples,groups,counts=build_dataset(root)
+    samples,groups,player_grouping=ensure_independent_split_groups(samples,groups)
     if len(samples)<60 or len(groups)<6:
-        raise ValueError(f"Insufficient independent data: {counts}, groups={len(groups)}.")
+        raise ValueError(f"Insufficient data even after replay-disjoint fallback: {counts}, groups={len(groups)}.")
+    if not player_grouping:
+        print(f"ПРЕДУПРЕЖДЕНИЕ: найдено только {len({s.get('player_group') for s in samples if s.get('player_group')})} групп игроков; использую разделение по реплеям. Между выборками могут встречаться разные реплеи одного игрока.", flush=True)
     splits,player_disjoint=split_groups(samples,groups,args.seed)
     if any(len(splits[n])<8 for n in ("train","validation","test")):
         raise ValueError(f"Split segment counts: { {name: len(rows) for name, rows in splits.items()} }; player_disjoint={player_disjoint}.")
@@ -878,5 +903,7 @@ def main():
 if __name__=="__main__":
     try: main()
     except (OSError,ValueError,json.JSONDecodeError) as exc:
-        print(f"DIAGNOSTIC TRAINING STOPPED: {exc}",file=sys.stderr)
+        import traceback
+        print(f"DIAGNOSTIC TRAINING STOPPED: {type(exc).__name__}: {exc}",file=sys.stderr)
+        traceback.print_exc()
         raise SystemExit(2)
