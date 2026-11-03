@@ -28,6 +28,19 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install replay parser
+        run: npm install --no-save osu-parsers@4.1.7
+
+      - name: Extract missing replay events
+        run: |
+          node --check tools/extract_replay_events.mjs
+          node tools/extract_replay_events.mjs
+
       - name: Recheck unresolved replay beatmaps
         env:
           OSU_CLIENT_ID: ${{ secrets.OSU_CLIENT_ID }}
@@ -42,9 +55,9 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git pull --rebase --autostash origin main
-          git add processed/beatmaps/ processed/matched/
+          git add processed/events/ processed/beatmaps/ processed/matched/
           if ! git diff --cached --quiet; then
-            git commit -m "Recheck unresolved replay beatmaps"
+            git commit -m "Process pending replay data"
             git push
           else
             echo "No new exact beatmap matches."
