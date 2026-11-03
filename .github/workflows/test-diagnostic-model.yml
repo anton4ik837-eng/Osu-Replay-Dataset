@@ -6,6 +6,7 @@ on:
     paths:
       - "training/train_diagnostic_model.py"
       - "training/tests/test_diagnostic_model.py"
+      - "cloudflare/worker.js"
       - ".github/workflows/test-diagnostic-model.yml"
       - "tools/gemini_video_coach.py"
       - "tests/test_gemini_video_coach.py"
