@@ -374,7 +374,7 @@ def run_cycle(config: dict[str, str], args: argparse.Namespace) -> int:
         "--state-file", str(STATE_DIR / "collector-state.json"),
         "--manifest-file", str(STATE_DIR / "last-manifest.json"),
         "--limit", str(args.limit),
-        "--max-downloads", str(args.max_downloads),
+        "--target-new", str(args.max_downloads),
         "--delay", str(args.delay),
         "--download",
     ]
