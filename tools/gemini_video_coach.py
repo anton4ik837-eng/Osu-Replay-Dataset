@@ -78,7 +78,7 @@ def parse_json_text(text: str) -> dict:
 
 def validate_knowledge(value: dict) -> dict:
     items = value.get("knowledge_items")
-    if not isinstance(items, list) or not items:
+    if not isinstance(items, list):
         raise ValueError("В ответе нет массива knowledge_items.")
     if len(items) > MAX_ITEMS:
         raise ValueError(f"Слишком много элементов: максимум {MAX_ITEMS}.")
