@@ -780,6 +780,9 @@ def main():
               skipped_targets=skipped_targets,encoder=encoder_summary,
               architecture={"type":"MLP","input":len(FEATURES),"hidden":args.hidden,
                             "output":len(target_names),"activation":"tanh","output_activation":"linear"})
+    # Compare candidates against the exact warm-start weights on this validation split.
+    _, initial_validation_prediction = forward(x["validation"], initial_params)
+    initial_validation_loss = float((((initial_validation_prediction-y["validation"])*masks["validation"])**2).sum()/max(float(masks["validation"].sum()),1.0))
     trials=[]
     for trial in range(args.trials):
         trial_seed=args.seed+trial
@@ -793,6 +796,11 @@ def main():
         )
         trials.append((trial_loss,trial_seed,trial_params,trial_epoch,trial_history))
     val_loss,selected_seed,params,epoch,epoch_history=min(trials,key=lambda item:item[0])
+    validation_improvement = initial_validation_loss - float(val_loss)
+    validation_improved = bool(epoch > 0 and validation_improvement > 1e-8)
+    delta_arrays = [np.asarray(params[k],dtype=float)-np.asarray(initial_params[k],dtype=float) for k in params]
+    weight_delta_l2 = float(math.sqrt(sum(float(np.sum(delta*delta)) for delta in delta_arrays)))
+    weight_delta_max = float(max((float(np.max(np.abs(delta))) for delta in delta_arrays),default=0.0))
     # Select heads using validation only. The test split remains untouched
     # until the independent promotion quality gate evaluates the candidate.
     _,val_pred=forward(x["validation"],params)
@@ -833,7 +841,10 @@ def main():
       "architecture":{"hidden":args.hidden,"activation":"tanh","output":"linear"},
       "normalization":{"feature_mean":mean.tolist(),"feature_scale":scale.tolist()},
       "weights":{k:v.tolist() for k,v in params.items()},
-      "training":{"seed":selected_seed,"trials":args.trials,"hidden_units":args.hidden,"best_epoch":epoch,"validation_loss":val_loss,"epoch_history":epoch_history,"warm_started":warm_started,"initial_checkpoint":str(init_path) if warm_started else None,
+      "training":{"seed":selected_seed,"trials":args.trials,"hidden_units":args.hidden,"best_epoch":epoch,"validation_loss":val_loss,
+        "initial_validation_loss":initial_validation_loss,"validation_improvement":validation_improvement,
+        "validation_improved":validation_improved,"weight_delta_l2":weight_delta_l2,"weight_delta_max":weight_delta_max,
+        "epoch_history":epoch_history,"warm_started":warm_started,"initial_checkpoint":str(init_path) if warm_started else None,
         "segment_counts":{n:len(splits[n]) for n in splits},
         "replay_counts":{n:len({s["replay_id"] for s in splits[n]}) for n in splits},
         "player_group_counts":{n:len({s["group"] for s in splits[n]}) for n in splits},
@@ -855,7 +866,9 @@ def main():
               player_disjoint=player_disjoint,metrics=report,
               validation_metrics=validation_report,active_target_names=active,
               parameter_count=parameter_count,selected_seed=selected_seed,
-              status="trained")
+              initial_validation_loss=initial_validation_loss,validation_improvement=validation_improvement,
+              validation_improved=validation_improved,weight_delta_l2=weight_delta_l2,
+              weight_delta_max=weight_delta_max,status="candidate_ready")
     print(json.dumps({"output":str(output),"segments_output":str(seg),"dataset":counts,
       "groups":len(groups),"player_disjoint":player_disjoint,
       "splits":{n:{"segments":len(splits[n]),"replays":len({s["replay_id"] for s in splits[n]})} for n in splits},
