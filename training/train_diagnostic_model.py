@@ -677,11 +677,12 @@ def main():
         return
     root=args.data_root.resolve()
     samples,groups,counts=build_dataset(root)
+    original_player_group_count=len(groups)
     samples,groups,player_grouping=ensure_independent_split_groups(samples,groups)
     if len(samples)<60 or len(groups)<6:
         raise ValueError(f"Insufficient data even after replay-disjoint fallback: {counts}, groups={len(groups)}.")
     if not player_grouping:
-        print(f"ПРЕДУПРЕЖДЕНИЕ: найдено только {len({s.get('player_group') for s in samples if s.get('player_group')})} групп игроков; использую разделение по реплеям. Между выборками могут встречаться разные реплеи одного игрока.", flush=True)
+        print(f"ПРЕДУПРЕЖДЕНИЕ: найдено только {original_player_group_count} групп игроков; использую разделение по реплеям. Между выборками могут встречаться разные реплеи одного игрока.", flush=True)
     splits,player_disjoint=split_groups(samples,groups,args.seed)
     if any(len(splits[n])<8 for n in ("train","validation","test")):
         raise ValueError(f"Split segment counts: { {name: len(rows) for name, rows in splits.items()} }; player_disjoint={player_disjoint}.")
