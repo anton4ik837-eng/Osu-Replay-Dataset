@@ -26,7 +26,12 @@ DOWNLOADS = (
 )
 
 
-def request(url, headers=None, data=None, timeout=45, retries=4):
+def request(url, headers=None, data=None, timeout=45, retries=None):
+    if retries is None:
+        try:
+            retries = max(0, min(6, int(os.environ.get("OSU_HTTP_RETRIES", "4"))))
+        except ValueError:
+            retries = 4
     request_headers = dict(headers or {})
     last_error = None
     for attempt in range(retries + 1):
