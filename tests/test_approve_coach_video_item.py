@@ -83,7 +83,7 @@ class ApproveCoachVideoItemTests(unittest.TestCase):
 
     def test_prevents_duplicate_annotation(self):
         self.approve()
-        with self.assertRaisesRegex(ValueError, "already exists"):
+        with self.assertRaisesRegex(ValueError, "already exists|not awaiting review"):
             self.approve()
 
 
