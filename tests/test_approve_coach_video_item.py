@@ -33,6 +33,7 @@ class ApproveCoachVideoItemTests(unittest.TestCase):
         )
         event = {
             "replay_id": "std_000001",
+            "mode": "standard",
             "frames": [{"time": float(i * 100)} for i in range(10)]
         }
         (self.root / "processed" / "events" / "std_000001.json").write_text(
