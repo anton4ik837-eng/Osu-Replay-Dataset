@@ -17,6 +17,12 @@ on:
       - "tests/test_approve_coach_video_item.py"
       - "training/coach_video_model.py"
       - ".github/workflows/train-coach-video-model.yml"
+      - ".github/workflows/approve-coach-video-knowledge.yml"
+      - "tools/approve_coach_video_knowledge.py"
+      - "tests/test_approve_coach_video_knowledge.py"
+      - "training/coach_replay.py"
+      - "training/tests/test_coach_replay.py"
+      - "training/coach_video_knowledge.jsonl"
   workflow_dispatch:
 
 permissions:
@@ -35,7 +41,7 @@ jobs:
       - name: Validate Cloudflare Worker JavaScript syntax
         run: node --check cloudflare/worker.js
       - name: Compile local training daemon and approval tool
-        run: python -m py_compile training/local_training_daemon.py training/coach_video_model.py tools/approve_coach_video_item.py
+        run: python -m py_compile training/local_training_daemon.py training/coach_video_model.py training/coach_replay.py tools/approve_coach_video_item.py tools/approve_coach_video_knowledge.py
       - name: Run diagnostic model tests
         working-directory: training
         run: python -m unittest discover -s tests -p "test_diagnostic_model.py" -v
@@ -43,3 +49,8 @@ jobs:
         run: python -m unittest discover -s tests -p "test_gemini_video_coach.py" -v
       - name: Run coach video approval tests
         run: python -m unittest discover -s tests -p "test_approve_coach_video_item.py" -v
+      - name: Run coach replay tests
+        working-directory: training
+        run: python -m unittest discover -s tests -p "test_coach_replay.py" -v
+      - name: Run coach video knowledge approval tests
+        run: python -m unittest discover -s tests -p "test_approve_coach_video_knowledge.py" -v
