@@ -1,0 +1,47 @@
+name: Approve coach video knowledge
+
+on:
+  workflow_dispatch:
+    inputs:
+      video_id:
+        description: "YouTube video ID (11 characters)"
+        required: true
+        type: string
+      item_index:
+        description: "Zero-based knowledge item index from the proposal JSON"
+        required: true
+        type: string
+      usage_permission_confirmed:
+        description: "I own this video or have explicit creator permission for ML training/reference use"
+        required: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  approve:
+    if: ${{ inputs.usage_permission_confirmed }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate and approve reusable expert knowledge
+        env:
+          VIDEO_ID: ${{ inputs.video_id }}
+          ITEM_INDEX: ${{ inputs.item_index }}
+        run: |
+          python -m py_compile tools/approve_coach_video_knowledge.py
+          python tools/approve_coach_video_knowledge.py --data-root . --video-id "$VIDEO_ID" --item-index "$ITEM_INDEX" --usage-permission-confirmed
+      - name: Publish approved knowledge
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add training/coach_video_knowledge.jsonl labels/coach_video_proposals/
+          git diff --cached --check
+          git commit -m "Approve reusable coach video knowledge"
+          git push origin main
