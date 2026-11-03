@@ -38,7 +38,7 @@ jobs:
           VIDEO_URL: ${{ inputs.video_url }}
         run: |
           python -m py_compile tools/gemini_video_coach.py
-          python -m unittest tests.test_gemini_video_coach -v
+          python -m unittest discover -s tests -p 'test_gemini_video_coach.py' -v
           python tools/gemini_video_coach.py --video-url "$VIDEO_URL"
       - name: Publish review-only knowledge proposal
         run: |
