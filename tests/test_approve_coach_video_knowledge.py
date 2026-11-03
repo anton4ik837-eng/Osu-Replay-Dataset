@@ -46,7 +46,7 @@ class ApproveCoachVideoKnowledgeTests(unittest.TestCase):
 
     def test_duplicate_video_point_is_rejected(self):
         MODULE.approve_knowledge(self.root, "abcdefghijk", 0, True)
-        with self.assertRaisesRegex(ValueError, "already in"):
+        with self.assertRaisesRegex(ValueError, "already approved|already in"):
             MODULE.approve_knowledge(self.root, "abcdefghijk", 0, True)
 
 
