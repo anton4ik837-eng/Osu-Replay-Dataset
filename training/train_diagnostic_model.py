@@ -452,17 +452,27 @@ def warm_start_parameters(previous, feature_mean, feature_scale, target_names, s
     # newly eligible targets independently instead of aborting the whole run.
     if old_w2.ndim!=2 or old_w2.shape[0]!=old_hidden or old_b2.ndim!=1:
         raise ValueError("Warm-start checkpoint output weights are malformed.")
-    compatible_head_count=min(old_w2.shape[1],old_b2.shape[0],len(old_targets))
+    effective_old_targets=old_targets
+    if old_w2.shape[1]==len(TARGETS) and old_b2.shape[0]==len(TARGETS) and len(old_targets)!=len(TARGETS):
+        # The active checkpoint may have stale target_names metadata while its
+        # eight output columns still follow the trainer's canonical TARGETS order.
+        effective_old_targets=list(TARGETS)
+        print(
+            "ПРЕДУПРЕЖДЕНИЕ: target_names checkpoint устарел; "
+            "восстанавливаю порядок 8 выходов по канонической схеме TARGETS.",
+            flush=True,
+        )
+    compatible_head_count=min(old_w2.shape[1],old_b2.shape[0],len(effective_old_targets))
     if compatible_head_count<=0:
         raise ValueError("Warm-start checkpoint has no compatible output heads.")
-    if old_w2.shape[1]!=len(old_targets) or old_b2.shape[0]!=len(old_targets):
+    if old_w2.shape[1]!=len(effective_old_targets) or old_b2.shape[0]!=len(effective_old_targets):
         print(
             "ПРЕДУПРЕЖДЕНИЕ: checkpoint содержит несовпадающие выходные головы "
-            f"(names={len(old_targets)}, weights={old_w2.shape[1]}, biases={old_b2.shape[0]}). "
+            f"(names={len(effective_old_targets)}, weights={old_w2.shape[1]}, biases={old_b2.shape[0]}). "
             f"Сохраняю {compatible_head_count} совместимых голов.",
             flush=True,
         )
-    old_index={name:i for i,name in enumerate(old_targets[:compatible_head_count])}
+    old_index={name:i for i,name in enumerate(effective_old_targets[:compatible_head_count])}
     for j,name in enumerate(target_names):
         if name in old_index:
             k=old_index[name]
