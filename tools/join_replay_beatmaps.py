@@ -26,10 +26,35 @@ DOWNLOADS = (
 )
 
 
-def request(url, headers=None, data=None, timeout=45):
-    req = urllib.request.Request(url, data=data, headers=headers or {})
-    with urllib.request.urlopen(req, timeout=timeout) as response:
-        return response.read(), dict(response.headers)
+def request(url, headers=None, data=None, timeout=45, retries=4):
+    request_headers = dict(headers or {})
+    last_error = None
+    for attempt in range(retries + 1):
+        req = urllib.request.Request(url, data=data, headers=request_headers)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as response:
+                return response.read(), dict(response.headers)
+        except urllib.error.HTTPError as error:
+            last_error = error
+            # Retry only transient upstream throttling/outages. Authentication
+            # failures are configuration errors and should fail immediately.
+            if error.code not in (429, 500, 502, 503, 504) or attempt >= retries:
+                raise
+            retry_after = error.headers.get("Retry-After")
+            try:
+                wait = min(90.0, max(2.0, float(retry_after))) if retry_after else min(60.0, 3.0 * (2 ** attempt))
+            except (TypeError, ValueError):
+                wait = min(60.0, 3.0 * (2 ** attempt))
+            print(f"RETRY_HTTP: {error.code}; waiting {wait:.0f}s ({attempt + 1}/{retries})", flush=True)
+            time.sleep(wait)
+        except (urllib.error.URLError, TimeoutError) as error:
+            last_error = error
+            if attempt >= retries:
+                raise
+            wait = min(60.0, 3.0 * (2 ** attempt))
+            print(f"RETRY_NETWORK: waiting {wait:.0f}s ({attempt + 1}/{retries}): {error}", flush=True)
+            time.sleep(wait)
+    raise last_error or RuntimeError("request failed without a response")
 
 
 def oauth_token(client_id, client_secret):
