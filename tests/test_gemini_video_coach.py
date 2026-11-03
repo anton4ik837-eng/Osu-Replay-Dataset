@@ -1,6 +1,13 @@
 import unittest
 
-from tools.gemini_video_coach import parse_json_text, validate_knowledge, youtube_video_id
+from tools.gemini_video_coach import (
+    build_segment_inputs,
+    choose_fps,
+    parse_json_text,
+    validate_knowledge,
+    validate_segments,
+    youtube_video_id,
+)
 
 
 class GeminiVideoCoachTests(unittest.TestCase):
@@ -27,6 +34,55 @@ class GeminiVideoCoachTests(unittest.TestCase):
             "confidence": "high"
         }]})
         self.assertEqual(value["knowledge_items"][0]["skill"], "bursts")
+
+    def test_timeline_segments_are_sorted_and_typed(self):
+        segments = validate_segments({"segments": [
+            {"type": "gameplay", "start_seconds": 5, "end_seconds": 22, "summary": "Student plays"},
+            {"type": "coach_feedback", "start_seconds": 23, "end_seconds": 35,
+             "summary": "Coach explains miss", "related_gameplay_segment": "seg_01"},
+        ]})
+        self.assertEqual(segments[1]["related_gameplay_segment"], "seg_01")
+        self.assertEqual(segments[0]["segment_id"], "seg_01")
+
+    def test_rejects_invalid_segment_range(self):
+        with self.assertRaises(ValueError):
+            validate_segments({"segments": [
+                {"type": "gameplay", "start_seconds": 10, "end_seconds": 8}
+            ]})
+
+    def test_explanation_uses_low_fps_and_gameplay_uses_detail_fps(self):
+        self.assertEqual(choose_fps({
+            "type": "explanation", "start_seconds": 0, "end_seconds": 30
+        }), 1)
+        self.assertEqual(choose_fps({
+            "type": "gameplay", "start_seconds": 0, "end_seconds": 30
+        }), 15)
+
+    def test_short_high_value_segment_can_use_30fps(self):
+        self.assertEqual(choose_fps({
+            "type": "coach_feedback", "start_seconds": 0, "end_seconds": 8
+        }), 30)
+
+    def test_builds_clipped_static_video_inputs(self):
+        segments = validate_segments({"segments": [
+            {"type": "gameplay", "start_seconds": 10, "end_seconds": 20, "summary": "Play"},
+            {"type": "explanation", "start_seconds": 25, "end_seconds": 40, "summary": "Talk"},
+        ]})
+        parts, sampling = build_segment_inputs("https://youtu.be/abcdefghijk", segments)
+        self.assertEqual(parts[0]["processing"]["type"], "static")
+        self.assertEqual(parts[0]["processing"]["start_offset"], "10.0s")
+        self.assertEqual(parts[0]["processing"]["end_offset"], "20.0s")
+        self.assertEqual(parts[0]["processing"]["fps"], 30)
+        self.assertEqual(parts[1]["processing"]["fps"], 1)
+        self.assertEqual(sampling[0]["segment_id"], "seg_01")
+
+    def test_limits_long_clip_detail_window(self):
+        segments = validate_segments({"segments": [
+            {"type": "gameplay", "start_seconds": 0, "end_seconds": 100, "summary": "Long play"}
+        ]})
+        parts, sampling = build_segment_inputs("https://youtu.be/abcdefghijk", segments)
+        self.assertEqual(parts[0]["processing"]["end_offset"], "45.0s")
+        self.assertEqual(sampling[0]["end_seconds"], 45.0)
 
 
 if __name__ == "__main__":
