@@ -1,0 +1,45 @@
+name: Train coach-video replay model
+
+on:
+  workflow_dispatch:
+    inputs:
+      epochs:
+        description: "Maximum epochs (validation early stopping remains enabled)"
+        required: true
+        default: "500"
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: coach-video-model-training
+  cancel-in-progress: false
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install numerical dependency
+        run: python -m pip install numpy
+      - name: Validate training inputs and train auxiliary coach model
+        env:
+          EPOCHS: ${{ inputs.epochs }}
+        run: |
+          python -m py_compile training/coach_video_model.py tools/approve_coach_video_item.py
+          python training/coach_video_model.py --data-root . --epochs "$EPOCHS" --output models/coach-video-model.json
+      - name: Publish model only after held-out quality gate passes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add models/coach-video-model.json
+          git diff --cached --check
+          git commit -m "Train coach-video replay model"
+          git push origin main

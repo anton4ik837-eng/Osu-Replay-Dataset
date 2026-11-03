@@ -185,7 +185,89 @@ def map_aware_summary(matched):
     return result
 
 
-def coach(event, matched=None):
+def load_video_knowledge(path):
+    if not path.is_file():
+        return []
+    rows = []
+    for line_no, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if not raw.strip():
+            continue
+        item = json.loads(raw)
+        if item.get("schema_version") != 1:
+            raise ValueError(f"{path}:{line_no}: unsupported coach knowledge schema.")
+        source = item.get("source") or {}
+        if source.get("usage_permission") is not True or not source.get("video_id"):
+            continue
+        if item.get("skill") not in {
+            "timing_level", "rhythm_stability", "aim_control",
+            "reading_consistency", "stream_stability", "burst_control", "general"
+        }:
+            continue
+        if not item.get("coach_claim") or not item.get("concept"):
+            continue
+        rows.append(item)
+    return rows
+
+
+def select_video_knowledge(knowledge, weaknesses, limit=5):
+    if not knowledge or not weaknesses:
+        return []
+    triggers = {}
+    for weakness in weaknesses:
+        area = str(weakness.get("area", "")).lower()
+        matched = set()
+        if "offset" in area or "тайминг" in area or "попадания по времени" in area:
+            matched.add("timing_level")
+        if "ритм" in area or "интервал" in area or "частот" in area:
+            matched.add("rhythm_stability")
+        if "aim" in area or "курсор" in area:
+            matched.add("aim_control")
+        if "чтени" in area or "reading" in area:
+            matched.add("reading_consistency")
+        if "стрим" in area:
+            matched.add("stream_stability")
+        if "бурст" in area or "burst" in area:
+            matched.add("burst_control")
+        for skill in matched:
+            triggers.setdefault(skill, []).append(str(weakness.get("area", "")))
+    if not triggers:
+        return []
+    ranked = sorted(
+        (item for item in knowledge if item.get("skill") in triggers or item.get("skill") == "general"),
+        key=lambda item: ({"high": 0, "medium": 1, "low": 2}.get(item.get("confidence"), 3),
+                          item.get("source", {}).get("video_id", ""),
+                          item.get("source", {}).get("timestamp_seconds", 0))
+    )
+    selected = []
+    seen = set()
+    for item in ranked:
+        skill = item.get("skill", "general")
+        relevant = triggers.get(skill) or [area for areas in triggers.values() for area in areas]
+        source = item.get("source") or {}
+        key = (source.get("video_id"), source.get("timestamp_seconds"), item.get("concept"))
+        if key in seen:
+            continue
+        seen.add(key)
+        selected.append({
+            "skill": skill,
+            "concept": item.get("concept"),
+            "coach_claim": item.get("coach_claim"),
+            "rationale": item.get("rationale", ""),
+            "practical_application": item.get("practical_application", ""),
+            "triggered_by": relevant[:3],
+            "source": {
+                "url": source.get("url"),
+                "video_id": source.get("video_id"),
+                "timestamp_seconds": source.get("timestamp_seconds"),
+            },
+            "note": "Экспертная справка из проверенного видео; сверяй её с измерениями именно этого реплея."
+        })
+        if len(selected) >= limit:
+            break
+    return selected
+
+
+def coach(event, matched=None, video_knowledge=None):
     frames = event.get("frames") or []
     if not frames:
         raise ValueError("No replay frames found.")
@@ -320,6 +402,7 @@ def coach(event, matched=None):
             "Сравнение 8-секундных сегментов показывает изменение ввода внутри этого реплея, а не объективный уровень игрока.",
         ],
         "not_evaluated_without_beatmap": unavailable,
+        "coach_video_references": select_video_knowledge(video_knowledge or [], weaknesses),
     }
 
 
@@ -339,7 +422,9 @@ def main():
         if candidate.exists():
             matched_path = candidate
     matched = json.loads(matched_path.read_text(encoding="utf-8")) if matched_path and matched_path.exists() else None
-    report = coach(event, matched)
+    knowledge_path = args.event_file.resolve().parents[2] / "training" / "coach_video_knowledge.jsonl"
+    video_knowledge = load_video_knowledge(knowledge_path)
+    report = coach(event, matched, video_knowledge)
     rendered = json.dumps(report, ensure_ascii=False, indent=2)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)

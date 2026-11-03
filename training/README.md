@@ -87,21 +87,30 @@ The coach summarizes the recorded score, press-onset intervals, their variabilit
 
 This is a rules-based, evidence-backed coach, not the supervised neural skill model. It does not measure aim accuracy, true hit offsets, reading difficulty, or stream/burst skill without a verified beatmap join. It does not use rank or accuracy alone as a diagnosis. Section comparisons are within this replay, not calibrated against all players.
 
-## Coach-video supervised model (new, experimental)
+## Coach-video knowledge and supervised replay model (experimental)
 
-Coach videos can now supply supervised examples **when the coach discusses a specific replay and a specific time range**. The video itself stays outside GitHub: add short, reviewed paraphrases with video timestamps to `labels/coach_video_segments.jsonl`. The schema and example are in `labels/COACH_VIDEO_SCHEMA.md`.
+1. Submit a public YouTube URL through the owner-only Tracker panel and confirm that you own the video or have explicit creator permission for ML use. Gemini creates a review-only proposal in `labels/coach_video_proposals/<video_id>.json`; it does not train or alter model weights.
+2. For a general tutorial insight, run **Approve coach video knowledge**. The approved paraphrase is stored in `training/coach_video_knowledge.jsonl`; `coach_replay.py` surfaces it only when its measured replay weaknesses match the insight skill. This is expert-reference retrieval, not a weight update.
+3. For a proposal item to become a supervised example, the coach video must discuss the exact replay being labelled. In GitHub Actions, run **Approve coach video replay label** and provide the item index, anonymous replay ID, replay-time window in milliseconds, skill and a human-reviewed `good`/`weak` judgement. Confirm that you own the video or have explicit creator permission for ML training.
+4. The replay-label approval tool checks the replay file/window, prevents duplicate labels, records provenance and appends a short paraphrase to `labels/coach_video_segments.jsonl`. Generic advice without a linked replay is not converted into a fabricated player label.
+5. Training is a separate manual action: run **Train coach-video replay model**. It requires enough independent replay/player groups and both classes in each split. It exports `models/coach-video-model.json` only when held-out test accuracy beats the majority baseline. Approval never starts training automatically.
 
-Train up to 500 epochs:
+The auxiliary coach-video model currently has 24 hidden units and classifies one replay segment as good/weak for one of six skills. It is separate from the 256-neuron beatmap-aware diagnostic model; it does not silently change that model's weights or architecture. Its recommendations are retrieved from reviewed examples. This is the first supervised bridge, not yet a merged multi-task 256-neuron coach.
 
-    python training/coach_video_model.py --data-root . --epochs 500
+### Adaptive video segmentation and FPS
+
+The analyzer now works in two passes:
+
+- **Timeline pass:** Gemini uses agentic navigation to classify intervals as `explanation`, `gameplay`, `coach_feedback` or `mixed`. It links a later coach review to a gameplay interval only when the video supports that connection.
+- **Detail pass:** only the classified clips are re-read with static sampling. Explanations use 1 FPS; gameplay and coach feedback use 15 FPS, with 30 FPS for clips up to 12 seconds. Each detailed clip is limited to 45 seconds; longer material must be split into consecutive intervals instead of silently dropping its tail.
+
+The proposal stores segment boundaries, sampling rates, and links between gameplay and feedback. These are review suggestions, not verified replay labels. Video alone must not be used to invent UR, exact hit offsets, key presses or BPM. Human review and an exact replay link are still required before a supervised label can be approved. The analyzer never starts training.
 
 Predict a labelled skill in a replay segment:
 
     python training/coach_video_model.py --data-root . --predict-event-file processed/events/std_000089.json --skill stream_stability --start-ms 42000 --end-ms 51000
 
-The model learns a binary good/weak segment classifier from numeric replay-window features plus the skill category. It exports only when held-out test accuracy beats the majority baseline. Player-disjoint splitting requires the `REPLAY_PLAYER_SALT` Actions secret; without it, the artifact explicitly records that split independence is not guaranteed.
-
-Generic tutorial videos that do not analyse a replay in this dataset are useful as human reference material, but they cannot label a particular replay segment. Use only videos you own or whose creators explicitly permit model-training use. Store short paraphrases, not full transcripts or copied video excerpts. Raw video/audio files must not be committed to this repository.
+The model is experimental. Use multiple coaches and players, preserve player-disjoint splits, and review false positives/negatives before relying on predictions. Store short paraphrases, not full transcripts or copied video excerpts. Raw video/audio files must not be committed to this repository. A publicly viewable video is not automatically licensed for model-training use.
 
 ## Exact replay-to-beatmap join
 
