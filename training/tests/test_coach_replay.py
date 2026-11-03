@@ -92,7 +92,7 @@ class CoachReplayTests(unittest.TestCase):
             denied = {"schema_version": 1, "skill": "stream_stability",
                       "concept": "B", "coach_claim": "Claim",
                       "source": {"video_id": "lmnopqrstuv", "usage_permission": False}}
-            path.write_text(json.dumps(allowed) + "\\n" + json.dumps(denied) + "\\n")
+            path.write_text(json.dumps(allowed) + "\n" + json.dumps(denied) + "\n")
             self.assertEqual(len(load_video_knowledge(path)), 1)
 
     def test_empty_frames_rejected(self):
