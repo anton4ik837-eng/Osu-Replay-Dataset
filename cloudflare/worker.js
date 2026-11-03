@@ -12,42 +12,50 @@ function json(data, status = 200) {
   });
 }
 
-async function ensureSchema(db) {
-  await db.batch([
-    db.prepare(`CREATE TABLE IF NOT EXISTS training_runs (
-      run_id TEXT NOT NULL,
-      run_attempt INTEGER NOT NULL,
-      status TEXT NOT NULL DEFAULT 'queued',
-      started_at TEXT,
-      updated_at TEXT NOT NULL,
-      run_url TEXT,
-      cycle INTEGER,
-      trial INTEGER,
-      epoch INTEGER NOT NULL DEFAULT 0,
-      total_epochs INTEGER,
-      best_epoch INTEGER,
-      train_loss REAL,
-      validation_loss REAL,
-      replay_count INTEGER,
-      segment_count INTEGER,
-      warm_started INTEGER,
-      player_disjoint INTEGER,
-      payload TEXT,
-      PRIMARY KEY (run_id, run_attempt)
-    )`),
-    db.prepare(`CREATE TABLE IF NOT EXISTS training_epochs (
-      run_id TEXT NOT NULL,
-      run_attempt INTEGER NOT NULL,
-      trial INTEGER NOT NULL,
-      epoch INTEGER NOT NULL,
-      train_loss REAL,
-      validation_loss REAL,
-      created_at TEXT NOT NULL,
-      PRIMARY KEY (run_id, run_attempt, trial, epoch)
-    )`)
-  ]);
+function publicJson(data) {
+  return new Response(JSON.stringify(data), {
+    status: 200,
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=20, s-maxage=20", ...cors }
+  });
 }
 
+// D1 schema checks/migrations run once per Worker isolate instead of on every
+// telemetry event and dashboard poll. A failed initialization can be retried.
+const schemaInitialization = new WeakMap();
+function ensureOnce(db, key, initialize) {
+  let entries = schemaInitialization.get(db);
+  if (!entries) {
+    entries = new Map();
+    schemaInitialization.set(db, entries);
+  }
+  if (!entries.has(key)) {
+    const pending = Promise.resolve().then(initialize).catch(error => {
+      entries.delete(key);
+      throw error;
+    });
+    entries.set(key, pending);
+  }
+  return entries.get(key);
+}
+
+async function ensureSchema(db) {
+  return ensureOnce(db, "training-telemetry", async () => {
+    await db.batch([
+      db.prepare(`CREATE TABLE IF NOT EXISTS training_runs (
+        run_id TEXT NOT NULL, run_attempt INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'queued',
+        started_at TEXT, updated_at TEXT NOT NULL, run_url TEXT, cycle INTEGER, trial INTEGER,
+        epoch INTEGER NOT NULL DEFAULT 0, total_epochs INTEGER, best_epoch INTEGER, train_loss REAL,
+        validation_loss REAL, replay_count INTEGER, segment_count INTEGER, warm_started INTEGER,
+        player_disjoint INTEGER, payload TEXT, PRIMARY KEY (run_id, run_attempt)
+      )`),
+      db.prepare(`CREATE TABLE IF NOT EXISTS training_epochs (
+        run_id TEXT NOT NULL, run_attempt INTEGER NOT NULL, trial INTEGER NOT NULL, epoch INTEGER NOT NULL,
+        train_loss REAL, validation_loss REAL, created_at TEXT NOT NULL,
+        PRIMARY KEY (run_id, run_attempt, trial, epoch)
+      )`)
+    ]);
+  });
+}
 async function readTelemetry(db) {
   await ensureSchema(db);
   const current = await db.prepare(
@@ -118,17 +126,11 @@ async function readTelemetry(db) {
 }
 
 async function readWorkflowSnapshot(db) {
-  await db.prepare(`CREATE TABLE IF NOT EXISTS workflow_snapshots (
-    run_id TEXT NOT NULL,
-    run_attempt INTEGER NOT NULL,
-    status TEXT NOT NULL,
-    conclusion TEXT,
-    run_url TEXT,
-    run_number INTEGER,
-    updated_at TEXT NOT NULL,
-    jobs_json TEXT NOT NULL,
-    PRIMARY KEY (run_id, run_attempt)
-  )`).run();
+  await ensureOnce(db, "workflow-snapshot", () => db.prepare(`CREATE TABLE IF NOT EXISTS workflow_snapshots (
+    run_id TEXT NOT NULL, run_attempt INTEGER NOT NULL, status TEXT NOT NULL,
+    conclusion TEXT, run_url TEXT, run_number INTEGER, updated_at TEXT NOT NULL,
+    jobs_json TEXT NOT NULL, PRIMARY KEY (run_id, run_attempt)
+  )`).run());
   const row = await db.prepare("SELECT * FROM workflow_snapshots ORDER BY updated_at DESC LIMIT 1").first();
   if (!row) return { status: "unknown", latest: null, generated_at: new Date().toISOString() };
   let jobs = [];
@@ -137,7 +139,6 @@ async function readWorkflowSnapshot(db) {
     conclusion: row.conclusion, run_url: row.run_url, run_number: row.run_number,
     updated_at: row.updated_at, jobs }, generated_at: new Date().toISOString() };
 }
-
 async function ingestWorkflowSnapshot(request, env) {
   if (!env.INGEST_TOKEN) return json({ error: "INGEST_TOKEN secret is not configured." }, 503);
   if ((request.headers.get("Authorization") || "") !== `Bearer ${env.INGEST_TOKEN}`)
@@ -362,37 +363,31 @@ async function requireAdmin(request, env) {
   return { session };
 }
 async function ensureNightSchedule(db) {
-  await db.prepare(`CREATE TABLE IF NOT EXISTS night_training_schedule (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    enabled INTEGER NOT NULL DEFAULT 0,
-    start_time TEXT NOT NULL DEFAULT '23:00',
-    end_time TEXT NOT NULL DEFAULT '07:00',
-    timezone TEXT NOT NULL DEFAULT 'Asia/Almaty',
-    night_epochs INTEGER NOT NULL DEFAULT 400,
-    night_patience INTEGER NOT NULL DEFAULT 40,
-    night_trials INTEGER NOT NULL DEFAULT 3,
-    night_learning_rate REAL NOT NULL DEFAULT 0.00025,
-    night_hidden_units INTEGER NOT NULL DEFAULT 64,
-    last_window_date TEXT,
-    last_dispatch_at TEXT,
-    last_run_id TEXT,
-    lease_until INTEGER NOT NULL DEFAULT 0,
-    updated_at TEXT NOT NULL
-  )`).run();
-  // Upgrade existing D1 installations without resetting the saved schedule.
-  for (const sql of [
-    "ALTER TABLE night_training_schedule ADD COLUMN night_epochs INTEGER NOT NULL DEFAULT 400",
-    "ALTER TABLE night_training_schedule ADD COLUMN night_patience INTEGER NOT NULL DEFAULT 40",
-    "ALTER TABLE night_training_schedule ADD COLUMN night_trials INTEGER NOT NULL DEFAULT 3",
-    "ALTER TABLE night_training_schedule ADD COLUMN night_learning_rate REAL NOT NULL DEFAULT 0.00025",
-    "ALTER TABLE night_training_schedule ADD COLUMN night_hidden_units INTEGER NOT NULL DEFAULT 32"
-  ]) {
-    try { await db.prepare(sql).run(); }
-    catch (error) { if (!String(error).toLowerCase().includes("duplicate column")) throw error; }
-  }
-  await db.prepare(`INSERT OR IGNORE INTO night_training_schedule
-    (id, enabled, start_time, end_time, timezone, night_epochs, night_patience, night_trials, night_learning_rate, night_hidden_units, updated_at)
-    VALUES (1,0,'23:00','07:00','Asia/Almaty',400,40,3,0.00025,64,?)`).bind(new Date().toISOString()).run();
+  return ensureOnce(db, "night-training-schedule", async () => {
+    await db.prepare(`CREATE TABLE IF NOT EXISTS night_training_schedule (
+      id INTEGER PRIMARY KEY CHECK (id = 1), enabled INTEGER NOT NULL DEFAULT 0,
+      start_time TEXT NOT NULL DEFAULT '23:00', end_time TEXT NOT NULL DEFAULT '07:00',
+      timezone TEXT NOT NULL DEFAULT 'Asia/Almaty', night_epochs INTEGER NOT NULL DEFAULT 400,
+      night_patience INTEGER NOT NULL DEFAULT 40, night_trials INTEGER NOT NULL DEFAULT 3,
+      night_learning_rate REAL NOT NULL DEFAULT 0.00025, night_hidden_units INTEGER NOT NULL DEFAULT 64,
+      last_window_date TEXT, last_dispatch_at TEXT, last_run_id TEXT,
+      lease_until INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL
+    )`).run();
+    for (const sql of [
+      "ALTER TABLE night_training_schedule ADD COLUMN night_epochs INTEGER NOT NULL DEFAULT 400",
+      "ALTER TABLE night_training_schedule ADD COLUMN night_patience INTEGER NOT NULL DEFAULT 40",
+      "ALTER TABLE night_training_schedule ADD COLUMN night_trials INTEGER NOT NULL DEFAULT 3",
+      "ALTER TABLE night_training_schedule ADD COLUMN night_learning_rate REAL NOT NULL DEFAULT 0.00025",
+      "ALTER TABLE night_training_schedule ADD COLUMN night_hidden_units INTEGER NOT NULL DEFAULT 32"
+    ]) {
+      try { await db.prepare(sql).run(); }
+      catch (error) { if (!String(error).toLowerCase().includes("duplicate column")) throw error; }
+    }
+    await db.prepare(`INSERT OR IGNORE INTO night_training_schedule
+      (id, enabled, start_time, end_time, timezone, night_epochs, night_patience, night_trials, night_learning_rate, night_hidden_units, updated_at)
+      VALUES (1,0,'23:00','07:00','Asia/Almaty',400,40,3,0.00025,64,?)`)
+      .bind(new Date().toISOString()).run();
+  });
 }
 async function getNightSchedule(db) {
   await ensureNightSchedule(db);
@@ -423,15 +418,14 @@ async function adminNightSchedule(request, env, save=false) {
   return json({ok:true,schedule:await getNightSchedule(env.DB)});
 }
 async function ensureCollectorSchedule(db) {
-  await db.prepare(`CREATE TABLE IF NOT EXISTS replay_collector_schedule (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    last_slot TEXT,
-    lease_until INTEGER NOT NULL DEFAULT 0,
-    last_dispatch_at TEXT,
-    updated_at TEXT NOT NULL
-  )`).run();
-  await db.prepare("INSERT OR IGNORE INTO replay_collector_schedule (id,updated_at) VALUES (1,?)")
-    .bind(new Date().toISOString()).run();
+  return ensureOnce(db, "collector-schedule", async () => {
+    await db.prepare(`CREATE TABLE IF NOT EXISTS replay_collector_schedule (
+      id INTEGER PRIMARY KEY CHECK (id = 1), last_slot TEXT,
+      lease_until INTEGER NOT NULL DEFAULT 0, last_dispatch_at TEXT, updated_at TEXT NOT NULL
+    )`).run();
+    await db.prepare("INSERT OR IGNORE INTO replay_collector_schedule (id,updated_at) VALUES (1,?)")
+      .bind(new Date().toISOString()).run();
+  });
 }
 async function githubCollectorWorkflowRuns(env) {
   const response=await fetch("https://api.github.com/repos/"+DATA_REPO+"/actions/workflows/"+COLLECTOR_WORKFLOW+"/runs?per_page=20",{
@@ -489,10 +483,12 @@ function inWindow(clock,start,end) {
 }
 
 async function ensureLocalTrainingTables(db) {
-  await db.batch([
-    db.prepare("CREATE TABLE IF NOT EXISTS local_training_devices (device_id TEXT PRIMARY KEY, login TEXT NOT NULL, label TEXT NOT NULL, created_at TEXT NOT NULL, last_seen TEXT NOT NULL)"),
-    db.prepare("CREATE TABLE IF NOT EXISTS local_training_jobs (run_id TEXT PRIMARY KEY, status TEXT NOT NULL, config_json TEXT NOT NULL, device_id TEXT, stop_requested INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, started_at TEXT, updated_at TEXT NOT NULL, finished_at TEXT, last_error TEXT)")
-  ]);
+  return ensureOnce(db, "local-training-tables", async () => {
+    await db.batch([
+      db.prepare("CREATE TABLE IF NOT EXISTS local_training_devices (device_id TEXT PRIMARY KEY, login TEXT NOT NULL, label TEXT NOT NULL, created_at TEXT NOT NULL, last_seen TEXT NOT NULL)"),
+      db.prepare("CREATE TABLE IF NOT EXISTS local_training_jobs (run_id TEXT PRIMARY KEY, status TEXT NOT NULL, config_json TEXT NOT NULL, device_id TEXT, stop_requested INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, started_at TEXT, updated_at TEXT NOT NULL, finished_at TEXT, last_error TEXT)")
+    ]);
+  });
 }
 async function issueDeviceToken(login, deviceId, secret) {
   const payload=b64url(new TextEncoder().encode(JSON.stringify({
@@ -733,7 +729,7 @@ export default {
     }
     if (request.method === "GET" && url.pathname === "/api/workflow") {
       if (!env.DB) return json({ error: "D1 binding DB is not configured." }, 503);
-      try { return json(await readWorkflowSnapshot(env.DB)); }
+      try { return publicJson(await readWorkflowSnapshot(env.DB)); }
       catch (error) { return json({ error: "Workflow snapshot read failed.", detail: String(error) }, 500); }
     }
     if (request.method === "POST" && url.pathname === "/api/workflow") {
@@ -750,7 +746,7 @@ export default {
     }
     if (request.method === "GET" && url.pathname === "/api/telemetry") {
       if (!env.DB) return json({ error: "D1 binding DB is not configured." }, 503);
-      try { return json(await readTelemetry(env.DB)); }
+      try { return publicJson(await readTelemetry(env.DB)); }
       catch (error) { return json({ error: "Telemetry read failed.", detail: String(error) }, 500); }
     }
     if (request.method === "POST" && url.pathname === "/api/telemetry") {
