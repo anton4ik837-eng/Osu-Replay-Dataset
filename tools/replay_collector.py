@@ -335,7 +335,7 @@ def main():
             state = json.loads(args.state_file.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             raise SystemExit("Collector state is invalid; inspect it before continuing.")
-    seen_scores = set(str(x) for x in state.get("seen_score_ids", []))
+    state_seen_scores = set(str(x) for x in state.get("seen_score_ids", []))
     blacklist_path = Path("metadata/replay_score_blacklist.json")
     if blacklist_path.exists():
         try:
@@ -343,7 +343,6 @@ def main():
             repository_blacklist = {str(x) for x in blacklist_data.get("score_ids", []) if str(x)}
         except (OSError, json.JSONDecodeError):
             raise SystemExit("Repository replay score blacklist is invalid; inspect it before continuing.")
-        seen_scores.update(repository_blacklist)
         print(f"STAGE: repository blacklist score IDs={len(repository_blacklist)}", flush=True)
     else:
         print("STAGE: repository blacklist not found; it will be created on first successful publish", flush=True)
@@ -352,6 +351,7 @@ def main():
         str(k): int(v) for k, v in state.get("unavailable_until", {}).items()
     }
     active_ids = {player["user_id"] for player in players}
+    manifest_seen_scores = set()
     manifest = []
     if args.manifest_file.exists():
         try:
@@ -369,7 +369,9 @@ def main():
         if (item.get("user_id") in active_ids and sid and not rel.is_absolute()
                 and ".." not in rel.parts and rel.parts[:1] == ("replays",)
                 and rel.suffix.lower() == ".osr" and rel.is_file()):
-            seen_scores.add(sid)
+            manifest_seen_scores.add(sid)
+
+    seen_scores = state_seen_scores | repository_blacklist | manifest_seen_scores
 
     def save_state():
         args.state_file.parent.mkdir(parents=True, exist_ok=True)
@@ -402,6 +404,10 @@ def main():
         "already_seen": 0,
         "temporarily_unavailable": 0,
         "eligible_before_dedup": 0,
+        "already_seen_state": 0,
+        "already_seen_blacklist": 0,
+        "already_seen_manifest": 0,
+        "already_seen_multiple_sources": 0,
     }
     total_queries = sum(len(player["modes"]) * len(args.types) for player in players)
     query_number = 0
@@ -439,6 +445,19 @@ def main():
                             continue
                         if sid in seen_scores:
                             discovery_stats["already_seen"] += 1
+                            sources = sum((
+                                sid in state_seen_scores,
+                                sid in repository_blacklist,
+                                sid in manifest_seen_scores,
+                            ))
+                            if sid in state_seen_scores:
+                                discovery_stats["already_seen_state"] += 1
+                            if sid in repository_blacklist:
+                                discovery_stats["already_seen_blacklist"] += 1
+                            if sid in manifest_seen_scores:
+                                discovery_stats["already_seen_manifest"] += 1
+                            if sources > 1:
+                                discovery_stats["already_seen_multiple_sources"] += 1
                             continue
                         if unavailable_until.get(sid, 0) > int(time.time()):
                             discovery_stats["temporarily_unavailable"] += 1
