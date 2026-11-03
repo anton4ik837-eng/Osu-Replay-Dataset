@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 from pathlib import Path
 
@@ -42,7 +43,7 @@ def approve_item(root: Path, video_id: str, item_index: int, replay_id: str,
         raise ValueError("Invalid YouTube video ID.")
     if not re.fullmatch(r"std_[0-9]{6,}|mania_[0-9]{6,}", replay_id):
         raise ValueError("Replay ID must be an anonymous std_XXXXXX or mania_XXXXXX ID.")
-    if not (start_ms >= 0 and end_ms > start_ms):
+    if not (math.isfinite(start_ms) and math.isfinite(end_ms) and start_ms >= 0 and end_ms > start_ms):
         raise ValueError("Replay segment end_ms must be greater than start_ms.")
     if quality not in {"good", "weak"}:
         raise ValueError("quality must be good or weak.")
@@ -69,6 +70,9 @@ def approve_item(root: Path, video_id: str, item_index: int, replay_id: str,
     event = json.loads(event_path.read_text(encoding="utf-8"))
     if event.get("replay_id") != replay_id:
         raise ValueError("Replay ID does not match event file.")
+    expected_mode = "standard" if replay_id.startswith("std_") else "mania"
+    if event.get("mode") != expected_mode:
+        raise ValueError("Replay ID prefix does not match the event mode.")
     frames = [f for f in event.get("frames", [])
               if isinstance(f.get("time"), (int, float)) and start_ms <= f["time"] <= end_ms]
     if len(frames) < 3:
