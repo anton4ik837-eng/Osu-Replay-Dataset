@@ -71,8 +71,8 @@ def extract_output_text(response: dict) -> str:
 
 def parse_json_text(text: str) -> dict:
     cleaned = text.strip()
-    cleaned = re.sub(r"^\\s*```(?:json)?\\s*", "", cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r"\\s*```\\s*$", "", cleaned)
+    cleaned = re.sub(r"^\s*```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s*```\s*$", "", cleaned)
     start, end = cleaned.find("{"), cleaned.rfind("}")
     if start < 0 or end <= start:
         raise ValueError("Gemini не вернул JSON-объект.")
