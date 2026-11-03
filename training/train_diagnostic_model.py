@@ -638,6 +638,8 @@ def main():
     ap.add_argument("--init-model",type=Path,default=None,
                     help="Previous training checkpoint to continue from.")
     args=ap.parse_args()
+    if not 16 <= args.hidden <= 512:
+        raise ValueError("Hidden-layer width must be an integer from 16 to 512.")
     if not math.isfinite(args.learning_rate) or not 0.00001<=args.learning_rate<=0.005:
         raise ValueError("Learning rate must be between 0.00001 and 0.005.")
     if args.predict_event_file or args.predict_matched_file or args.predict_beatmap_file:
