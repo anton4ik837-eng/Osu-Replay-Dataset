@@ -28,12 +28,12 @@ jobs:
           python-version: "3.12"
       - name: Verify dedicated third Gemini key
         env:
-          GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
+          GEMINI_TRAINING_KEY_3: ${{ secrets.GEMINI_TRAINING_KEY_3 }}
         run: |
-          test -n "$GEMINI_API_KEY_3" || { echo "GEMINI_API_KEY_3 is missing"; exit 1; }
+          test -n "$GEMINI_TRAINING_KEY_3" || { echo "GEMINI_TRAINING_KEY_3 is missing"; exit 1; }
       - name: Validate and analyze video
         env:
-          GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
+          GEMINI_TRAINING_KEY_3: ${{ secrets.GEMINI_TRAINING_KEY_3 }}
           GEMINI_VIDEO_MODEL: gemini-3.8-flash
           VIDEO_URL: ${{ inputs.video_url }}
         run: |
