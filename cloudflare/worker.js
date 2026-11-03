@@ -372,7 +372,7 @@ async function ensureNightSchedule(db) {
     night_patience INTEGER NOT NULL DEFAULT 40,
     night_trials INTEGER NOT NULL DEFAULT 3,
     night_learning_rate REAL NOT NULL DEFAULT 0.00025,
-    night_hidden_units INTEGER NOT NULL DEFAULT 32,
+    night_hidden_units INTEGER NOT NULL DEFAULT 64,
     last_window_date TEXT,
     last_dispatch_at TEXT,
     last_run_id TEXT,
@@ -392,7 +392,7 @@ async function ensureNightSchedule(db) {
   }
   await db.prepare(`INSERT OR IGNORE INTO night_training_schedule
     (id, enabled, start_time, end_time, timezone, night_epochs, night_patience, night_trials, night_learning_rate, night_hidden_units, updated_at)
-    VALUES (1,0,'23:00','07:00','Asia/Almaty',400,40,3,0.00025,32,?)`).bind(new Date().toISOString()).run();
+    VALUES (1,0,'23:00','07:00','Asia/Almaty',400,40,3,0.00025,64,?)`).bind(new Date().toISOString()).run();
 }
 async function getNightSchedule(db) {
   await ensureNightSchedule(db);
@@ -415,7 +415,7 @@ async function adminNightSchedule(request, env, save=false) {
   if (!Number.isInteger(epochs)||epochs<50||epochs>400||
       !Number.isInteger(patience)||patience<5||patience>50||
       !Number.isInteger(trials)||trials<1||trials>5||
-      !Number.isFinite(learningRate)||learningRate<0.00001||learningRate>0.005||![32,64].includes(hiddenUnits))
+      !Number.isFinite(learningRate)||learningRate<0.00001||learningRate>0.005||(!Number.isInteger(hiddenUnits)||hiddenUnits<16||hiddenUnits>512))
     return json({error:"Параметры ночного обучения: эпохи 50–400, patience 5–50, trials 1–5, LR 0.00001–0.005."},400);
   await env.DB.prepare(`UPDATE night_training_schedule SET enabled=?,start_time=?,end_time=?,
     night_epochs=?,night_patience=?,night_trials=?,night_learning_rate=?,night_hidden_units=?,timezone='Asia/Almaty',updated_at=? WHERE id=1`)
@@ -562,7 +562,7 @@ async function adminLocalTraining(request,env,action="status") {
     if(!["continue","fresh"].includes(mode)||!Number.isInteger(epochs)||epochs<50||epochs>400||
       !Number.isInteger(patience)||patience<5||patience>50||!Number.isInteger(trials)||trials<1||trials>5||
       !Number.isFinite(learningRate)||learningRate<0.00001||learningRate>0.005||![32,64].includes(hiddenUnits))
-      return json({error:"Invalid training settings. hidden_units must be explicitly set to 32 or 64; learning rate must be 0.00001–0.005."},400);
+      return json({error:"Invalid training settings. hidden_units must be an integer from 16 to 512; learning rate must be 0.00001–0.005."},400);
     const device=await env.DB.prepare("SELECT device_id,last_seen FROM local_training_devices ORDER BY last_seen DESC LIMIT 1").first();
     if(!device||now-new Date(device.last_seen).getTime()>=45000)
       return json({error:"Планшет не подключён. Запусти локальный агент обучения в Termux."},409);
@@ -667,7 +667,7 @@ async function runNightScheduler(env) {
       return;
     }
     if (!latest || cfg.last_window_date!==windowDate || cfg.last_run_id===latest.run_id) {
-      await queueLocalTrainingJob(env.DB,{training_mode:"continue",epochs:cfg.night_epochs,patience:cfg.night_patience,trials:cfg.night_trials,learning_rate:cfg.night_learning_rate,hidden_units:cfg.night_hidden_units||32},"nightly");
+      await queueLocalTrainingJob(env.DB,{training_mode:"continue",epochs:cfg.night_epochs,patience:cfg.night_patience,trials:cfg.night_trials,learning_rate:cfg.night_learning_rate,hidden_units:cfg.night_hidden_units||64},"nightly");
       await env.DB.prepare("UPDATE night_training_schedule SET last_window_date=?,last_dispatch_at=?,last_run_id=NULL,updated_at=? WHERE id=1")
         .bind(windowDate,iso,iso).run();
     }
