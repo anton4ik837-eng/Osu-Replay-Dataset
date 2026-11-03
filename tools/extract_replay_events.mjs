@@ -127,7 +127,8 @@ function readButtonState(frame) {
 async function main() {
   await fs.mkdir(OUTPUT, { recursive: true });
   const decoder = new ScoreDecoder();
-  let processed = 0, skipped = 0, failed = 0, grouped = 0;
+  const force = process.argv.includes('--force');
+  let processed = 0, skipped = 0, failed = 0, grouped = 0, already = 0;
 
   for (const group of INPUTS) {
     let names = [];
@@ -150,6 +151,15 @@ async function main() {
 
       const sourcePath = path.join(group.dir, name);
       const outputPath = path.join(OUTPUT, id + '.json');
+      if (!force) {
+        try {
+          const existing = JSON.parse(await fs.readFile(outputPath, 'utf8'));
+          if (existing?.replay_id === id && Array.isArray(existing.frames) && existing.frames.length > 0) {
+            already++;
+            continue;
+          }
+        } catch {}
+      }
       try {
         const bytes = await fs.readFile(sourcePath);
         if (bytes.length < 2 || bytes[0] !== group.byte) {
@@ -234,7 +244,7 @@ async function main() {
     }
   }
 
-  console.log(JSON.stringify({ processed, skipped, failed, player_groups: grouped, parser_version: PARSER_VERSION }));
+  console.log(JSON.stringify({ processed, already_present: already, skipped, failed, player_groups: grouped, parser_version: PARSER_VERSION }));
   if (failed) process.exitCode = 1;
 }
 
