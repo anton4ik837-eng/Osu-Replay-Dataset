@@ -63,6 +63,15 @@ RANGES = {
 BUTTONS = ("left1", "right1", "left2", "right2", "smoke")
 
 
+def target_minimums(name):
+    """Minimum labelled segments required in train, validation and test."""
+    if name.startswith(("stream_", "burst_")):
+        return 40, 10, 20
+    if name.startswith("hold_release_"):
+        return 20, 3, 2
+    return 20, 3, 5
+
+
 def finite(x):
     return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
 
@@ -800,11 +809,7 @@ def main():
     eligible=[]; skipped_targets={}
     for j,t in enumerate(all_target_names):
         ct={n:int(masks[n][:,j].sum()) for n in splits}
-        if t.startswith(("stream_", "burst_")):
-            minimum_train, minimum_validation, minimum_test = 40, 10, 20
-        else:
-            minimum_train, minimum_validation = 20, 3
-            minimum_test = 2 if t.startswith("hold_release_") else 5
+        minimum_train, minimum_validation, minimum_test = target_minimums(t)
         if (ct["train"]>=minimum_train and ct["validation"]>=minimum_validation
                 and ct["test"]>=minimum_test):
             eligible.append(j)
