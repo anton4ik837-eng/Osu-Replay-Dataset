@@ -41,7 +41,7 @@ def head_mae(pred, rows, name):
     lo,hi=dm.RANGES[name]
     values=[s["targets"].get(name) for s in rows]
     valid=np.asarray([v is not None for v in values],dtype=bool)
-    minimum=2 if name.startswith("hold_release_") else 5
+    _, _, minimum = dm.target_minimums(name)
     if int(valid.sum())<minimum:
         raise ValueError(f"Insufficient held-out labels for {name}: {int(valid.sum())} < {minimum}.")
     actual=np.asarray([(float(v)-lo)/(hi-lo) for v in values if v is not None])
@@ -91,16 +91,18 @@ def compare_models(root:Path,incumbent_path:Path,candidate_path:Path,
         else:
             lo,hi=dm.RANGES[name]
             train_values=[s["targets"].get(name) for s in train_rows if s["targets"].get(name) is not None]
-            if len(train_values)<20:
+            minimum_train, _, minimum_test = dm.target_minimums(name)
+            if len(train_values)<minimum_train:
                 metrics[name]={"kind":"new_head_baseline","accepted":False,
-                               "reason":"Insufficient training labels for a stable median baseline."}
+                               "reason":f"Insufficient training labels: {len(train_values)} < {minimum_train}."}
                 continue
             baseline_value=float(np.median([(float(v)-lo)/(hi-lo) for v in train_values]))
             actual_values=[s["targets"].get(name) for s in test_rows]
             valid=np.asarray([v is not None for v in actual_values],dtype=bool)
-            minimum=2 if name.startswith("hold_release_") else 5
-            if int(valid.sum())<minimum:
-                raise ValueError(f"Insufficient held-out labels for new head {name}.")
+            if int(valid.sum())<minimum_test:
+                metrics[name]={"kind":"new_head_baseline","accepted":False,
+                               "reason":f"Insufficient held-out labels: {int(valid.sum())} < {minimum_test}."}
+                continue
             actual=np.asarray([(float(v)-lo)/(hi-lo) for v in actual_values if v is not None])
             baseline_mae=float(np.mean(np.abs(np.full(len(actual),baseline_value)-actual)))*(hi-lo)
             required=baseline_mae*(1.0-min_relative_improvement)
