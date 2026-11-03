@@ -106,7 +106,7 @@ def approve_item(root: Path, video_id: str, item_index: int, replay_id: str,
                 and prior.get("replay_id") == replay_id):
             raise ValueError("An annotation for this video point and replay already exists.")
     with annotation_path.open("a", encoding="utf-8") as stream:
-        stream.write(json.dumps(row, ensure_ascii=False) + "\\n")
+        stream.write(json.dumps(row, ensure_ascii=False) + "\n")
 
     item["review"] = {
         "status": "approved",
@@ -120,7 +120,7 @@ def approve_item(root: Path, video_id: str, item_index: int, replay_id: str,
         "approved" if all(x.get("review", {}).get("status") == "approved" for x in items)
         else "partially_approved"
     )
-    proposal_path.write_text(json.dumps(proposal, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    proposal_path.write_text(json.dumps(proposal, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return row
 
 
