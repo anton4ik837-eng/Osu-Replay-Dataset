@@ -232,7 +232,7 @@ def main():
             print("FAIL", event_path.name, str(error)[:200])
     print(json.dumps({"matched_replays": joined, "skipped_without_exact_standard_map": skipped, "failed": failed}, indent=2))
     if failed:
-        raise SystemExit(1)
+        print("NOTICE: some replay matches failed; successfully processed matches were retained.")
 
 
 if __name__ == "__main__":
