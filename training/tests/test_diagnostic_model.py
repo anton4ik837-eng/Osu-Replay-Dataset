@@ -185,6 +185,20 @@ class DiagnosticModelTests(unittest.TestCase):
         self.assertGreaterEqual(counts["test"], 3)
         self.assertEqual(sum(counts.values()), len(groups))
 
+    def test_target_balanced_loss_gives_sparse_heads_equal_weight(self):
+        prediction = np.array([[1.0, 1.0], [1.0, 0.0], [1.0, 0.0], [1.0, 0.0]])
+        targets = np.zeros_like(prediction)
+        mask = np.array([[1.0, 1.0], [1.0, 0.0], [1.0, 0.0], [1.0, 0.0]])
+        # First head has four labels with MSE 1; second has one label with MSE 1.
+        # Both heads must contribute equally rather than the first receiving 4x weight.
+        self.assertAlmostEqual(dm.target_balanced_mse(prediction, targets, mask), 1.0)
+
+    def test_target_balanced_loss_ignores_unlabelled_heads(self):
+        prediction = np.array([[0.5, 100.0], [0.5, 100.0]])
+        targets = np.zeros_like(prediction)
+        mask = np.array([[1.0, 0.0], [1.0, 0.0]])
+        self.assertAlmostEqual(dm.target_balanced_mse(prediction, targets, mask), 0.25)
+
     def test_optimizer_learns_synthetic_regression(self):
         rng = np.random.default_rng(7)
         x = rng.normal(size=(240, 6))

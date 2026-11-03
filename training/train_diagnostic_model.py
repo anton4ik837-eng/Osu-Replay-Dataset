@@ -548,12 +548,24 @@ def warm_start_parameters(previous, feature_mean, feature_scale, target_names, s
             p["w2"][:,j]=rng.normal(0,math.sqrt(2/(hidden+out)),hidden)
     return p, True
 
-def train(x,y,mask,xv,yv,mv,epochs,seed,hidden=32,initial_params=None,patience=20,learning_rate=0.00025,on_epoch=None):
-    """Train with conservative Adam updates and validation-safe checkpointing.
+def target_balanced_mse(prediction, targets, mask):
+    """Average per-target MSE so frequent labels cannot drown out sparse heads."""
+    counts=np.asarray(mask,dtype=float).sum(axis=0)
+    valid=counts>0
+    if not np.any(valid):
+        return 0.0
+    squared=((np.asarray(prediction)-np.asarray(targets))**2)*mask
+    per_target=squared.sum(axis=0)/np.maximum(counts,1.0)
+    return float(np.mean(per_target[valid]))
 
-    The previous 3e-3 step was too aggressive for warm-started tanh weights:
-    it could move a useful checkpoint away from its starting point before the
-    validation guard had a chance to select a better epoch.
+
+def train(x,y,mask,xv,yv,mv,epochs,seed,hidden=32,initial_params=None,patience=20,learning_rate=0.00025,on_epoch=None):
+    """Train with equal per-target weighting and validation-safe checkpointing.
+
+    The old global masked-MSE denominator made common targets dominate sparse
+    heads. Each target now contributes its own mean error, then all labelled
+    targets receive equal weight. Minibatch gradients are scaled to estimate
+    that same full-dataset objective.
     """
     rng=np.random.default_rng(seed); n=x.shape[1]; out=y.shape[1]
     if initial_params is None:
@@ -561,8 +573,11 @@ def train(x,y,mask,xv,yv,mv,epochs,seed,hidden=32,initial_params=None,patience=2
            "w2":rng.normal(0,math.sqrt(2/(hidden+out)),(hidden,out)),"b2":np.zeros(out)}
     else:
         p={k:np.asarray(v,dtype=float).copy() for k,v in initial_params.items()}
+    train_counts=np.asarray(mask,dtype=float).sum(axis=0)
+    active_count=max(int(np.count_nonzero(train_counts)),1)
+    target_gradient_scale=len(x)/(np.maximum(train_counts,1.0)*active_count)
     _,initial_validation=forward(xv,p)
-    best_loss=float((((initial_validation-yv)*mv)**2).sum()/max(float(mv.sum()),1.0))
+    best_loss=target_balanced_mse(initial_validation,yv,mv)
     best_epoch=0
     best={k:v.copy() for k,v in p.items()}
     epoch_history=[]
@@ -575,8 +590,6 @@ def train(x,y,mask,xv,yv,mv,epochs,seed,hidden=32,initial_params=None,patience=2
     batch_size=min(64,max(16,len(x)))
     for epoch in range(1,epochs+1):
         if patience <= 0:
-            # With early stopping disabled, decay smoothly instead of keeping
-            # a fixed step size for the entire long run.
             progress=(epoch-1)/max(epochs-1,1)
             learning_rate=min_learning_rate+0.5*(initial_learning_rate-min_learning_rate)*(1+math.cos(math.pi*progress))
         order=rng.permutation(len(x))
@@ -584,12 +597,9 @@ def train(x,y,mask,xv,yv,mv,epochs,seed,hidden=32,initial_params=None,patience=2
             ix=order[start:start+batch_size]
             h,z=forward(x[ix],p)
             err=(z-y[ix])*mask[ix]
-            denom=max(float(mask[ix].sum()),1.0)
-            dz=2*err/denom
+            dz=2*err*(target_gradient_scale*len(x)/len(ix))[None,:]
             dh=(dz@p["w2"].T)*(1-h*h)
             grads={"w1":x[ix].T@dh,"b1":dh.sum(0),"w2":h.T@dz,"b2":dz.sum(0)}
-            # Clip a whole update to prevent rare sparse-label batches from
-            # producing destructive jumps in the warm-started network.
             norm=math.sqrt(sum(float(np.sum(g*g)) for g in grads.values()))
             if norm>1.0:
                 factor=1.0/norm
@@ -604,9 +614,9 @@ def train(x,y,mask,xv,yv,mv,epochs,seed,hidden=32,initial_params=None,patience=2
                 if k in ("w1","w2"):
                     p[k]*=(1.0-learning_rate*1e-4)
         _,zt=forward(x,p)
-        train_loss=float((((zt-y)*mask)**2).sum()/max(float(mask.sum()),1.0))
+        train_loss=target_balanced_mse(zt,y,mask)
         _,zv=forward(xv,p)
-        loss=float((((zv-yv)*mv)**2).sum()/max(float(mv.sum()),1.0))
+        loss=target_balanced_mse(zv,yv,mv)
         epoch_record={"epoch":epoch,"train_loss":train_loss,"validation_loss":loss,
                       "learning_rate":learning_rate}
         epoch_history.append(epoch_record)
@@ -619,8 +629,6 @@ def train(x,y,mask,xv,yv,mv,epochs,seed,hidden=32,initial_params=None,patience=2
             best={k:v.copy() for k,v in p.items()}
         else:
             stale+=1
-            # Reduce the step size after a plateau instead of stopping while
-            # the optimizer is still taking updates that are too large.
             if patience > 0 and stale in (max(3,patience//3), max(6,2*patience//3)):
                 learning_rate=max(learning_rate*0.5,min_learning_rate)
             if patience > 0 and stale>=patience:
@@ -925,7 +933,9 @@ def main():
                             "output":len(target_names),"activation":"tanh","output_activation":"linear"})
     # Compare candidates against the exact warm-start weights on this validation split.
     _, initial_validation_prediction = forward(x["validation"], initial_params)
-    initial_validation_loss = float((((initial_validation_prediction-y["validation"])*masks["validation"])**2).sum()/max(float(masks["validation"].sum()),1.0))
+    initial_validation_loss = target_balanced_mse(
+        initial_validation_prediction, y["validation"], masks["validation"]
+    )
     trials=[]
     for trial in range(args.trials):
         trial_seed=args.seed+trial
@@ -986,6 +996,8 @@ def main():
       "weights":{k:v.tolist() for k,v in params.items()},
       "training":{"seed":selected_seed,"trials":args.trials,"hidden_units":args.hidden,"best_epoch":epoch,"validation_loss":val_loss,
         "initial_validation_loss":initial_validation_loss,"validation_improvement":validation_improvement,
+        "loss_strategy":"equal_weight_per_target_masked_mse",
+        "train_target_label_counts":{name:int(masks["train"][:,j].sum()) for j,name in enumerate(target_names)},
         "validation_improved":validation_improved,"weight_delta_l2":weight_delta_l2,"weight_delta_max":weight_delta_max,
         "epoch_history":epoch_history,"warm_started":warm_started,"initial_checkpoint":str(init_path) if warm_started else None,
         "segment_counts":{n:len(splits[n]) for n in splits},
