@@ -362,6 +362,44 @@ async function requireAdmin(request, env) {
     return { error: json({error:"Admin access required"},403) };
   return { session };
 }
+async function dispatchCoachVideoAnalysis(request, env) {
+  const auth = await requireAdmin(request, env);
+  if (auth.error) return auth.error;
+  if (!env.GITHUB_ACTIONS_TOKEN)
+    return json({ error: "GITHUB_ACTIONS_TOKEN is not configured." }, 503);
+  let body;
+  try { body = await request.json(); } catch { return json({ error: "Invalid JSON." }, 400); }
+  const videoUrl = String(body.video_url || "").trim();
+  let parsed;
+  try { parsed = new URL(videoUrl); } catch { return json({ error: "Укажи корректную ссылку YouTube." }, 400); }
+  const host = (parsed.hostname || "").toLowerCase();
+  const allowed = ["youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "www.youtu.be"];
+  const parts = parsed.pathname.split("/").filter(Boolean);
+  const videoId = host.endsWith("youtu.be") ? parts[0] :
+    parsed.pathname === "/watch" ? parsed.searchParams.get("v") :
+    ["shorts", "embed", "live"].includes(parts[0]) ? parts[1] : null;
+  if (parsed.protocol !== "https:" || !allowed.includes(host) || !/^[A-Za-z0-9_-]{11}$/.test(videoId || ""))
+    return json({ error: "Поддерживаются только публичные YouTube-ссылки." }, 400);
+  const response = await fetch("https://api.github.com/repos/" + DATA_REPO +
+    "/actions/workflows/coach-video-knowledge.yml/dispatches", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + env.GITHUB_ACTIONS_TOKEN,
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "Content-Type": "application/json",
+        "User-Agent": "Osu-AI-Coach-Video-Analyzer"
+      },
+      body: JSON.stringify({ ref: "main", inputs: { video_url: videoUrl } })
+    });
+  if (response.status !== 204) {
+    const detail = (await response.text()).slice(0, 300);
+    return json({ error: "Не удалось поставить анализ в очередь.", detail }, 502);
+  }
+  return json({ ok: true, status: "queued", video_id: videoId,
+    message: "Видео отправлено в GitHub Actions. Результат появится в labels/coach_video_proposals/ после проверки." }, 202);
+}
+
 async function ensureNightSchedule(db) {
   return ensureOnce(db, "night-training-schedule", async () => {
     await db.prepare(`CREATE TABLE IF NOT EXISTS night_training_schedule (
@@ -712,6 +750,8 @@ export default {
       return adminLocalTraining(request,env,"queue");
     if (request.method === "POST" && url.pathname === "/api/admin/local-training/stop")
       return adminLocalTraining(request,env,"stop");
+    if (request.method === "POST" && url.pathname === "/api/admin/coach-video")
+      return dispatchCoachVideoAnalysis(request,env);
     if (request.method === "POST" && url.pathname === "/api/device/local-training/pair")
       return deviceLocalTrainingPair(request,env);
     if (request.method === "GET" && url.pathname === "/api/device/local-training/next")
