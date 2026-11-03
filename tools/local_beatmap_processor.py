@@ -28,7 +28,17 @@ def cycle(args):
         dirty=[s for s in status if any(s[3:].strip().strip('"').startswith(p+"/") for p in PROCESSED)]
         if dirty: raise RuntimeError("В processed/ уже есть незакоммиченные изменения; цикл остановлен без перезаписи.")
         run(["git","fetch","origin","main"])
-        if git("merge","--ff-only","origin/main",check=False).returncode: raise RuntimeError("main разошлась с origin/main; безопасный fast-forward невозможен.")
+        if git("merge","--ff-only","origin/main",check=False).returncode:
+            # Local commits may coexist with newer remote dataset commits.
+            # Rebase only a clean worktree; never reset or discard user changes.
+            dirty_now=git("status","--porcelain","--untracked-files=all").stdout.decode().splitlines()
+            if dirty_now:
+                raise RuntimeError("main разошлась с origin/main, а рабочая папка содержит незакоммиченные изменения. Ничего не удалено; сначала сохраните изменения.")
+            rebased=git("rebase","origin/main",check=False)
+            if rebased.returncode:
+                git("rebase","--abort",check=False)
+                raise RuntimeError("Локальные коммиты конфликтуют с origin/main. Rebase отменён автоматически; локальные коммиты сохранены.")
+            print("Локальные коммиты безопасно перенесены поверх origin/main.",flush=True)
         probe=subprocess.run([NODE_BIN,"-e","require.resolve('osu-parsers')"],cwd=ROOT,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         if probe.returncode: run([NPM_BIN,"install","--no-save","--no-audit","--no-fund","osu-parsers@4.1.7"])
         cid,secret=credentials(); env=os.environ.copy()
