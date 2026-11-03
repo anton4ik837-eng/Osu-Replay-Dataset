@@ -311,17 +311,29 @@ def execute_job(token: str, job: dict) -> None:
         send_failure(token, run_id, "Candidate checkpoint failed model validation.")
         raise RuntimeError("Candidate checkpoint validation failed.")
 
-    # Preserve the active inference model. Only update the separate warm-start checkpoint.
+    # Promote only a candidate that measurably beats its own warm-start checkpoint.
+    # Rejected candidates remain archived with their metrics and never replace either model.
+    training = model.get("training", {})
+    promoted = bool(training.get("validation_improved") and int(training.get("best_epoch") or 0) > 0
+                    and float(training.get("validation_improvement") or 0.0) > 1e-8)
     last_trained = ROOT / "models" / "replay-diagnostic-last-trained.json"
-    if last_trained.exists():
-        shutil.copy2(last_trained, checkpoint / "previous-last-trained.backup.json")
-    shutil.copy2(candidate, last_trained)
+    active_model = ROOT / "models" / "replay-diagnostic-model.json"
+    if promoted:
+        if last_trained.exists():
+            shutil.copy2(last_trained, checkpoint / "previous-last-trained.backup.json")
+        if active_model.exists():
+            shutil.copy2(active_model, checkpoint / "previous-active-model.backup.json")
+        shutil.copy2(candidate, last_trained)
+        shutil.copy2(candidate, active_model)
     manifest = {
         "run_id": run_id, "executor": "local-tablet", "training_mode": (job.get("config") or {}).get("training_mode"),
         "candidate": str(candidate.relative_to(ROOT)),
-        "warm_start_checkpoint": str(last_trained.relative_to(ROOT)),
-        "active_model_modified": False, "completed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "training": model.get("training", {})
+        "warm_start_checkpoint": str(last_trained.relative_to(ROOT)) if promoted else (str(last_trained.relative_to(ROOT)) if last_trained.exists() else None),
+        "active_model": str(active_model.relative_to(ROOT)),
+        "active_model_modified": promoted, "promoted": promoted,
+        "promotion_reason": "validation_improved" if promoted else "candidate_did_not_beat_warm_start",
+        "completed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "training": training
     }
     (checkpoint / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     final_event = pending_completed or {
@@ -340,9 +352,18 @@ def execute_job(token: str, job: dict) -> None:
     final_event["event"] = "completed"
     final_event["run_id"] = run_id
     final_event["run_attempt"] = 1
+    final_event["promoted"] = promoted
+    final_event["promotion_status"] = "promoted" if promoted else "rejected_no_validation_gain"
+    final_event["validation_improved"] = bool(training.get("validation_improved"))
+    final_event["validation_improvement"] = training.get("validation_improvement")
+    final_event["weight_delta_l2"] = training.get("weight_delta_l2")
+    final_event["weight_delta_max"] = training.get("weight_delta_max")
     post_event(token, final_event)
     print(f"Обучение завершено. Candidate сохранён: {candidate}", flush=True)
-    print("Активная модель replay-diagnostic-model.json не изменялась.", flush=True)
+    if promoted:
+        print("Подтверждено улучшение: обновлены warm-start checkpoint и активная модель.", flush=True)
+    else:
+        print("Candidate отклонён: validation не показал улучшения. Обе рабочие модели сохранены без изменений.", flush=True)
 
 
 def main() -> int:
