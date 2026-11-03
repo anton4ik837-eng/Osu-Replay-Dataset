@@ -76,13 +76,18 @@ class GeminiVideoCoachTests(unittest.TestCase):
         self.assertEqual(parts[1]["processing"]["fps"], 1)
         self.assertEqual(sampling[0]["segment_id"], "seg_01")
 
-    def test_limits_long_clip_detail_window(self):
-        segments = validate_segments({"segments": [
-            {"type": "gameplay", "start_seconds": 0, "end_seconds": 100, "summary": "Long play"}
-        ]})
-        parts, sampling = build_segment_inputs("https://youtu.be/abcdefghijk", segments)
-        self.assertEqual(parts[0]["processing"]["end_offset"], "45.0s")
-        self.assertEqual(sampling[0]["end_seconds"], 45.0)
+    def test_rejects_long_segment_instead_of_silently_dropping_its_tail(self):
+        with self.assertRaises(ValueError):
+            validate_segments({"segments": [
+                {"type": "gameplay", "start_seconds": 0, "end_seconds": 100, "summary": "Long play"}
+            ]})
+
+    def test_rejects_overlapping_segments(self):
+        with self.assertRaises(ValueError):
+            validate_segments({"segments": [
+                {"type": "gameplay", "start_seconds": 0, "end_seconds": 20},
+                {"type": "coach_feedback", "start_seconds": 19, "end_seconds": 30},
+            ]})
 
 
 if __name__ == "__main__":
