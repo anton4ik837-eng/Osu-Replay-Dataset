@@ -100,6 +100,7 @@ def validate_segments(value: dict) -> list[dict]:
         raise ValueError(f"Слишком много сегментов: максимум {MAX_SEGMENTS}.")
     segments = []
     previous_start = -1.0
+    previous_end = -1.0
     for index, raw in enumerate(raw_segments):
         if not isinstance(raw, dict):
             raise ValueError(f"segments[{index}] должен быть объектом.")
@@ -110,9 +111,12 @@ def validate_segments(value: dict) -> list[dict]:
         end = float(raw.get("end_seconds", -1))
         if start < 0 or end <= start:
             raise ValueError(f"Некорректные границы сегмента {index}.")
-        if start < previous_start:
-            raise ValueError("Сегменты должны быть отсортированы по времени.")
+        if start < previous_start or start < previous_end:
+            raise ValueError("Сегменты должны быть отсортированы и не перекрываться.")
+        if end - start > MAX_DETAIL_CLIP_SECONDS:
+            raise ValueError(f"Сегмент {index} длиннее {MAX_DETAIL_CLIP_SECONDS} секунд; разбей его на части.")
         previous_start = start
+        previous_end = end
         segments.append({
             "segment_id": f"seg_{index + 1:02d}",
             "type": kind,
@@ -138,14 +142,8 @@ def build_segment_inputs(video_url: str, segments: list[dict],
     inputs = []
     sampling = []
     for segment in segments:
-        duration = segment["end_seconds"] - segment["start_seconds"]
-        if duration > MAX_DETAIL_CLIP_SECONDS:
-            # Bound context cost. The timeline classifier still preserves the
-            # full segment; detailed inspection focuses on its first 45 seconds.
-            end_seconds = segment["start_seconds"] + MAX_DETAIL_CLIP_SECONDS
-        else:
-            end_seconds = segment["end_seconds"]
-        fps = choose_fps({**segment, "end_seconds": end_seconds}, detail_fps, max_fps)
+        end_seconds = segment["end_seconds"]
+        fps = choose_fps(segment, detail_fps, max_fps)
         inputs.append({
             "type": "video",
             "uri": video_url,
@@ -271,7 +269,7 @@ def classify_timeline(video_url: str, api_key: str) -> dict:
 - mixed: речь коуча идёт одновременно с показом игры и оба потока важны.
 - Сначала выделяй игровые эпизоды, затем связывай последующий coach_feedback с соответствующим gameplay через related_gameplay_segment.
 - Если точную связь установить нельзя, оставляй related_gameplay_segment пустым.
-- Сегменты должны идти по времени, не перекрываться, быть максимально содержательными, обычно 5–90 секунд.
+- Сегменты должны идти по времени, не перекрываться и длиться 5–45 секунд; длинные части разбивай на соседние сегменты.
 - Не создавай множество микросегментов: максимум 24.
 - Временные границы указывай в секундах от начала видео.
 - Не делай выводов о точном BPM, UR, hit error или тайминге по видео.
