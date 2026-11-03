@@ -977,7 +977,7 @@ def main():
     output=args.output if args.output.is_absolute() else root/args.output
     output.parent.mkdir(parents=True,exist_ok=True)
     payload={
-      "model_name":"Replay Lab replay outcome evaluator","model_version":"0.2.0",
+      "model_name":"Replay Lab replay outcome evaluator","model_version":"0.3.0",
       "model_type":"objective_replay_outcome_evaluator","model_stage":"continued_training" if warm_started else "first_trainable_evaluator","trained":True,
       "feature_names":names,"target_names":list(target_names),"active_target_names":active,"target_ranges":RANGES,
       "baseline_wins":active,
