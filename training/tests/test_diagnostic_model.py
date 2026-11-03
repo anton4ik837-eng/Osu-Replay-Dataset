@@ -306,5 +306,27 @@ class DiagnosticModelTests(unittest.TestCase):
         self.assertEqual(dm.target_minimums("stream_timing_offset_std_ms"), (40, 10, 20))
         self.assertEqual(dm.target_minimums("burst_timing_bias_ms"), (40, 10, 20))
 
+    def test_patience_zero_runs_all_epochs_with_cosine_learning_rate_decay(self):
+        rng = np.random.default_rng(31)
+        x = rng.normal(size=(64, len(dm.FEATURES)))
+        xv = rng.normal(size=(24, len(dm.FEATURES)))
+        y = (0.5 + 0.15 * np.tanh(x[:, :1])) 
+        yv = (0.5 + 0.15 * np.tanh(xv[:, :1]))
+        mask = np.ones_like(y)
+        maskv = np.ones_like(yv)
+        initial = {
+            "w1": rng.normal(0, 0.05, size=(len(dm.FEATURES), 16)),
+            "b1": np.zeros(16),
+            "w2": rng.normal(0, 0.05, size=(16, 1)),
+            "b2": np.zeros(1),
+        }
+        _, _, _, history = dm.train(
+            x, y, mask, xv, yv, maskv, epochs=12, seed=13,
+            hidden=16, initial_params=initial, patience=0, learning_rate=0.001
+        )
+        self.assertEqual(len(history), 12)
+        self.assertAlmostEqual(history[0]["learning_rate"], 0.001)
+        self.assertAlmostEqual(history[-1]["learning_rate"], 0.0001, places=8)
+
 if __name__ == "__main__":
     unittest.main()
