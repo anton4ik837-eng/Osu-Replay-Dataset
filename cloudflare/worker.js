@@ -19,6 +19,16 @@ function publicJson(data) {
   });
 }
 
+async function cachedPublicJson(request, loader) {
+  const cache = caches.default;
+  const key = new Request(new URL(request.url).toString(), { method: "GET" });
+  const cached = await cache.match(key);
+  if (cached) return cached;
+  const response = publicJson(await loader());
+  await cache.put(key, response.clone());
+  return response;
+}
+
 // D1 schema checks/migrations run once per Worker isolate instead of on every
 // telemetry event and dashboard poll. A failed initialization can be retried.
 const schemaInitialization = new WeakMap();
@@ -769,7 +779,7 @@ export default {
     }
     if (request.method === "GET" && url.pathname === "/api/workflow") {
       if (!env.DB) return json({ error: "D1 binding DB is not configured." }, 503);
-      try { return publicJson(await readWorkflowSnapshot(env.DB)); }
+      try { return await cachedPublicJson(request, () => readWorkflowSnapshot(env.DB)); }
       catch (error) { return json({ error: "Workflow snapshot read failed.", detail: String(error) }, 500); }
     }
     if (request.method === "POST" && url.pathname === "/api/workflow") {
@@ -786,7 +796,7 @@ export default {
     }
     if (request.method === "GET" && url.pathname === "/api/telemetry") {
       if (!env.DB) return json({ error: "D1 binding DB is not configured." }, 503);
-      try { return publicJson(await readTelemetry(env.DB)); }
+      try { return await cachedPublicJson(request, () => readTelemetry(env.DB)); }
       catch (error) { return json({ error: "Telemetry read failed.", detail: String(error) }, 500); }
     }
     if (request.method === "POST" && url.pathname === "/api/telemetry") {
