@@ -51,7 +51,7 @@ Similarity is behavioural resemblance, not a skill score or proof that one playe
 
 ## Beatmap-aware diagnostic model (first supervised objective model)
 
-The workflow now builds 8-second replay segments from exact-checksum beatmap joins and object-to-input matches, then trains a multi-output neural regressor. Inputs combine replay-frame behaviour with map context (density, rhythm spacing, jump distance, CS/OD/AR, sliders/holds and mode). Targets are measured outcomes: median absolute hit offset, offset spread/bias, miss rate, early-hit ratio, Standard cursor error relative to hit-circle radius, and Mania hold-release error.
+The workflow now builds 8-second replay segments from exact-checksum beatmap joins and object-to-input matches, then trains a multi-output neural regressor. Inputs combine replay-frame behaviour with map context (density, rhythm spacing, jump distance, CS/OD/AR, sliders/holds and mode). Targets are measured outcomes: median absolute hit offset, offset spread/bias, miss rate, early-hit ratio, Standard cursor error relative to hit-circle radius, and Mania hold-release error. It also labels stream and burst timing separately: simultaneous Mania chords count as one onset; runs of 4+ distinct onsets with gaps no greater than 250 ms are streams, and runs of 2–3 onsets are bursts. Stream/burst heads are trained only with at least 40 train, 10 validation and 20 held-out test segment labels, so sparse pattern data cannot qualify a new head.
 
 Run locally:
 
@@ -63,7 +63,7 @@ Run inference on a new replay after its exact map join and object matching:
 
     python training/train_diagnostic_model.py --model models/replay-diagnostic-model.json --predict-event-file processed/events/std_000001.json --predict-matched-file processed/matched/std_000001.json --predict-beatmap-file processed/beatmaps/<beatmap-md5>.json
 
-The report returns per-segment model estimates, measured replay evidence, evidence-based strengths/weaknesses, and short recommendations. Strength/weakness labels are limited to the tested segment and use explicit thresholds; they are not permanent player ratings. Replace the sample replay paths with the new replay's matching files.
+The report returns per-segment model estimates, measured replay evidence, evidence-based strengths/weaknesses, and short recommendations. Stream and burst timing evidence is reported separately when the segment contains enough matching patterns. Strength/weakness labels are limited to the tested segment and use explicit thresholds; they are not permanent player ratings. Replace the sample replay paths with the new replay's matching files.
 
 This is the first learned diagnostic layer, not a calibrated overall-skill score and not an expert coach. The measured segment outcomes are objective training targets; recommendations must still cite the replay evidence and distinguish measured values from model estimates. Human-reviewed skill ratings remain a separate future training task.
 
