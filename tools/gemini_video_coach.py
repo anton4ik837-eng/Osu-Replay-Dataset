@@ -194,7 +194,10 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--video-url", required=True)
     parser.add_argument("--output-dir", default="labels/coach_video_proposals")
+    parser.add_argument("--usage-permission-confirmed", action="store_true")
     args = parser.parse_args()
+    if not args.usage_permission_confirmed:
+        raise SystemExit("Confirm that you own the video or have explicit creator permission for ML training use.")
     api_key = os.getenv("GEMINI_TRAINING_KEY_3", "").strip()
     if not api_key:
         raise SystemExit("GitHub secret GEMINI_TRAINING_KEY_3 is not configured.")
@@ -209,7 +212,7 @@ def main() -> int:
         payload = {
             "schema_version": 1,
             "status": "pending_review",
-            "source": {"platform": "youtube", "video_id": video_id, "url": args.video_url},
+            "source": {"platform": "youtube", "video_id": video_id, "url": args.video_url, "usage_permission": True},
             "model": MODEL,
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "video_title": result["video_title"],
