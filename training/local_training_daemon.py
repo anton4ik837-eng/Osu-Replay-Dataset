@@ -17,7 +17,8 @@ from typing import Any
 API = "https://osu-ai-training-telemetry.anton4ik837.workers.dev"
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN_PATH = Path.home() / ".config" / "osu-ai-training" / "device.json"
-POLL_SECONDS = 8
+POLL_SECONDS = 12
+STOP_POLL_SECONDS = 12
 
 
 def request_json(method: str, path: str, token: str = "", payload: dict | None = None) -> dict:
@@ -255,6 +256,7 @@ def execute_job(token: str, job: dict) -> None:
     offset = 0
     pending_completed = None
     stop_requested = False
+    last_stop_check = 0.0
     with log_path.open("w", encoding="utf-8") as log:
         process = subprocess.Popen(command, cwd=ROOT, env=env, stdout=log,
                                    stderr=subprocess.STDOUT)
@@ -264,15 +266,18 @@ def execute_job(token: str, job: dict) -> None:
                     offset, pending = forward_events(token, run_id, telemetry, offset, True)
                     if pending:
                         pending_completed = pending
-                    if check_stop(token, run_id):
-                        stop_requested = True
-                        process.terminate()
-                        try:
-                            process.wait(timeout=12)
-                        except subprocess.TimeoutExpired:
-                            process.kill()
-                            process.wait(timeout=5)
-                        break
+                    now = time.monotonic()
+                    if now - last_stop_check >= STOP_POLL_SECONDS:
+                        last_stop_check = now
+                        if check_stop(token, run_id):
+                            stop_requested = True
+                            process.terminate()
+                            try:
+                                process.wait(timeout=12)
+                            except subprocess.TimeoutExpired:
+                                process.kill()
+                                process.wait(timeout=5)
+                            break
                 except Exception as exc:
                     print(f"Связь с панелью временно недоступна: {exc}", file=sys.stderr, flush=True)
                 time.sleep(3)
