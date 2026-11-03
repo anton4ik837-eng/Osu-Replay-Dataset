@@ -395,6 +395,14 @@ def main():
     print("STAGE: osu! API token acquired", flush=True)
 
     candidates, errors = [], 0
+    discovery_stats = {
+        "api_score_rows": 0,
+        "missing_score_id": 0,
+        "has_replay_false": 0,
+        "already_seen": 0,
+        "temporarily_unavailable": 0,
+        "eligible_before_dedup": 0,
+    }
     total_queries = sum(len(player["modes"]) * len(args.types) for player in players)
     query_number = 0
     for player in players:
@@ -420,15 +428,29 @@ def main():
                             print("AUTH_STOP: osu! API access denied; следующий цикл повторит проверку.", flush=True)
                         break
                     for score in page:
+                        discovery_stats["api_score_rows"] += 1
                         sid = str(score.get("id", ""))
                         legacy_sid = str(score.get("legacy_score_id") or "")
-                        if (sid and sid not in seen_scores and unavailable_until.get(sid, 0) <= int(time.time()) and score.get("has_replay", False)):
-                            candidates.append((sid, mode, score_type, player["user_id"], legacy_sid))
+                        if not sid:
+                            discovery_stats["missing_score_id"] += 1
+                            continue
+                        if not score.get("has_replay", False):
+                            discovery_stats["has_replay_false"] += 1
+                            continue
+                        if sid in seen_scores:
+                            discovery_stats["already_seen"] += 1
+                            continue
+                        if unavailable_until.get(sid, 0) > int(time.time()):
+                            discovery_stats["temporarily_unavailable"] += 1
+                            continue
+                        discovery_stats["eligible_before_dedup"] += 1
+                        candidates.append((sid, mode, score_type, player["user_id"], legacy_sid))
                     if len(page) < args.limit:
                         break
                     offset += len(page)
 
     print(f"STAGE: discovery complete raw_candidates={len(candidates)}", flush=True)
+    print("DISCOVERY_FILTER_STATS " + json.dumps(discovery_stats, sort_keys=True), flush=True)
     unique = {}
     for item in candidates:
         unique[item[0]] = item
@@ -437,6 +459,7 @@ def main():
         "consented_players": len(players), "candidate_scores": len(candidates),
         "download_mode": args.download, "target_new": args.target_new,
         "api_errors": errors,
+        "discovery_filter_stats": discovery_stats,
     }, indent=2))
 
     if not args.download:
