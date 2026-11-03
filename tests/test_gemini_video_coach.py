@@ -17,6 +17,9 @@ class GeminiVideoCoachTests(unittest.TestCase):
     def test_parses_fenced_json(self):
         self.assertEqual(parse_json_text('```json\n{"knowledge_items": []}\n```'), {"knowledge_items": []})
 
+    def test_accepts_empty_knowledge_list(self):
+        self.assertEqual(validate_knowledge({"knowledge_items": []})["knowledge_items"], [])
+
     def test_validates_and_normalizes_item(self):
         value = validate_knowledge({"knowledge_items": [{
             "timestamp": "01:25", "skill": "bursts", "concept": "Start timing",
