@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import getpass
+from dataset_writer_lock import dataset_writer_lock
 import json
 import os
 import subprocess
@@ -432,7 +433,8 @@ def main() -> int:
     while True:
         started = time.monotonic()
         try:
-            cycle_result = run_cycle(config, args)
+            with dataset_writer_lock():
+                cycle_result = run_cycle(config, args)
         except KeyboardInterrupt:
             print("\nСборщик остановлен.", flush=True)
             return 0
