@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from coach_replay import coach, extract_onsets, interval_stats
+from coach_replay import coach, extract_onsets, interval_stats, select_video_knowledge, load_video_knowledge
 
 
 class CoachReplayTests(unittest.TestCase):
@@ -61,6 +61,39 @@ class CoachReplayTests(unittest.TestCase):
         })
         self.assertEqual(report["mode"], "mania")
         self.assertTrue(all("aim" not in item.lower() for item in report["not_evaluated_without_beatmap"]))
+
+    def test_video_knowledge_is_attached_only_when_matching_weakness_exists(self):
+        knowledge = [{
+            "schema_version": 1, "skill": "stream_stability",
+            "concept": "Stream entry",
+            "coach_claim": "Separate stream entry from within-stream timing.",
+            "rationale": "The first note can be mistimed while later spacing stays stable.",
+            "practical_application": "Compare the first note with the following intervals.",
+            "confidence": "high",
+            "source": {"video_id": "abcdefghijk", "url": "https://youtu.be/abcdefghijk",
+                       "timestamp_seconds": 318, "usage_permission": True},
+        }]
+        self.assertEqual(select_video_knowledge(knowledge, []), [])
+        selected = select_video_knowledge(
+            knowledge, [{"area": "Стабильность стрима", "evidence": "SD offset 60 ms"}]
+        )
+        self.assertEqual(len(selected), 1)
+        self.assertEqual(selected[0]["skill"], "stream_stability")
+        self.assertIn("Стабильность стрима", selected[0]["triggered_by"])
+
+    def test_video_knowledge_loader_ignores_unpermissioned_items(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "coach_video_knowledge.jsonl"
+            allowed = {"schema_version": 1, "skill": "stream_stability",
+                       "concept": "A", "coach_claim": "Claim",
+                       "source": {"video_id": "abcdefghijk", "usage_permission": True}}
+            denied = {"schema_version": 1, "skill": "stream_stability",
+                      "concept": "B", "coach_claim": "Claim",
+                      "source": {"video_id": "lmnopqrstuv", "usage_permission": False}}
+            path.write_text(json.dumps(allowed) + "\\n" + json.dumps(denied) + "\\n")
+            self.assertEqual(len(load_video_knowledge(path)), 1)
 
     def test_empty_frames_rejected(self):
         with self.assertRaises(ValueError):
