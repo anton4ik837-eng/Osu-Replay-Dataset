@@ -41,6 +41,8 @@ TARGETS = (
     "timing_abs_median_ms", "timing_offset_std_ms", "timing_bias_ms",
     "miss_rate", "early_ratio", "aim_error_radius_ratio",
     "hold_release_abs_median_ms", "hold_release_miss_rate",
+    "stream_timing_abs_median_ms", "stream_timing_offset_std_ms", "stream_timing_bias_ms",
+    "burst_timing_abs_median_ms", "burst_timing_offset_std_ms", "burst_timing_bias_ms",
 )
 RANGES = {
     "timing_abs_median_ms": (0.0, 150.0),
@@ -51,6 +53,12 @@ RANGES = {
     "aim_error_radius_ratio": (0.0, 3.0),
     "hold_release_abs_median_ms": (0.0, 250.0),
     "hold_release_miss_rate": (0.0, 1.0),
+    "stream_timing_abs_median_ms": (0.0, 150.0),
+    "stream_timing_offset_std_ms": (0.0, 100.0),
+    "stream_timing_bias_ms": (-150.0, 150.0),
+    "burst_timing_abs_median_ms": (0.0, 150.0),
+    "burst_timing_offset_std_ms": (0.0, 100.0),
+    "burst_timing_bias_ms": (-150.0, 150.0),
 }
 BUTTONS = ("left1", "right1", "left2", "right2", "smoke")
 
@@ -198,6 +206,44 @@ def feature_vector(event, beatmap, objects, start, end, frame_subset=None):
     return vec, radius, local
 
 
+def classify_skill_patterns(rows):
+    """Return distinct-onset stream and burst groups from matched map objects.
+
+    Simultaneous Mania chords count as one onset. A run continues while
+    consecutive onsets are no more than 250 ms apart: 4+ onsets are streams,
+    while 2–3 onsets are bursts. This is a deterministic map-pattern label,
+    not a subjective skill judgement.
+    """
+    timed = [row for row in rows if finite(row.get("time"))]
+    timed.sort(key=lambda row: float(row["time"]))
+    onsets = []
+    for row in timed:
+        timestamp = float(row["time"])
+        if onsets and abs(timestamp - onsets[-1][0]) <= 0.5:
+            onsets[-1][1].append(row)
+        else:
+            onsets.append([timestamp, [row]])
+
+    runs, current = [], []
+    for onset in onsets:
+        if current and onset[0] - current[-1][0] > 250.0:
+            if len(current) >= 2:
+                runs.append(current)
+            current = []
+        current.append(onset)
+    if len(current) >= 2:
+        runs.append(current)
+
+    streams, bursts = [], []
+    for run in runs:
+        flattened = [row for _, chord in run for row in chord]
+        if len(run) >= 4:
+            streams.extend(flattened)
+        elif len(run) in (2, 3):
+            bursts.extend(flattened)
+    return streams, bursts
+
+
 def target_vector(rows, radius):
     offsets = [float(r["offset_ms"]) for r in rows if not r.get("miss") and finite(r.get("offset_ms"))]
     misses = sum(bool(r.get("miss")) for r in rows)
@@ -218,6 +264,17 @@ def target_vector(rows, radius):
         targets["hold_release_abs_median_ms"] = float(np.median([abs(float(r["release_offset_ms"])) for r in releases]))
     if holds:
         targets["hold_release_miss_rate"] = sum(bool(r.get("release_miss")) for r in holds)/len(holds)
+
+    stream_rows, burst_rows = classify_skill_patterns(rows)
+    for prefix, pattern_rows in (("stream", stream_rows), ("burst", burst_rows)):
+        pattern_offsets = [
+            float(row["offset_ms"]) for row in pattern_rows
+            if not row.get("miss") and finite(row.get("offset_ms"))
+        ]
+        if pattern_offsets:
+            targets[f"{prefix}_timing_abs_median_ms"] = float(np.median(np.abs(pattern_offsets)))
+            targets[f"{prefix}_timing_offset_std_ms"] = float(np.std(pattern_offsets))
+            targets[f"{prefix}_timing_bias_ms"] = float(np.mean(pattern_offsets))
     return targets
 
 
@@ -563,6 +620,10 @@ def assess_segment(measured, mode):
         "timing_abs_median_ms": (20.0, 40.0, "Точный тайминг", "Большая ошибка тайминга"),
         "timing_offset_std_ms": (20.0, 35.0, "Ровный тайминг", "Нестабильный тайминг"),
         "miss_rate": (0.01, 0.03, "Мало пропусков", "Повышенное число пропусков"),
+        "stream_timing_abs_median_ms": (20.0, 40.0, "Точный тайминг на стримах", "Большая ошибка тайминга на стримах"),
+        "stream_timing_offset_std_ms": (20.0, 35.0, "Ровный тайминг на стримах", "Нестабильный тайминг на стримах"),
+        "burst_timing_abs_median_ms": (20.0, 40.0, "Точный тайминг на бурстах", "Большая ошибка тайминга на бурстах"),
+        "burst_timing_offset_std_ms": (20.0, 35.0, "Ровный тайминг на бурстах", "Нестабильный тайминг на бурстах"),
     }
     if mode == "standard":
         rules["aim_error_radius_ratio"] = (0.20, 0.35, "Точное позиционирование", "Неточный контроль курсора")
@@ -577,6 +638,10 @@ def assess_segment(measured, mode):
         "aim_error_radius_ratio": ("Точное позиционирование", "Неточный контроль курсора"),
         "hold_release_abs_median_ms": ("Хороший контроль отпускания hold", "Неточное отпускание hold"),
         "hold_release_miss_rate": ("Стабильное отпускание hold", "Частые ошибки отпускания hold"),
+        "stream_timing_abs_median_ms": ("Точный тайминг на стримах", "Большая ошибка тайминга на стримах"),
+        "stream_timing_offset_std_ms": ("Ровный тайминг на стримах", "Нестабильный тайминг на стримах"),
+        "burst_timing_abs_median_ms": ("Точный тайминг на бурстах", "Большая ошибка тайминга на бурстах"),
+        "burst_timing_offset_std_ms": ("Ровный тайминг на бурстах", "Нестабильный тайминг на бурстах"),
     }
     for name,(good,weak,_,_) in rules.items():
         value=measured.get(name)
@@ -653,6 +718,18 @@ def predict_report(event, match, beatmap, model):
         release=measured.get("hold_release_abs_median_ms")
         if release is not None and release>=35:
             advice.append("Проверь отпускание hold-нот и удержание до конца")
+        stream_spread=measured.get("stream_timing_offset_std_ms")
+        if stream_spread is not None and stream_spread>=35:
+            advice.append("На стримах тайминг менее ровный: сравни начало, середину и конец быстрых серий")
+        stream_bias=measured.get("stream_timing_bias_ms")
+        if stream_bias is not None and abs(stream_bias)>=15:
+            advice.append("На стримах есть постоянное смещение: " + ("поздние" if stream_bias>0 else "ранние") + " нажатия")
+        burst_spread=measured.get("burst_timing_offset_std_ms")
+        if burst_spread is not None and burst_spread>=35:
+            advice.append("На коротких бурстах разброс тайминга выше: проверь первые и последние ноты серии")
+        burst_bias=measured.get("burst_timing_bias_ms")
+        if burst_bias is not None and abs(burst_bias)>=15:
+            advice.append("На бурстах есть постоянное смещение: " + ("поздние" if burst_bias>0 else "ранние") + " нажатия")
         output.append({"segment_ms":[start,end],"objects":len(local_rows),
                        "model_estimates":estimates,"measured_replay_evidence":measured,
                        "assessment":assess_segment(measured,event.get("mode")),
@@ -723,11 +800,17 @@ def main():
     eligible=[]; skipped_targets={}
     for j,t in enumerate(all_target_names):
         ct={n:int(masks[n][:,j].sum()) for n in splits}
-        minimum_test = 2 if t.startswith("hold_release_") else 5
-        if ct["train"]>=20 and ct["validation"]>=3 and ct["test"]>=minimum_test:
+        if t.startswith(("stream_", "burst_")):
+            minimum_train, minimum_validation, minimum_test = 40, 10, 20
+        else:
+            minimum_train, minimum_validation = 20, 3
+            minimum_test = 2 if t.startswith("hold_release_") else 5
+        if (ct["train"]>=minimum_train and ct["validation"]>=minimum_validation
+                and ct["test"]>=minimum_test):
             eligible.append(j)
         else:
-            skipped_targets[t]={"counts":ct,"required":{"train":20,"validation":3,"test":minimum_test}}
+            skipped_targets[t]={"counts":ct,"required":{"train":minimum_train,
+                "validation":minimum_validation,"test":minimum_test}}
     if not eligible:
         raise ValueError(f"No target has enough labels across train/validation/test splits: {skipped_targets}")
     target_names=[all_target_names[j] for j in eligible]
