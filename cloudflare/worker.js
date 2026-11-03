@@ -561,7 +561,7 @@ async function adminLocalTraining(request,env,action="status") {
     const mode=String(body.training_mode||"continue"),epochs=Number(body.epochs),patience=Number(body.patience),trials=Number(body.trials),learningRate=Number(body.learning_rate),hiddenUnits=Number(body.hidden_units);
     if(!["continue","fresh"].includes(mode)||!Number.isInteger(epochs)||epochs<50||epochs>400||
       !Number.isInteger(patience)||patience<5||patience>50||!Number.isInteger(trials)||trials<1||trials>5||
-      !Number.isFinite(learningRate)||learningRate<0.00001||learningRate>0.005||![32,64].includes(hiddenUnits))
+      !Number.isFinite(learningRate)||learningRate<0.00001||learningRate>0.005||!Number.isInteger(hiddenUnits)||hiddenUnits<16||hiddenUnits>512)
       return json({error:"Invalid training settings. hidden_units must be an integer from 16 to 512; learning rate must be 0.00001–0.005."},400);
     const device=await env.DB.prepare("SELECT device_id,last_seen FROM local_training_devices ORDER BY last_seen DESC LIMIT 1").first();
     if(!device||now-new Date(device.last_seen).getTime()>=45000)
