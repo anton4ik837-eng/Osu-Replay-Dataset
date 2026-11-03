@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Incrementally extract, checksum-join and match local replay data on Termux."""
 from __future__ import annotations
-import argparse, json, os, subprocess, sys, time
+import argparse, json, os, shutil, subprocess, sys, time
 from pathlib import Path
 from dataset_writer_lock import dataset_writer_lock
 ROOT=Path(__file__).resolve().parents[1]
 CONFIG=Path.home()/".config"/"osu-replay-collector"/"credentials.json"
 PROCESSED=("processed/events","processed/beatmaps","processed/matched")
+NODE_BIN=shutil.which("node") or shutil.which("nodejs")
+NPM_BIN=shutil.which("npm")
 def run(cmd,env=None):
     print("\n$ "+" ".join(map(str,cmd)),flush=True)
     p=subprocess.run(cmd,cwd=ROOT,env=env,check=False)
@@ -27,11 +29,11 @@ def cycle(args):
         if dirty: raise RuntimeError("В processed/ уже есть незакоммиченные изменения; цикл остановлен без перезаписи.")
         run(["git","fetch","origin","main"])
         if git("merge","--ff-only","origin/main",check=False).returncode: raise RuntimeError("main разошлась с origin/main; безопасный fast-forward невозможен.")
-        probe=subprocess.run(["node","-e","require.resolve('osu-parsers')"],cwd=ROOT,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-        if probe.returncode: run(["npm","install","--no-save","--no-audit","--no-fund","osu-parsers@4.1.7"])
+        probe=subprocess.run([NODE_BIN,"-e","require.resolve('osu-parsers')"],cwd=ROOT,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        if probe.returncode: run([NPM_BIN,"install","--no-save","--no-audit","--no-fund","osu-parsers@4.1.7"])
         cid,secret=credentials(); env=os.environ.copy()
         env.update(OSU_CLIENT_ID=cid,OSU_CLIENT_SECRET=secret,OSU_HTTP_RETRIES=str(args.http_retries))
-        run(["node","tools/extract_replay_events.mjs"],env)
+        run([NODE_BIN,"tools/extract_replay_events.mjs"],env)
         run([sys.executable,"tools/join_replay_beatmaps.py","--data-root",".","--map-dir","beatmaps/source","--delay",str(args.delay)],env)
         run([sys.executable,"tools/analyze_replay_map_matches.py","--data-root","."],env)
         run(["git","add","--",*PROCESSED])
@@ -52,6 +54,10 @@ def main():
     p.add_argument("--once",action="store_true"); p.add_argument("--interval-minutes",type=int,default=30)
     p.add_argument("--delay",type=float,default=.5); p.add_argument("--http-retries",type=int,default=1)
     a=p.parse_args()
+    if not NODE_BIN:
+        raise SystemExit("Node.js не найден. В Termux выполни: pkg update && pkg install nodejs -y, затем перезапусти обработчик.")
+    if not NPM_BIN:
+        raise SystemExit("npm не найден. Переустанови Node.js в Termux: pkg install nodejs -y.")
     if not 5<=a.interval_minutes<=1440 or not 0<=a.http_retries<=4 or not .5<=a.delay<=60: raise SystemExit("Проверь параметры: interval 5–1440, retries 0–4, delay 0.5–60.")
     if not (ROOT/"tools"/"extract_replay_events.mjs").is_file(): raise SystemExit("Запусти из репозитория Osu-Replay-Dataset.")
     print("Локальная обработка запущена. Обучение не запускается. Ctrl+C — остановить.",flush=True)
