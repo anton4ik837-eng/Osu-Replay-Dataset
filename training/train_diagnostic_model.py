@@ -348,14 +348,20 @@ def build_dataset(root):
 
 
 def ensure_independent_split_groups(samples, groups):
-    """Use player-disjoint groups when possible; otherwise fall back to replay-disjoint groups.
+    """Keep known players disjoint even for small cohorts.
 
-    With fewer than six represented players it is mathematically impossible to
-    populate train/validation/test with at least two independent players each.
-    Replay-level grouping keeps the run trainable without leaking segments from
-    the same replay across splits; player_disjoint remains explicitly false.
+    Three distinct player groups are enough to reserve one group for each of
+    train/validation/test. With 3–5 players the evaluation is low-confidence
+    because validation/test contain very few independent players, but it is
+    still more honest than splitting replays from the same player across sets.
+    If any group is a replay-ID fallback (std_*/mania_*), player identity is
+    incomplete and the function falls back to replay-disjoint grouping.
     """
-    if len(groups) >= 6:
+    has_complete_player_groups = (
+        len(groups) >= 3
+        and all(not str(group).startswith(("std_", "mania_")) for group in groups)
+    )
+    if has_complete_player_groups:
         return samples, groups, True
     replay_groups = {}
     for sample in samples:
@@ -802,8 +808,8 @@ def main():
     samples,groups,counts=build_dataset(root)
     original_player_group_count=len(groups)
     samples,groups,player_grouping=ensure_independent_split_groups(samples,groups)
-    if len(samples)<60 or len(groups)<6:
-        raise ValueError(f"Insufficient data even after replay-disjoint fallback: {counts}, groups={len(groups)}.")
+    if len(samples)<60 or len(groups)<3:
+        raise ValueError(f"Insufficient data even after split fallback: {counts}, groups={len(groups)}; at least 3 independent groups are required.")
     if not player_grouping:
         print(f"ПРЕДУПРЕЖДЕНИЕ: найдено только {original_player_group_count} групп игроков; использую разделение по реплеям. Между выборками могут встречаться разные реплеи одного игрока.", flush=True)
     splits,player_disjoint=split_groups(samples,groups,args.seed)

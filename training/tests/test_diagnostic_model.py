@@ -90,6 +90,30 @@ class DiagnosticModelTests(unittest.TestCase):
         self.assertEqual(set(owner), set(groups))
         self.assertEqual(len(owner), len(set(owner)))
 
+    def test_five_known_players_remain_player_disjoint(self):
+        samples = []
+        groups = {}
+        for index in range(5):
+            replay_id = f"std_{index:06d}"
+            group = f"player_hash_{index:03d}"
+            groups[group] = {"ids": [replay_id], "modes": {"standard": 1, "mania": 0}}
+            samples.append({
+                "replay_id": replay_id, "group": group, "mode": "standard",
+                "targets": {"timing_abs_median_ms": float(index)}
+            })
+        prepared, prepared_groups, player_grouping = dm.ensure_independent_split_groups(samples, groups)
+        self.assertTrue(player_grouping)
+        self.assertEqual(set(prepared_groups), set(groups))
+        splits, player_disjoint = dm.split_groups(prepared, prepared_groups, seed=19)
+        self.assertTrue(player_disjoint)
+        owners = {
+            sample["group"]: split
+            for split, rows in splits.items()
+            for sample in rows
+        }
+        self.assertEqual(set(owners), set(groups))
+        self.assertEqual(set(owners.values()), {"train", "validation", "test"})
+
     def test_mixed_player_metadata_keeps_known_players_together(self):
         samples = []
         groups = {
