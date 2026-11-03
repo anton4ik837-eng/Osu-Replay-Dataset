@@ -364,6 +364,10 @@ def run_cycle(config: dict[str, str], args: argparse.Namespace) -> int:
         "https://osu-daily-tracker-oauth.anton4ik837.workers.dev/api/internal/replay-consents"
     )
     try:
+        # Rebuild the ownership index from the durable collector manifest before
+        # checking the worktree. Otherwise previously downloaded .osr files can
+        # appear as unrelated untracked files after an interrupted cycle/restart.
+        reconcile_consent_and_ownership()
         sync_remote_main_for_dedup()
     except Exception as exc:
         print(f"СИНХРОНИЗАЦИЯ ПЕРЕД ПРОВЕРКОЙ ДУБЛЕЙ НЕ УДАЛАСЬ: {exc}", flush=True)
