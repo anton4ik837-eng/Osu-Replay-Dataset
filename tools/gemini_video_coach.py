@@ -212,7 +212,7 @@ def validate_knowledge(value: dict, segments: list[dict] | None = None) -> dict:
     }
 
 
-def run_interaction(input_parts: list[dict], api_key: str, timeout_minutes: int = 45) -> dict:
+def run_interaction(input_parts: list[dict], api_key: str, timeout_minutes: int = 25) -> dict:
     body = {"model": MODEL, "input": input_parts, "background": True}
     request = urllib.request.Request(
         API_URL,
