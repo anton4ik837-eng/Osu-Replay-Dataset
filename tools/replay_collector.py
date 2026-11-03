@@ -184,11 +184,9 @@ def commit_and_push_replays(paths, score_ids=()):
         if path.suffix.lower() == ".osr" and path.is_file():
             clean_paths.append(path.as_posix())
     clean_paths = sorted(set(clean_paths))
-    if not clean_paths:
-        print("GIT_PUSH: no new replay files to publish", flush=True)
-        return
-
-    # Persist score IDs only with the replay publication.
+    # Persist score IDs even when the replay bytes are already in the dataset.
+    # This prevents old score listings from being downloaded again after a
+    # collector state reset or on another collector instance.
     blacklist_path = Path("metadata/replay_score_blacklist.json")
     blacklist_path.parent.mkdir(parents=True, exist_ok=True)
     if blacklist_path.exists():
@@ -199,11 +197,16 @@ def commit_and_push_replays(paths, score_ids=()):
     else:
         blacklist_data = {"schema_version": 1, "score_ids": []}
     known_ids = {str(value) for value in blacklist_data.get("score_ids", []) if str(value)}
-    known_ids.update(str(value) for value in score_ids if str(value))
+    new_ids = {str(value) for value in score_ids if str(value)} - known_ids
+    blacklist_changed = bool(new_ids)
+    known_ids.update(new_ids)
     blacklist_data = {"schema_version": 1, "score_ids": sorted(known_ids, key=lambda value: (len(value), value))}
     temp_blacklist = blacklist_path.with_suffix(".json.tmp")
     temp_blacklist.write_text(json.dumps(blacklist_data, indent=2) + "\n", encoding="utf-8")
     temp_blacklist.replace(blacklist_path)
+    if not clean_paths and not blacklist_changed:
+        print("GIT_PUSH: no new replay files or score IDs to publish", flush=True)
+        return
 
     def git(*args):
         result = subprocess.run(["git", *args], text=True,
@@ -444,6 +447,7 @@ def main():
 
     downloaded = download_attempts = duplicates = unavailable = failures = 0
     newly_downloaded_paths = []
+    duplicate_score_ids = []
     def save_manifest():
         args.manifest_file.parent.mkdir(parents=True, exist_ok=True)
         temp_path = args.manifest_file.with_suffix(args.manifest_file.suffix + ".tmp")
@@ -470,6 +474,7 @@ def main():
             save_state()
             if digest in seen_hashes:
                 duplicates += 1
+                duplicate_score_ids.append(sid)
                 time.sleep(max(0.5, args.delay))
                 continue
             directory = Path("replays") / folder
@@ -484,6 +489,7 @@ def main():
                         f"SHA filename collision with different content; refusing to overwrite: {destination}"
                     )
                 duplicates += 1
+                duplicate_score_ids.append(sid)
                 seen_hashes.add(digest)
                 save_state()
                 time.sleep(max(0.5, args.delay))
@@ -565,7 +571,10 @@ def main():
             and str(item.get("path", "")).replace("\\", "/") in publishable_set
             and item.get("score_id")
         ]
-        commit_and_push_replays(publishable_paths, publishable_score_ids)
+        commit_and_push_replays(publishable_paths, [*publishable_score_ids, *duplicate_score_ids])
+    elif duplicate_score_ids:
+        print(f"PUBLISH_BLACKLIST: recording {len(set(duplicate_score_ids))} duplicate score ID(s)", flush=True)
+        commit_and_push_replays([], duplicate_score_ids)
     else:
         print("PUBLISH_BATCH: no locally saved consented replay files to publish", flush=True)
     print(json.dumps({
