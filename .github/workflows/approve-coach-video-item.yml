@@ -1,0 +1,93 @@
+name: Approve coach video replay label
+
+on:
+  workflow_dispatch:
+    inputs:
+      video_id:
+        description: "YouTube video ID (11 characters)"
+        required: true
+        type: string
+      item_index:
+        description: "Zero-based knowledge item index from the proposal JSON"
+        required: true
+        type: string
+      replay_id:
+        description: "Exact anonymous replay ID, e.g. std_000123"
+        required: true
+        type: string
+      start_ms:
+        description: "Start of the matching replay segment in milliseconds"
+        required: true
+        type: string
+      end_ms:
+        description: "End of the matching replay segment in milliseconds"
+        required: true
+        type: string
+      skill:
+        description: "Optional corrected coach skill"
+        required: false
+        type: choice
+        options:
+          - timing_level
+          - rhythm_stability
+          - aim_control
+          - reading_consistency
+          - stream_stability
+          - burst_control
+      quality:
+        description: "Coach's judgement for this exact replay segment"
+        required: true
+        type: choice
+        options:
+          - good
+          - weak
+      usage_permission_confirmed:
+        description: "I own this video or have explicit permission for ML training use"
+        required: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  approve:
+    if: ${{ inputs.usage_permission_confirmed }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate and approve one replay-linked item
+        env:
+          VIDEO_ID: ${{ inputs.video_id }}
+          ITEM_INDEX: ${{ inputs.item_index }}
+          REPLAY_ID: ${{ inputs.replay_id }}
+          START_MS: ${{ inputs.start_ms }}
+          END_MS: ${{ inputs.end_ms }}
+          SKILL: ${{ inputs.skill }}
+          QUALITY: ${{ inputs.quality }}
+        run: |
+          args=(
+            --data-root .
+            --video-id "$VIDEO_ID"
+            --item-index "$ITEM_INDEX"
+            --replay-id "$REPLAY_ID"
+            --start-ms "$START_MS"
+            --end-ms "$END_MS"
+            --quality "$QUALITY"
+            --usage-permission-confirmed
+          )
+          if [ -n "$SKILL" ]; then args+=(--skill "$SKILL"); fi
+          python tools/approve_coach_video_item.py "${args[@]}"
+          python -m unittest discover -s tests -p 'test_approve_coach_video_item.py' -v
+      - name: Publish approved replay label
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add labels/coach_video_segments.jsonl labels/coach_video_proposals/
+          git diff --cached --check
+          git commit -m "Approve replay-linked coach video label"
+          git push origin main
