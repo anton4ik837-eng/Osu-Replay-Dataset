@@ -18,7 +18,7 @@ class ApproveCoachVideoItemTests(unittest.TestCase):
         (self.root / "processed" / "events").mkdir(parents=True)
         proposal = {
             "status": "pending_review",
-            "source": {"video_id": "abcdefghijk", "url": "https://youtu.be/abcdefghijk"},
+            "source": {"video_id": "abcdefghijk", "url": "https://youtu.be/abcdefghijk", "usage_permission": True},
             "knowledge_items": [{
                 "timestamp": "05:18",
                 "skill": "streams",
@@ -68,6 +68,14 @@ class ApproveCoachVideoItemTests(unittest.TestCase):
     def test_requires_explicit_creator_permission(self):
         with self.assertRaisesRegex(ValueError, "permission"):
             self.approve(usage_permission_confirmed=False)
+
+    def test_requires_permission_recorded_in_proposal(self):
+        path = self.root / "labels" / "coach_video_proposals" / "abcdefghijk.json"
+        proposal = json.loads(path.read_text())
+        proposal["source"].pop("usage_permission")
+        path.write_text(json.dumps(proposal))
+        with self.assertRaisesRegex(ValueError, "recorded creator permission"):
+            self.approve()
 
     def test_rejects_segment_without_enough_replay_frames(self):
         with self.assertRaisesRegex(ValueError, "fewer than 3 frames"):
