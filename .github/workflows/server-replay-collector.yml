@@ -1,6 +1,8 @@
 name: Server-side opted-in replay collection
 
 on:
+  schedule:
+    - cron: "*/30 * * * *"
   workflow_dispatch:
     inputs:
       dry_run:
