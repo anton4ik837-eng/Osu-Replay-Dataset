@@ -1,0 +1,53 @@
+name: Gemini video coach knowledge
+
+on:
+  workflow_dispatch:
+    inputs:
+      video_url:
+        description: "Public YouTube URL of an osu! coaching video"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: coach-video-knowledge
+  cancel-in-progress: false
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify dedicated third Gemini key
+        env:
+          GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
+        run: |
+          test -n "$GEMINI_API_KEY_3" || { echo "GEMINI_API_KEY_3 is missing"; exit 1; }
+      - name: Validate and analyze video
+        env:
+          GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
+          GEMINI_VIDEO_MODEL: gemini-3.8-flash
+          VIDEO_URL: ${{ inputs.video_url }}
+        run: |
+          python -m py_compile tools/gemini_video_coach.py
+          python -m unittest tests.test_gemini_video_coach -v
+          python tools/gemini_video_coach.py --video-url "$VIDEO_URL"
+      - name: Publish review-only knowledge proposal
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add labels/coach_video_proposals/
+          if ! git diff --cached --quiet; then
+            git commit -m "Add Gemini video coaching knowledge proposal"
+            git push origin main
+          else
+            echo "No new video knowledge proposal was generated."
+          fi
