@@ -311,27 +311,54 @@ def execute_job(token: str, job: dict) -> None:
         send_failure(token, run_id, "Candidate checkpoint failed model validation.")
         raise RuntimeError("Candidate checkpoint validation failed.")
 
-    # Promote only a candidate that measurably beats its own warm-start checkpoint.
-    # Rejected candidates remain archived with their metrics and never replace either model.
+    # Run the independent paired test quality gate before promotion. It can
+    # replace only heads that beat the incumbent by >=1%, preserving other heads.
     training = model.get("training", {})
-    promoted = bool(training.get("validation_improved") and int(training.get("best_epoch") or 0) > 0
-                    and float(training.get("validation_improvement") or 0.0) > 1e-8)
     last_trained = ROOT / "models" / "replay-diagnostic-last-trained.json"
     active_model = ROOT / "models" / "replay-diagnostic-model.json"
+    promoted_model = candidate
+    quality_report = checkpoint / "quality-gate-report.json"
+    if active_model.is_file():
+        merged_candidate = checkpoint / "replay-diagnostic-model.merged.json"
+        gate_command = [
+            sys.executable, str(ROOT / "training" / "compare_models.py"),
+            "--data-root", ".", "--incumbent", str(active_model.relative_to(ROOT)),
+            "--candidate", str(candidate.relative_to(ROOT)),
+            "--merged-output", str(merged_candidate.relative_to(ROOT)),
+            "--report-output", str(quality_report.relative_to(ROOT)),
+            "--min-relative-improvement", "0.01"
+        ]
+        gate = subprocess.run(gate_command, cwd=ROOT, text=True, capture_output=True)
+        if gate.returncode != 0:
+            detail = (gate.stderr or gate.stdout)[-2000:]
+            send_failure(token, run_id, "Независимая проверка качества не завершилась: " + detail)
+            raise RuntimeError("Independent model quality gate failed: " + detail)
+        report = json.loads(quality_report.read_text(encoding="utf-8"))
+        promoted = bool(report.get("promotion_allowed") and merged_candidate.is_file())
+        if promoted:
+            promoted_model = merged_candidate
+    else:
+        # First model has no incumbent; require a real validation improvement.
+        promoted = bool(training.get("validation_improved") and int(training.get("best_epoch") or 0) > 0
+                        and float(training.get("validation_improvement") or 0.0) > 1e-8)
+        report = {"quality_gate": "first_model_validation" if promoted else "rejected",
+                  "promotion_allowed": promoted}
+        quality_report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     if promoted:
         if last_trained.exists():
             shutil.copy2(last_trained, checkpoint / "previous-last-trained.backup.json")
         if active_model.exists():
             shutil.copy2(active_model, checkpoint / "previous-active-model.backup.json")
-        shutil.copy2(candidate, last_trained)
-        shutil.copy2(candidate, active_model)
+        shutil.copy2(promoted_model, last_trained)
+        shutil.copy2(promoted_model, active_model)
     manifest = {
         "run_id": run_id, "executor": "local-tablet", "training_mode": (job.get("config") or {}).get("training_mode"),
         "candidate": str(candidate.relative_to(ROOT)),
         "warm_start_checkpoint": str(last_trained.relative_to(ROOT)) if promoted else (str(last_trained.relative_to(ROOT)) if last_trained.exists() else None),
         "active_model": str(active_model.relative_to(ROOT)),
         "active_model_modified": promoted, "promoted": promoted,
-        "promotion_reason": "validation_improved" if promoted else "candidate_did_not_beat_warm_start",
+        "promotion_reason": "independent_test_quality_gate_passed" if promoted else "quality_gate_rejected",
+        "quality_gate_report": str(quality_report.relative_to(ROOT)),
         "completed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "training": training
     }
