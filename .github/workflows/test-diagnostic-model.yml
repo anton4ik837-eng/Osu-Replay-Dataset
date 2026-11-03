@@ -7,6 +7,9 @@ on:
       - "training/train_diagnostic_model.py"
       - "training/tests/test_diagnostic_model.py"
       - ".github/workflows/test-diagnostic-model.yml"
+      - "tools/gemini_video_coach.py"
+      - "tests/test_gemini_video_coach.py"
+      - ".github/workflows/coach-video-knowledge.yml"
   workflow_dispatch:
 
 permissions:
@@ -25,3 +28,5 @@ jobs:
       - name: Run diagnostic model tests
         working-directory: training
         run: python -m unittest discover -s tests -p "test_diagnostic_model.py" -v
+      - name: Run Gemini video analyzer tests
+        run: python -m unittest discover -s tests -p "test_gemini_video_coach.py" -v
