@@ -372,7 +372,15 @@ def main():
                 and rel.suffix.lower() == ".osr" and rel.is_file()):
             manifest_seen_scores.add(sid)
 
-    seen_scores = state_seen_scores | repository_blacklist | manifest_seen_scores
+    # Only repository blacklist and valid local manifest entries are authoritative
+    # processed records. State-only IDs are retried; content hashes below prevent
+    # duplicate files if a replay was downloaded locally before an interrupted publish.
+    state_only_seen_scores = state_seen_scores - repository_blacklist - manifest_seen_scores
+    seen_scores = repository_blacklist | manifest_seen_scores
+    print(
+        f"STAGE: state-only score IDs eligible for safe recheck={len(state_only_seen_scores)}",
+        flush=True,
+    )
 
     def save_state():
         args.state_file.parent.mkdir(parents=True, exist_ok=True)
@@ -409,6 +417,7 @@ def main():
         "already_seen_blacklist": 0,
         "already_seen_manifest": 0,
         "already_seen_multiple_sources": 0,
+        "already_seen_state_only": 0,
     }
     total_queries = sum(len(player["modes"]) * len(args.types) for player in players)
     query_number = 0
@@ -453,6 +462,8 @@ def main():
                             ))
                             if sid in state_seen_scores:
                                 discovery_stats["already_seen_state"] += 1
+                            if sid in state_only_seen_scores:
+                                discovery_stats["already_seen_state_only"] += 1
                             if sid in repository_blacklist:
                                 discovery_stats["already_seen_blacklist"] += 1
                             if sid in manifest_seen_scores:
