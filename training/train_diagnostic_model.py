@@ -418,7 +418,7 @@ def warm_start_parameters(previous, feature_mean, feature_scale, target_names, s
     old_scale=np.where(old_scale<1e-8,1.0,old_scale)
     new_scale=np.where(np.asarray(feature_scale,dtype=float)<1e-8,1.0,np.asarray(feature_scale,dtype=float))
     # Copy old units into the expanded layer. New units start with zero output
-    # weights, so the 64-unit model initially reproduces the 32-unit model.
+    # weights, so any supported wider model initially reproduces the old model.
     p["w1"][:,:old_hidden]=(new_scale/old_scale)[:,None]*old_weights["w1"]
     p["b1"][:old_hidden]=old_weights["b1"]+((np.asarray(feature_mean)-old_mean)/old_scale)@old_weights["w1"]
     p["w2"][:]=0.0
@@ -629,7 +629,7 @@ def main():
     ap.add_argument("--output",type=Path,default=Path("models/replay-diagnostic-model.json"))
     ap.add_argument("--segments-output",type=Path,default=Path("processed/diagnostic_segments.jsonl"))
     ap.add_argument("--epochs",type=int,default=200)
-    ap.add_argument("--hidden",type=int,choices=(32,64),default=32,help="Hidden units; 64 can expand a 32-unit checkpoint without discarding its learned function.")
+    ap.add_argument("--hidden",type=int,default=64,help="Hidden-layer width (16–512); larger widths expand a checkpoint while preserving its learned function.")
     ap.add_argument("--patience",type=int,default=20,help="Stop after this many epochs without validation improvement.")
     ap.add_argument("--learning-rate",type=float,default=0.00025,help="Initial Adam learning rate; reduced automatically on validation plateau.")
     ap.add_argument("--telemetry-log",type=Path,default=None,help="Append live epoch events to a local JSONL file.")
@@ -695,8 +695,8 @@ def main():
             saved_hidden=int((previous_model.get("architecture") or {}).get("hidden") or 0)
             if not saved_hidden:
                 saved_hidden=len((previous_model.get("weights") or {}).get("b1") or [])
-            if saved_hidden not in (32,64):
-                raise ValueError(f"Cannot determine checkpoint architecture safely (hidden={saved_hidden}).")
+            if not 16 <= saved_hidden <= 512:
+                raise ValueError(f"Cannot determine checkpoint architecture safely (hidden={saved_hidden}); supported checkpoint widths are 16–512.")
             if args.hidden < saved_hidden:
                 print(f"АРХИТЕКТУРА: запрос {args.hidden}, чекпоинт {saved_hidden}. Автоматически сохраняю {saved_hidden} нейронов.",flush=True)
                 args.hidden=saved_hidden
