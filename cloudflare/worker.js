@@ -377,6 +377,8 @@ async function dispatchCoachVideoAnalysis(request, env) {
   let body;
   try { body = await request.json(); } catch { return json({ error: "Invalid JSON." }, 400); }
   const videoUrl = String(body.video_url || "").trim();
+  if (body.usage_permission_confirmed !== true)
+    return json({ error: "Подтверди, что видео принадлежит тебе или автор явно разрешил использовать его для ML-обучения." }, 400);
   let parsed;
   try { parsed = new URL(videoUrl); } catch { return json({ error: "Укажи корректную ссылку YouTube." }, 400); }
   const host = (parsed.hostname || "").toLowerCase();
@@ -397,7 +399,7 @@ async function dispatchCoachVideoAnalysis(request, env) {
         "Content-Type": "application/json",
         "User-Agent": "Osu-AI-Coach-Video-Analyzer"
       },
-      body: JSON.stringify({ ref: "main", inputs: { video_url: videoUrl } })
+      body: JSON.stringify({ ref: "main", inputs: { video_url: videoUrl, usage_permission_confirmed: "true" } })
     });
   if (response.status !== 204) {
     const detail = (await response.text()).slice(0, 300);
