@@ -151,7 +151,10 @@ def git_run(*command: str, check: bool = True, capture: bool = True):
 
 def is_training_artifact_path(rel: str) -> bool:
     """Allow known local training outputs without ever staging or committing them."""
-    if rel == "models/replay-diagnostic-last-trained.json":
+    if rel in {
+        "models/replay-diagnostic-last-trained.json",
+        "models/replay-diagnostic-model.json",
+    }:
         return True
     parts = Path(rel).parts
     if len(parts) == 4 and parts[0] == "models" and parts[1] == "checkpoints":
@@ -164,7 +167,10 @@ def is_training_artifact_path(rel: str) -> bool:
             return parts[3] in {
                 "diagnostic_segments.jsonl", "manifest.json",
                 "previous-last-trained.backup.json",
+                "previous-active-model.backup.json",
+                "quality-gate-report.json",
                 "replay-diagnostic-model.candidate.json",
+                "replay-diagnostic-model.merged.json",
                 "telemetry.jsonl", "training.log",
             }
     # Normalize separators and inspect path components instead of relying on a
