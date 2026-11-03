@@ -174,12 +174,15 @@ def is_training_artifact_path(rel: str) -> bool:
                 "replay-diagnostic-model.merged.json",
                 "telemetry.jsonl", "training.log",
             }
-    # Normalize separators and inspect path components instead of relying on a
-    # literal prefix; Termux may report these cache paths with different separators.
+    # Local Node.js dependencies are installed on the tablet for replay event
+    # extraction. They are intentionally ignored by collector sync and are
+    # never staged or committed by this daemon.
     normalized = rel.replace("\\", "/")
     while normalized.startswith("./"):
         normalized = normalized[2:]
     path_parts = tuple(part for part in normalized.split("/") if part)
+    if path_parts and path_parts[0] == "node_modules":
+        return True
     if (
         len(path_parts) >= 3
         and path_parts[0] in {"tools", "training"}
