@@ -54,6 +54,8 @@ def approve_item(root: Path, video_id: str, item_index: int, replay_id: str,
         raise ValueError("Proposal is not awaiting review.")
     if proposal.get("source", {}).get("video_id") != video_id:
         raise ValueError("Proposal video ID does not match filename.")
+    if proposal.get("source", {}).get("usage_permission") is not True:
+        raise ValueError("Proposal has no recorded creator permission for ML training use.")
     items = proposal.get("knowledge_items")
     if not isinstance(items, list) or item_index < 0 or item_index >= len(items):
         raise ValueError("knowledge item index is out of range.")
