@@ -283,6 +283,7 @@ const APP_ORIGIN = "https://anton4ik837-eng.github.io";
 const TRACKER_URL = APP_ORIGIN + "/Osu-Daliy-Tracker/training.html";
 const OWNER = "anton4ik837-eng";
 const DATA_REPO = "anton4ik837-eng/Osu-Replay-Dataset";
+const TRAINING_REPO = "anton4ik837-eng/Osu-Daliy-Tracker";
 const TRAINING_WORKFLOW = "replay-model-training.yml";
 const COLLECTOR_WORKFLOW = "server-replay-collector.yml";
 
@@ -698,7 +699,7 @@ async function deviceLocalTrainingEvent(request,env) {
 
 async function githubTrainingWorkflowRuns(env) {
   if (!env.GITHUB_ACTIONS_TOKEN) throw new Error("GITHUB_ACTIONS_TOKEN is not configured.");
-  const response = await fetch("https://api.github.com/repos/" + DATA_REPO + "/actions/workflows/" + TRAINING_WORKFLOW + "/runs?per_page=20", {
+  const response = await fetch("https://api.github.com/repos/" + TRAINING_REPO + "/actions/workflows/" + TRAINING_WORKFLOW + "/runs?per_page=20", {
     headers: { Authorization: "Bearer " + env.GITHUB_ACTIONS_TOKEN, Accept: "application/vnd.github+json",
       "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "Osu-AI-Training-Control" }
   });
@@ -706,7 +707,7 @@ async function githubTrainingWorkflowRuns(env) {
   return (await response.json()).workflow_runs || [];
 }
 async function dispatchGithubTrainingWorkflow(env, config) {
-  const response = await fetch("https://api.github.com/repos/" + DATA_REPO + "/actions/workflows/" + TRAINING_WORKFLOW + "/dispatches", {
+  const response = await fetch("https://api.github.com/repos/" + TRAINING_REPO + "/actions/workflows/" + TRAINING_WORKFLOW + "/dispatches", {
     method: "POST", headers: { Authorization: "Bearer " + env.GITHUB_ACTIONS_TOKEN, Accept: "application/vnd.github+json",
       "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json", "User-Agent": "Osu-AI-Training-Control" },
     body: JSON.stringify({ ref: "main", inputs: {
@@ -748,7 +749,7 @@ async function adminCancelGithubTraining(request, env) {
     const runs = await githubTrainingWorkflowRuns(env);
     const active = runs.find(run => run.status === "in_progress" || run.status === "queued");
     if (!active) return json({ error: "Нет активного запуска обучения." }, 404);
-    const response = await fetch("https://api.github.com/repos/" + DATA_REPO + "/actions/runs/" + active.id + "/cancel", {
+    const response = await fetch("https://api.github.com/repos/" + TRAINING_REPO + "/actions/runs/" + active.id + "/cancel", {
       method: "POST", headers: { Authorization: "Bearer " + env.GITHUB_ACTIONS_TOKEN, Accept: "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "Osu-AI-Training-Control" }
     });
