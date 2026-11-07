@@ -67,8 +67,8 @@ def request(url, token=None, data=None, binary=False, api_version=None):
                 wait = max(1.0, wait)
                 rate_limit_attempt += 1
                 print(
-                    f"RATE_LIMIT_WAIT: osu! HTTP 429; ÃÂ¿ÃÂ°ÃÂÃÂ·ÃÂ° {wait:.0f} ÃÂÃÂµÃÂº. "
-                    f"(ÃÂ¿ÃÂ¾ÃÂ²ÃÂÃÂ¾ÃÂ Ã¢ÂÂ{rate_limit_attempt})",
+                    f"RATE_LIMIT_WAIT: osu! HTTP 429; пауза {wait:.0f} сек. "
+                    f"(повтор №{rate_limit_attempt})",
                     flush=True,
                 )
                 time.sleep(wait)
@@ -469,7 +469,7 @@ def main():
                         print(f"API_ERROR user_id={player['user_id']} mode={mode} type={score_type} HTTP={exc.code}", flush=True)
                         errors += 1
                         if exc.code in (401, 403):
-                            print("AUTH_STOP: osu! API access denied; ÃÂÃÂ»ÃÂµÃÂ´ÃÂÃÂÃÂÃÂ¸ÃÂ¹ ÃÂÃÂ¸ÃÂºÃÂ» ÃÂ¿ÃÂ¾ÃÂ²ÃÂÃÂ¾ÃÂÃÂ¸ÃÂ ÃÂ¿ÃÂÃÂ¾ÃÂ²ÃÂµÃÂÃÂºÃÂ.", flush=True)
+                            print("AUTH_STOP: osu! API access denied; следующий цикл повторит проверку.", flush=True)
                         break
                     for score in page:
                         discovery_stats["api_score_rows"] += 1
@@ -524,7 +524,7 @@ def main():
             "scores": [{"score_id": sid, "mode": mode, "source": source,
                         "user_id": uid, "legacy_score_id": legacy}
                        for sid, mode, source, uid, legacy in items],
-        }, indent=2) + "\\n", encoding="utf-8")
+        }, indent=2) + "\n", encoding="utf-8")
     persist_queue(candidates)
     print(f"QUEUE: stored={len(candidates)} newly_discovered={max(0, len(candidates)-len(queue_by_id))}", flush=True)
     print(json.dumps({
