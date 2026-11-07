@@ -102,7 +102,7 @@ jobs:
           LEARNING_RATE: ${{ inputs.learning_rate }}
           HIDDEN_UNITS: ${{ inputs.hidden_units }}
           INIT_MODEL: ${{ steps.checkpoint.outputs.path }}
-          TELEMETRY_URL: https://osu-ai-training-telemetry.anton4ik837.workers.dev/api/telemetry
+          TELEMETRY_URL: https://osu-ai-training-telemetry.anton4ik837.workers.dev/api/workflow
           TELEMETRY_INGEST_TOKEN: ${{ secrets.TELEMETRY_INGEST_TOKEN }}
         run: |
           set -euo pipefail
@@ -186,12 +186,15 @@ jobs:
           CANDIDATE="$RUN_DIR/replay-diagnostic-model.candidate.json"
           REPORT="$RUN_DIR/quality-gate-report.json"
           if [ -s models/replay-diagnostic-model.json ]; then
-            python training/compare_models.py --data-root . \
+            if ! python training/compare_models.py --data-root . \
               --incumbent models/replay-diagnostic-model.json \
               --candidate "$CANDIDATE" \
               --merged-output "$RUN_DIR/replay-diagnostic-model.merged.json" \
               --report-output "$REPORT" \
-              --min-relative-improvement 0.01
+              --min-relative-improvement 0.01; then
+              echo "Independent comparison could not finish; candidate remains archived and champion is untouched."
+              printf '{"quality_gate":"not_completed","promotion_allowed":false,"promotion_requires_user_approval":true,"champion_modified":false}\n' > "$REPORT"
+            fi
           else
             python - "$CANDIDATE" "$REPORT" <<'PY'
           import json,sys
@@ -272,7 +275,7 @@ jobs:
           import json,os,urllib.request
           data={"event":"failed","run_id":os.environ["RUN_ID"],"run_attempt":int(os.environ["RUN_ATTEMPT"]),
             "run_url":os.environ["RUN_URL"],"error":"GitHub Actions training workflow failed. See workflow logs."}
-          req=urllib.request.Request("https://osu-ai-training-telemetry.anton4ik837.workers.dev/api/telemetry",
+          req=urllib.request.Request("https://osu-ai-training-telemetry.anton4ik837.workers.dev/api/workflow",
             data=json.dumps(data).encode(),headers={"Authorization":"Bearer "+os.environ["TELEMETRY_INGEST_TOKEN"],
             "Content-Type":"application/json"},method="POST")
           try:
