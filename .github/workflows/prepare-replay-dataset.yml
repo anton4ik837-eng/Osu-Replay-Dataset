@@ -1,19 +1,10 @@
 name: Prepare replay training dataset
 
 on:
-  workflow_run:
-    workflows:
-      - Server-side opted-in replay collection
-    types:
-      - completed
-  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: write
-
-concurrency:
-  group: dataset-main-writer
-  cancel-in-progress: false
 
 jobs:
   prepare:
@@ -132,3 +123,4 @@ jobs:
         run: |
           echo "Replay preparation finished. This workflow only parses and exports dataset records."
           echo "Model training and checkpoint promotion are not invoked."
+
