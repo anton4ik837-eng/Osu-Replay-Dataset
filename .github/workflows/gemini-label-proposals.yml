@@ -1,28 +1,10 @@
 name: Gemini replay label proposals
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "tools/gemini_label_proposals.py"
-      - "tools/extract_skill_features.py"
-      - "tests/test_skill_feature_extraction.py"
-      - ".github/workflows/gemini-label-proposals.yml"
-  workflow_dispatch:
-    inputs:
-      batch_size:
-        description: "Maximum new replay proposals (5 recommended)"
-        required: true
-        type: choice
-        options: ["5", "10"]
-        default: "5"
+  workflow_call:
 
 permissions:
   contents: write
-
-concurrency:
-  group: dataset-main-writer
-  cancel-in-progress: false
 
 jobs:
   propose:
@@ -71,3 +53,4 @@ jobs:
           else
             echo "No new proposals were generated."
           fi
+
