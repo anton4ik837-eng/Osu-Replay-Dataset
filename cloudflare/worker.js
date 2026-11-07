@@ -695,41 +695,92 @@ async function deviceLocalTrainingEvent(request,env) {
   return json({ok:true,event,job_status:jobStatus});
 }
 
+
+async function githubTrainingWorkflowRuns(env) {
+  if (!env.GITHUB_ACTIONS_TOKEN) throw new Error("GITHUB_ACTIONS_TOKEN is not configured.");
+  const response = await fetch("https://api.github.com/repos/" + DATA_REPO + "/actions/workflows/" + TRAINING_WORKFLOW + "/runs?per_page=20", {
+    headers: { Authorization: "Bearer " + env.GITHUB_ACTIONS_TOKEN, Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "Osu-AI-Training-Control" }
+  });
+  if (!response.ok) throw new Error("GitHub training status query failed: HTTP " + response.status);
+  return (await response.json()).workflow_runs || [];
+}
+async function dispatchGithubTrainingWorkflow(env, config) {
+  const response = await fetch("https://api.github.com/repos/" + DATA_REPO + "/actions/workflows/" + TRAINING_WORKFLOW + "/dispatches", {
+    method: "POST", headers: { Authorization: "Bearer " + env.GITHUB_ACTIONS_TOKEN, Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json", "User-Agent": "Osu-AI-Training-Control" },
+    body: JSON.stringify({ ref: "main", inputs: {
+      training_mode: String(config.training_mode || "continue"), epochs: String(config.epochs || 300),
+      patience: String(config.patience == null ? 0 : config.patience), trials: String(config.trials || 2),
+      learning_rate: String(config.learning_rate || 0.00025), hidden_units: String(config.hidden_units || 256)
+    }})
+  });
+  if (response.status !== 204) throw new Error("GitHub dispatch failed: HTTP " + response.status + " " + (await response.text()).slice(0, 300));
+}
+async function adminGithubTrainingStatus(request, env) {
+  const auth = await requireAdmin(request, env); if (auth.error) return auth.error;
+  try {
+    const runs = await githubTrainingWorkflowRuns(env);
+    const active = runs.find(run => run.status === "queued" || run.status === "in_progress") || null;
+    return json({ ok: true, active: Boolean(active), active_run: active, latest_run: runs[0] || null, workflow: TRAINING_WORKFLOW });
+  } catch (error) { return json({ error: "Не удалось получить состояние GitHub Actions.", detail: String(error) }, 502); }
+}
+async function adminDispatchGithubTraining(request, env) {
+  const auth = await requireAdmin(request, env); if (auth.error) return auth.error;
+  let body; try { body = await request.json(); } catch { return json({ error: "Invalid JSON." }, 400); }
+  const mode = String(body.training_mode || "continue"), epochs = Number(body.epochs), patience = Number(body.patience);
+  const trials = Number(body.trials), lr = Number(body.learning_rate), hidden = Number(body.hidden_units);
+  if (!["continue", "fresh"].includes(mode) || !Number.isInteger(epochs) || epochs < 50 || epochs > 400 ||
+      !Number.isInteger(patience) || patience < 0 || patience > 50 || !Number.isInteger(trials) || trials < 1 || trials > 5 ||
+      !Number.isFinite(lr) || lr < 0.00001 || lr > 0.005 || ![32, 64, 128, 256, 512].includes(hidden))
+    return json({ error: "Параметры обучения вне допустимого диапазона." }, 400);
+  try {
+    const runs = await githubTrainingWorkflowRuns(env);
+    const active = runs.find(run => run.status === "queued" || run.status === "in_progress");
+    if (active) return json({ error: "Обучение уже запущено или ожидает GitHub runner.", run_id: active.id, status: active.status }, 409);
+    await dispatchGithubTrainingWorkflow(env, { training_mode: mode, epochs, patience, trials, learning_rate: lr, hidden_units: hidden });
+    return json({ ok: true, status: "queued", executor: "github-actions", workflow: TRAINING_WORKFLOW }, 202);
+  } catch (error) { return json({ error: "Не удалось запустить обучение.", detail: String(error) }, 502); }
+}
+async function adminCancelGithubTraining(request, env) {
+  const auth = await requireAdmin(request, env); if (auth.error) return auth.error;
+  try {
+    const runs = await githubTrainingWorkflowRuns(env);
+    const active = runs.find(run => run.status === "in_progress" || run.status === "queued");
+    if (!active) return json({ error: "Нет активного запуска обучения." }, 404);
+    const response = await fetch("https://api.github.com/repos/" + DATA_REPO + "/actions/runs/" + active.id + "/cancel", {
+      method: "POST", headers: { Authorization: "Bearer " + env.GITHUB_ACTIONS_TOKEN, Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "Osu-AI-Training-Control" }
+    });
+    if (response.status !== 202) return json({ error: "GitHub не принял команду остановки.", detail: "HTTP " + response.status }, 502);
+    return json({ ok: true, run_id: active.id, status: "cancel_requested" });
+  } catch (error) { return json({ error: "Не удалось остановить обучение.", detail: String(error) }, 502); }
+}
+
 async function runNightScheduler(env) {
-  if (!env.DB) return;
+  if (!env.DB || !env.GITHUB_ACTIONS_TOKEN) return;
   await ensureNightSchedule(env.DB);
-  await ensureLocalTrainingTables(env.DB);
-  const now=Date.now(), iso=new Date(now).toISOString();
-  const lock=await env.DB.prepare("UPDATE night_training_schedule SET lease_until=? WHERE id=1 AND lease_until<?")
-    .bind(now+50000,now).run();
+  const now = Date.now(), iso = new Date(now).toISOString();
+  const lock = await env.DB.prepare("UPDATE night_training_schedule SET lease_until=? WHERE id=1 AND lease_until<?")
+    .bind(now + 50000, now).run();
   if (!lock.meta?.changes) return;
   try {
-    const cfg=await getNightSchedule(env.DB);
+    const cfg = await getNightSchedule(env.DB);
     if (!cfg.enabled) return;
-    const local=localClockParts(new Date(now),cfg.timezone);
-    if (!inWindow(local.clock,cfg.start_time,cfg.end_time)) return;
-    const windowDate=cfg.start_time<cfg.end_time||local.clock>=cfg.start_time?local.date:
-      localClockParts(new Date(now-86400000),cfg.timezone).date;
-    // Queue the scheduled run even if the tablet is temporarily offline.
-    // The local daemon will claim it on its next poll; never silently skip a night window
-    // because a 45-second heartbeat happened to be missed.
-    const active=await env.DB.prepare("SELECT run_id FROM local_training_jobs WHERE status IN ('queued','running') LIMIT 1").first();
-    if (active) return;
-    const latest=await env.DB.prepare("SELECT run_id,status FROM local_training_jobs ORDER BY created_at DESC LIMIT 1").first();
-    if (latest && !["completed","failed","stopped"].includes(latest.status)) return;
-    if (latest && ["failed","stopped"].includes(latest.status)) {
-      if (cfg.last_window_date===windowDate) return;
-    }
-    if (latest && latest.status==="completed" && cfg.last_run_id!==latest.run_id) {
-      await env.DB.prepare("UPDATE night_training_schedule SET last_run_id=?,updated_at=? WHERE id=1")
-        .bind(latest.run_id,iso).run();
-      return;
-    }
-    if (!latest || cfg.last_window_date!==windowDate || cfg.last_run_id===latest.run_id) {
-      await queueLocalTrainingJob(env.DB,{training_mode:"continue",epochs:cfg.night_epochs,patience:cfg.night_patience,trials:cfg.night_trials,learning_rate:cfg.night_learning_rate,hidden_units:cfg.night_hidden_units||64},"nightly");
-      await env.DB.prepare("UPDATE night_training_schedule SET last_window_date=?,last_dispatch_at=?,last_run_id=NULL,updated_at=? WHERE id=1")
-        .bind(windowDate,iso,iso).run();
-    }
+    const local = localClockParts(new Date(now), cfg.timezone);
+    if (!inWindow(local.clock, cfg.start_time, cfg.end_time)) return;
+    const windowDate = cfg.start_time < cfg.end_time || local.clock >= cfg.start_time ? local.date :
+      localClockParts(new Date(now - 86400000), cfg.timezone).date;
+    if (cfg.last_window_date === windowDate) return;
+    const runs = await githubTrainingWorkflowRuns(env);
+    if (runs.some(run => run.status === "queued" || run.status === "in_progress")) return;
+    await dispatchGithubTrainingWorkflow(env, {
+      training_mode: "continue", epochs: cfg.night_epochs, patience: cfg.night_patience,
+      trials: cfg.night_trials, learning_rate: cfg.night_learning_rate,
+      hidden_units: cfg.night_hidden_units || 256
+    });
+    await env.DB.prepare("UPDATE night_training_schedule SET last_window_date=?,last_dispatch_at=?,last_run_id=NULL,updated_at=? WHERE id=1")
+      .bind(windowDate, iso, iso).run();
   } finally {
     await env.DB.prepare("UPDATE night_training_schedule SET lease_until=0 WHERE id=1").run();
   }
@@ -770,8 +821,12 @@ export default {
       return deviceLocalTrainingStop(request,env);
     if (request.method === "POST" && url.pathname === "/api/device/local-training/event")
       return deviceLocalTrainingEvent(request,env);
+    if (request.method === "GET" && url.pathname === "/api/admin/training/status")
+      return adminGithubTrainingStatus(request,env);
     if (request.method === "POST" && url.pathname === "/api/admin/training/dispatch")
-      return json({error:"GitHub Actions training dispatch is disabled. Use local tablet training."},410);
+      return adminDispatchGithubTraining(request,env);
+    if (request.method === "POST" && url.pathname === "/api/admin/training/cancel")
+      return adminCancelGithubTraining(request,env);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/health")) {
       return json({ ok: true, service: "osu-ai-training-telemetry", database_bound: Boolean(env.DB),
