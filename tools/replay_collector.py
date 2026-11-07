@@ -67,8 +67,8 @@ def request(url, token=None, data=None, binary=False, api_version=None):
                 wait = max(1.0, wait)
                 rate_limit_attempt += 1
                 print(
-                    f"RATE_LIMIT_WAIT: osu! HTTP 429; Ð¿Ð°ÑÐ·Ð° {wait:.0f} ÑÐµÐº. "
-                    f"(Ð¿Ð¾Ð²ÑÐ¾Ñ â{rate_limit_attempt})",
+                    f"RATE_LIMIT_WAIT: osu! HTTP 429; ÃÂ¿ÃÂ°ÃÂÃÂ·ÃÂ° {wait:.0f} ÃÂÃÂµÃÂº. "
+                    f"(ÃÂ¿ÃÂ¾ÃÂ²ÃÂÃÂ¾ÃÂ Ã¢ÂÂ{rate_limit_attempt})",
                     flush=True,
                 )
                 time.sleep(wait)
@@ -377,6 +377,11 @@ def main():
                 and rel.suffix.lower() == ".osr" and rel.is_file()):
             manifest_seen_scores.add(sid)
 
+    # Only repository blacklist and valid local manifest entries are authoritative
+    # processed records. State-only IDs are retried; content hashes below prevent
+    # duplicate files if a replay was downloaded locally before an interrupted publish.
+    state_only_seen_scores = state_seen_scores - repository_blacklist - manifest_seen_scores
+    seen_scores = repository_blacklist | manifest_seen_scores
     # Load durable candidates, retaining only scores covered by current consent.
     queue_data = {"schema_version": 1, "scores": []}
     if args.queue_file.exists():
@@ -395,11 +400,6 @@ def main():
     download_queue = list(queue_by_id.values())[:args.queue_target]
     print(f"QUEUE: loaded={len(download_queue)} target={args.queue_target} refill_below={args.queue_refill_threshold}", flush=True)
 
-    # Only repository blacklist and valid local manifest entries are authoritative
-    # processed records. State-only IDs are retried; content hashes below prevent
-    # duplicate files if a replay was downloaded locally before an interrupted publish.
-    state_only_seen_scores = state_seen_scores - repository_blacklist - manifest_seen_scores
-    seen_scores = repository_blacklist | manifest_seen_scores
     print(
         f"STAGE: state-only score IDs eligible for safe recheck={len(state_only_seen_scores)}",
         flush=True,
@@ -469,7 +469,7 @@ def main():
                         print(f"API_ERROR user_id={player['user_id']} mode={mode} type={score_type} HTTP={exc.code}", flush=True)
                         errors += 1
                         if exc.code in (401, 403):
-                            print("AUTH_STOP: osu! API access denied; ÑÐ»ÐµÐ´ÑÑÑÐ¸Ð¹ ÑÐ¸ÐºÐ» Ð¿Ð¾Ð²ÑÐ¾ÑÐ¸Ñ Ð¿ÑÐ¾Ð²ÐµÑÐºÑ.", flush=True)
+                            print("AUTH_STOP: osu! API access denied; ÃÂÃÂ»ÃÂµÃÂ´ÃÂÃÂÃÂÃÂ¸ÃÂ¹ ÃÂÃÂ¸ÃÂºÃÂ» ÃÂ¿ÃÂ¾ÃÂ²ÃÂÃÂ¾ÃÂÃÂ¸ÃÂ ÃÂ¿ÃÂÃÂ¾ÃÂ²ÃÂµÃÂÃÂºÃÂ.", flush=True)
                         break
                     for score in page:
                         discovery_stats["api_score_rows"] += 1
