@@ -1,25 +1,10 @@
 name: Replay beatmap recheck
 
 on:
-  workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - "replays/**"
-      - "tools/extract_replay_events.mjs"
-      - "tools/join_replay_beatmaps.py"
-      - "tools/analyze_replay_map_matches.py"
-      - ".github/workflows/beatmap-recheck.yml"
-  schedule:
-    # Retry unresolved replay-to-beatmap MD5 matches twice per hour.
-    - cron: "*/30 * * * *"
+  workflow_call:
 
 permissions:
   contents: write
-
-concurrency:
-  group: dataset-main-writer
-  cancel-in-progress: false
 
 jobs:
   recheck:
@@ -70,3 +55,4 @@ jobs:
           else
             echo "No new exact beatmap matches."
           fi
+
