@@ -246,7 +246,10 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add models/replay-diagnostic-last-trained.json models/checkpoints/run-${GITHUB_RUN_ID}-attempt-${GITHUB_RUN_ATTEMPT}
+          git add models/checkpoints/run-${GITHUB_RUN_ID}-attempt-${GITHUB_RUN_ATTEMPT}
+          if [ -f models/replay-diagnostic-last-trained.json ]; then
+            git add models/replay-diagnostic-last-trained.json
+          fi
           git diff --cached --check
           if git diff --cached --quiet; then
             echo "No checkpoint changes to publish."
