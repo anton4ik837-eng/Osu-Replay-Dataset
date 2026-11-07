@@ -246,7 +246,8 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add models/checkpoints/run-${GITHUB_RUN_ID}-attempt-${GITHUB_RUN_ATTEMPT}
+          RUN_DIR="models/checkpoints/run-${GITHUB_RUN_ID}-attempt-${GITHUB_RUN_ATTEMPT}"
+          git add "$RUN_DIR/replay-diagnostic-model.candidate.json" "$RUN_DIR/quality-gate-report.json" "$RUN_DIR/manifest.json" "$RUN_DIR/warm-start-eligible.txt"
           if [ -f models/replay-diagnostic-last-trained.json ]; then
             git add models/replay-diagnostic-last-trained.json
           fi
