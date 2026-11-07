@@ -67,8 +67,8 @@ def request(url, token=None, data=None, binary=False, api_version=None):
                 wait = max(1.0, wait)
                 rate_limit_attempt += 1
                 print(
-                    f"RATE_LIMIT_WAIT: osu! HTTP 429; пауза {wait:.0f} сек. "
-                    f"(повтор №{rate_limit_attempt})",
+                    f"RATE_LIMIT_WAIT: osu! HTTP 429; Ð¿Ð°ÑÐ·Ð° {wait:.0f} ÑÐµÐº. "
+                    f"(Ð¿Ð¾Ð²ÑÐ¾Ñ â{rate_limit_attempt})",
                     flush=True,
                 )
                 time.sleep(wait)
@@ -258,13 +258,18 @@ def main():
                     help="actually download replay files; otherwise discovery-only")
     ap.add_argument("--target-new", type=int, default=30,
                     help="stop after saving this many new unique replays")
+    ap.add_argument("--queue-file", type=Path, default=Path("metadata/replay_download_queue.json"))
+    ap.add_argument("--queue-target", type=int, default=120)
+    ap.add_argument("--queue-refill-threshold", type=int, default=30)
     args = ap.parse_args()
 
     if not args.files_url and args.consent_url.endswith("/api/internal/replay-consents"):
         args.files_url = args.consent_url[:-len("/api/internal/replay-consents")] + "/api/internal/replay-files"
 
-    if not 1 <= args.limit <= 100 or args.target_new < 1:
-        raise SystemExit("Require 1<=limit<=100 and target-new>=1")
+    if (not 1 <= args.limit <= 100 or args.target_new < 1
+            or args.queue_target < 1 or args.queue_refill_threshold < 0
+            or args.queue_refill_threshold > args.queue_target):
+        raise SystemExit("Invalid collector or queue limits")
     if args.files_url and not args.consent_token:
         raise SystemExit("Set REPLAY_CONSENT_TOKEN when REPLAY_FILES_URL is configured.")
     print("STAGE: fetching consent registry", flush=True)
@@ -372,6 +377,24 @@ def main():
                 and rel.suffix.lower() == ".osr" and rel.is_file()):
             manifest_seen_scores.add(sid)
 
+    # Load durable candidates, retaining only scores covered by current consent.
+    queue_data = {"schema_version": 1, "scores": []}
+    if args.queue_file.exists():
+        try:
+            queue_data = json.loads(args.queue_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            raise SystemExit("Replay download queue is invalid; refusing collection.")
+    queue_by_id = {}
+    for item in queue_data.get("scores", []):
+        sid = str(item.get("score_id", ""))
+        uid, mode = item.get("user_id"), item.get("mode")
+        if (sid and isinstance(uid, int) and uid in active_ids and mode in MODES
+                and sid not in seen_scores and unavailable_until.get(sid, 0) <= int(time.time())):
+            queue_by_id[sid] = (sid, mode, str(item.get("source", "queued")), uid,
+                                str(item.get("legacy_score_id") or ""))
+    download_queue = list(queue_by_id.values())[:args.queue_target]
+    print(f"QUEUE: loaded={len(download_queue)} target={args.queue_target} refill_below={args.queue_refill_threshold}", flush=True)
+
     # Only repository blacklist and valid local manifest entries are authoritative
     # processed records. State-only IDs are retried; content hashes below prevent
     # duplicate files if a replay was downloaded locally before an interrupted publish.
@@ -421,7 +444,12 @@ def main():
     }
     total_queries = sum(len(player["modes"]) * len(args.types) for player in players)
     query_number = 0
-    for player in players:
+    should_refill = len(download_queue) < args.queue_refill_threshold
+    if should_refill:
+        print(f"QUEUE_REFILL: current={len(download_queue)} threshold={args.queue_refill_threshold}", flush=True)
+    else:
+        print(f"QUEUE_READY: skipping osu! discovery; {len(download_queue)} score(s) buffered", flush=True)
+    for player in (players if should_refill else []):
         for mode in player["modes"]:
             for score_type in args.types:
                 query_number += 1
@@ -441,7 +469,7 @@ def main():
                         print(f"API_ERROR user_id={player['user_id']} mode={mode} type={score_type} HTTP={exc.code}", flush=True)
                         errors += 1
                         if exc.code in (401, 403):
-                            print("AUTH_STOP: osu! API access denied; следующий цикл повторит проверку.", flush=True)
+                            print("AUTH_STOP: osu! API access denied; ÑÐ»ÐµÐ´ÑÑÑÐ¸Ð¹ ÑÐ¸ÐºÐ» Ð¿Ð¾Ð²ÑÐ¾ÑÐ¸Ñ Ð¿ÑÐ¾Ð²ÐµÑÐºÑ.", flush=True)
                         break
                     for score in page:
                         discovery_stats["api_score_rows"] += 1
@@ -484,10 +512,21 @@ def main():
 
     print(f"STAGE: discovery complete raw_candidates={len(candidates)}", flush=True)
     print("DISCOVERY_FILTER_STATS " + json.dumps(discovery_stats, sort_keys=True), flush=True)
-    unique = {}
+    unique = {item[0]: item for item in download_queue}
     for item in candidates:
-        unique[item[0]] = item
-    candidates = list(unique.values())
+        if item[0] not in seen_scores:
+            unique.setdefault(item[0], item)
+    candidates = list(unique.values())[:args.queue_target]
+    args.queue_file.parent.mkdir(parents=True, exist_ok=True)
+    def persist_queue(items):
+        args.queue_file.write_text(json.dumps({
+            "schema_version": 1, "target_size": args.queue_target,
+            "scores": [{"score_id": sid, "mode": mode, "source": source,
+                        "user_id": uid, "legacy_score_id": legacy}
+                       for sid, mode, source, uid, legacy in items],
+        }, indent=2) + "\\n", encoding="utf-8")
+    persist_queue(candidates)
+    print(f"QUEUE: stored={len(candidates)} newly_discovered={max(0, len(candidates)-len(queue_by_id))}", flush=True)
     print(json.dumps({
         "consented_players": len(players), "candidate_scores": len(candidates),
         "download_mode": args.download, "target_new": args.target_new,
@@ -512,9 +551,11 @@ def main():
             encoding="utf-8",
         )
         temp_path.replace(args.manifest_file)
-    for sid, mode, source, user_id, legacy_sid in candidates:
+    queue_remaining = []
+    for candidate_index, (sid, mode, source, user_id, legacy_sid) in enumerate(candidates):
         if downloaded >= args.target_new:
             print(f"TARGET_REACHED: new_replays={downloaded} target={args.target_new}", flush=True)
+            queue_remaining.extend(candidates[candidate_index:])
             break
         folder, prefix, mode_byte = MODES[mode]
         try:
@@ -584,6 +625,7 @@ def main():
                 print(f"REPLAY_404 score={sid} mode={mode} response={' '.join(detail.split())[:300]}", flush=True)
             else:
                 failures += 1
+                queue_remaining.append((sid, mode, source, user_id, legacy_sid))
                 print(f"DOWNLOAD_ERROR score={sid} HTTP={exc.code}")
                 if exc.code == 429:
                     # request() normally retries 429 internally; keep this
@@ -591,10 +633,13 @@ def main():
                     print("RATE_LIMIT_DEFER: score will be retried on the next pass.", flush=True)
         except (OSError, ValueError) as exc:
             failures += 1
+            queue_remaining.append((sid, mode, source, user_id, legacy_sid))
             print(f"DOWNLOAD_ERROR score={sid} reason={exc}")
         time.sleep(max(0.5, args.delay))
 
     args.manifest_file.parent.mkdir(parents=True, exist_ok=True)
+    persist_queue(queue_remaining)
+    print(f"QUEUE: remaining={len(queue_remaining)} after this run", flush=True)
     args.manifest_file.write_text(json.dumps({"schema_version": 1, "files": manifest}, indent=2) + "\n", encoding="utf-8")
     save_state()
     # Publish every locally saved replay owned by this collector and still
