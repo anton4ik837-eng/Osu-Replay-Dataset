@@ -42,4 +42,18 @@ jobs:
           git add models/coach-video-model.json
           git diff --cached --check
           git commit -m "Train coach-video replay model"
-          git push origin main
+          pushed=false
+          for attempt in 1 2 3; do
+            git fetch origin main
+            git rebase origin/main
+            if git push origin HEAD:main; then
+              pushed=true
+              break
+            fi
+            echo "Model publish attempt $attempt raced with another update; retrying."
+            sleep 3
+          done
+          if [ "$pushed" != "true" ]; then
+            echo "Unable to publish coach-video model after 3 attempts."
+            exit 1
+          fi
