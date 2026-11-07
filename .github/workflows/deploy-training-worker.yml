@@ -2,12 +2,6 @@ name: Deploy training telemetry Worker
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - "cloudflare/worker.js"
-      - "wrangler.toml"
-      - ".github/workflows/deploy-training-worker.yml"
 
 permissions:
   contents: read
