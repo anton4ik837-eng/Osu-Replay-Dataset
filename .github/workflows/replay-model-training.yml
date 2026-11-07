@@ -134,7 +134,9 @@ jobs:
                   if telemetry_name.exists():
                       with telemetry_name.open(encoding="utf-8") as stream:
                           stream.seek(offset)
-                          for line in stream:
+                          while True:
+                              line = stream.readline()
+                              if not line: break
                               offset = stream.tell()
                               try: event=json.loads(line)
                               except Exception: continue
