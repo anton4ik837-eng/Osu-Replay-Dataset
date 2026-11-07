@@ -1,22 +1,10 @@
 name: Server-side opted-in replay collection
 
 on:
-  schedule:
-    - cron: "*/30 * * * *"
-  workflow_dispatch:
-    inputs:
-      dry_run:
-        description: "Only discover eligible scores; do not download"
-        type: boolean
-        required: true
-        default: false
+  workflow_call:
 
 permissions:
   contents: write
-
-concurrency:
-  group: dataset-main-writer
-  cancel-in-progress: false
 
 jobs:
   collect:
@@ -181,3 +169,4 @@ jobs:
           if not pushed:
               raise SystemExit("Replay registration succeeded but pending-queue cleanup push failed.")
           PY
+
