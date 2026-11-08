@@ -491,6 +491,7 @@ async function dispatchReplayCollector(env) {
   });
   if(response.status!==204) throw new Error("Replay collector dispatch failed: HTTP "+response.status+" "+(await response.text()).slice(0,300));
 }
+// Automatic collector schedule: six-hour UTC windows.
 async function runReplayCollectorScheduler(env) {
   if (!env.DB || !env.GITHUB_ACTIONS_TOKEN) return;
   await ensureCollectorSchedule(env.DB);
