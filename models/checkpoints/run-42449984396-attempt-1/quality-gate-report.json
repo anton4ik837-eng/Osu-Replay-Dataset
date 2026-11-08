@@ -1,0 +1,71 @@
+{
+  "quality_gate": "passed",
+  "incumbent_version": "0.1.2",
+  "candidate_version": "0.3.0",
+  "min_relative_improvement_percent": 1.0,
+  "player_disjoint": false,
+  "split_grouping": "replay",
+  "dataset": {
+    "matched_replays": 582,
+    "segments": 7948,
+    "skipped": 0,
+    "standard_segments": 3725,
+    "mania_segments": 4223
+  },
+  "paired_test_segments": 2861,
+  "compared_heads": {
+    "timing_abs_median_ms": {
+      "kind": "incumbent_comparison",
+      "test_segments": 2858,
+      "incumbent_mae": 4.645852,
+      "candidate_mae": 4.636764,
+      "required_max_mae": 4.599393,
+      "relative_improvement_percent": 0.1956,
+      "accepted": false
+    },
+    "timing_offset_std_ms": {
+      "kind": "incumbent_comparison",
+      "test_segments": 2858,
+      "incumbent_mae": 6.706881,
+      "candidate_mae": 6.557005,
+      "required_max_mae": 6.639813,
+      "relative_improvement_percent": 2.2347,
+      "accepted": true
+    },
+    "early_ratio": {
+      "kind": "new_head_baseline",
+      "test_segments": 2858,
+      "candidate_mae": 0.145647,
+      "baseline_mae": 0.142056,
+      "required_max_mae": 0.140635,
+      "relative_improvement_percent": -2.5279,
+      "accepted": false
+    },
+    "aim_error_radius_ratio": {
+      "kind": "new_head_baseline",
+      "test_segments": 1300,
+      "candidate_mae": 0.121771,
+      "baseline_mae": 0.125301,
+      "required_max_mae": 0.124048,
+      "relative_improvement_percent": 2.8175,
+      "accepted": true
+    }
+  },
+  "accepted_candidate_heads": [
+    "timing_offset_std_ms",
+    "aim_error_radius_ratio"
+  ],
+  "preserved_incumbent_heads": [
+    "hold_release_abs_median_ms",
+    "timing_abs_median_ms"
+  ],
+  "promotion_allowed": true,
+  "composite_heads": {
+    "hold_release_abs_median_ms": "incumbent",
+    "timing_offset_std_ms": "candidate",
+    "timing_abs_median_ms": "incumbent",
+    "aim_error_radius_ratio": "candidate"
+  },
+  "promotion_requires_user_approval": true,
+  "champion_modified": false
+}

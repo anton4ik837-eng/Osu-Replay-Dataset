@@ -1,0 +1,9 @@
+{
+  "run_id": "42449984396",
+  "run_attempt": 1,
+  "executor": "github-actions",
+  "candidate": "models/checkpoints/run-42449984396-attempt-1/replay-diagnostic-model.candidate.json",
+  "warm_start_updated": true,
+  "champion_modified": false,
+  "promotion_requires_user_approval": true
+}
