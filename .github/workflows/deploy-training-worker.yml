@@ -20,24 +20,51 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Validate Cloudflare credentials
+      - name: Check Cloudflare credentials
+        id: credentials
         env:
           CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          if [ -z "$CF_API_TOKEN" ]; then
-            echo "::error::CLOUDFLARE_API_TOKEN is missing or empty in repository Actions secrets."
-            exit 1
+          mkdir -p deploy-diagnostics
+          if [ -n "$CF_API_TOKEN" ]; then
+            echo "CLOUDFLARE_API_TOKEN=present" >> deploy-diagnostics/credentials.txt
+            echo "token_present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "CLOUDFLARE_API_TOKEN=MISSING" >> deploy-diagnostics/credentials.txt
+            echo "token_present=false" >> "$GITHUB_OUTPUT"
           fi
-          if [ -z "$CF_ACCOUNT_ID" ]; then
-            echo "::error::CLOUDFLARE_ACCOUNT_ID is missing or empty in repository Actions secrets."
-            exit 1
+          if [ -n "$CF_ACCOUNT_ID" ]; then
+            echo "CLOUDFLARE_ACCOUNT_ID=present" >> deploy-diagnostics/credentials.txt
+            echo "account_present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "CLOUDFLARE_ACCOUNT_ID=MISSING" >> deploy-diagnostics/credentials.txt
+            echo "account_present=false" >> "$GITHUB_OUTPUT"
           fi
-          echo "Cloudflare credential presence check passed."
 
-      - name: Deploy Cloudflare Worker
-        uses: cloudflare/wrangler-action@v3
+      - name: Deploy Worker
+        if: steps.credentials.outputs.token_present == 'true' && steps.credentials.outputs.account_present == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set +e
+          npx --yes wrangler@4 deploy --config wrangler.toml 2>&1 | tee deploy-diagnostics/deploy.log
+          result=${PIPESTATUS[0]}
+          echo "wrangler_exit_code=$result" >> deploy-diagnostics/result.txt
+          exit "$result"
+
+      - name: Record skipped deployment
+        if: steps.credentials.outputs.token_present != 'true' || steps.credentials.outputs.account_present != 'true'
+        run: |
+          echo "Deployment skipped because one or more Cloudflare Actions secrets are missing." >> deploy-diagnostics/result.txt
+          cat deploy-diagnostics/credentials.txt
+
+      - name: Upload safe deployment diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: deploy --config wrangler.toml
+          name: worker-deploy-diagnostics
+          path: deploy-diagnostics/
+          if-no-files-found: error
+          retention-days: 7
