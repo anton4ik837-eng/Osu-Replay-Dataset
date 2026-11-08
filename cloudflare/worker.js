@@ -492,8 +492,6 @@ async function dispatchReplayCollector(env) {
   if(response.status!==204) throw new Error("Replay collector dispatch failed: HTTP "+response.status+" "+(await response.text()).slice(0,300));
 }
 async function runReplayCollectorScheduler(env) {
-  // Automatic replay collection is paused to preserve GitHub Actions minutes.
-  return;
   if (!env.DB || !env.GITHUB_ACTIONS_TOKEN) return;
   await ensureCollectorSchedule(env.DB);
   const now=Date.now(), iso=new Date(now).toISOString();
@@ -501,20 +499,16 @@ async function runReplayCollectorScheduler(env) {
     .bind(now+50000,now).run();
   if (!lock.meta?.changes) return;
   try {
-    const d=new Date(now), minute=d.getUTCMinutes();
-    const slotMinute=minute>=47?47:minute>=17?17:47;
-    const slotDate=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate(),d.getUTCHours(),slotMinute));
-    if (slotMinute===47 && minute<17) slotDate.setUTCHours(slotDate.getUTCHours()-1);
-    const slot=slotDate.toISOString().slice(0,16);
+    // One collection window every six hours (UTC): 00:00, 06:00, 12:00, 18:00.
+    // The first scheduled tick after deployment may start the current window.
+    const d=new Date(now);
+    d.setUTCHours(Math.floor(d.getUTCHours()/6)*6,0,0,0);
+    const slot=d.toISOString().slice(0,16);
     const state=await env.DB.prepare("SELECT last_slot FROM replay_collector_schedule WHERE id=1").first();
     if (state?.last_slot===slot) return;
     const runs=await githubCollectorWorkflowRuns(env);
     const active=runs.find(run=>run.status==="queued"||run.status==="in_progress");
-    if (active) {
-      await env.DB.prepare("UPDATE replay_collector_schedule SET last_slot=?,updated_at=? WHERE id=1")
-        .bind(slot,iso).run();
-      return;
-    }
+    if (active) return;
     await dispatchReplayCollector(env);
     await env.DB.prepare("UPDATE replay_collector_schedule SET last_slot=?,last_dispatch_at=?,updated_at=? WHERE id=1")
       .bind(slot,iso,iso).run();
