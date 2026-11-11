@@ -1,4 +1,9 @@
 {
   "schema_version": 1,
-  "files": []
+  "files": [
+    {
+      "user_id": 34437510,
+      "path": "replays/mania/mania_5ee64bf6cd964b529242c27038840521.osr"
+    }
+  ]
 }
