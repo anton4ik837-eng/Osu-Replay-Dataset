@@ -1,0 +1,55 @@
+{
+  "quality_gate": "rejected",
+  "incumbent_version": "0.1.2",
+  "candidate_version": "0.3.0",
+  "min_relative_improvement_percent": 1.0,
+  "player_disjoint": false,
+  "split_grouping": "replay",
+  "dataset": {
+    "matched_replays": 678,
+    "segments": 9667,
+    "skipped": 0,
+    "standard_segments": 3764,
+    "mania_segments": 5903
+  },
+  "paired_test_segments": 3497,
+  "compared_heads": {
+    "timing_abs_median_ms": {
+      "kind": "incumbent_comparison",
+      "test_segments": 3496,
+      "incumbent_mae": 5.744943,
+      "candidate_mae": 6.267819,
+      "required_max_mae": 5.687494,
+      "relative_improvement_percent": -9.1015,
+      "accepted": false
+    },
+    "timing_offset_std_ms": {
+      "kind": "incumbent_comparison",
+      "test_segments": 3496,
+      "incumbent_mae": 7.242404,
+      "candidate_mae": 8.103362,
+      "required_max_mae": 7.16998,
+      "relative_improvement_percent": -11.8877,
+      "accepted": false
+    },
+    "stream_timing_offset_std_ms": {
+      "kind": "new_head_baseline",
+      "test_segments": 3195,
+      "candidate_mae": 11.372452,
+      "baseline_mae": 10.102276,
+      "required_max_mae": 10.001253,
+      "relative_improvement_percent": -12.5732,
+      "accepted": false
+    }
+  },
+  "accepted_candidate_heads": [],
+  "preserved_incumbent_heads": [
+    "hold_release_abs_median_ms",
+    "timing_abs_median_ms",
+    "timing_offset_std_ms"
+  ],
+  "promotion_allowed": false,
+  "reason": "No candidate head improved its incumbent or held-out median baseline.",
+  "promotion_requires_user_approval": true,
+  "champion_modified": false
+}
