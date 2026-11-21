@@ -1,4 +1,53 @@
 {
   "schema_version": 1,
-  "files": []
+  "files": [
+    {
+      "user_id": 39564325,
+      "path": "replays/mania/mania_12dcd3469fb9b4ee8fc1c505e5983cf0.osr"
+    },
+    {
+      "user_id": 39564325,
+      "path": "replays/mania/mania_70d37d6967738add0c3f3c2c38a609da.osr"
+    },
+    {
+      "user_id": 39564325,
+      "path": "replays/mania/mania_7cf6ca3a38f9bb7398f93e3309755788.osr"
+    },
+    {
+      "user_id": 39564325,
+      "path": "replays/mania/mania_854d14dbd03cdc2ed94fa67a10ea1a83.osr"
+    },
+    {
+      "user_id": 39564325,
+      "path": "replays/mania/mania_9c1afb85417154741cedf7fb544651c2.osr"
+    },
+    {
+      "user_id": 39564325,
+      "path": "replays/mania/mania_aa71f45c3249648f2a7806c6e48dbb7e.osr"
+    },
+    {
+      "user_id": 39564325,
+      "path": "replays/mania/mania_abfb78fdce30e9d2d3774f433b4739ec.osr"
+    },
+    {
+      "user_id": 39564325,
+      "path": "replays/mania/mania_cb3a954543cd80d134d7baf4dc446bd5.osr"
+    },
+    {
+      "user_id": 39564325,
+      "path": "replays/mania/mania_d8848e6ca7ab19d78e4e70bc45003a3d.osr"
+    },
+    {
+      "user_id": 39564325,
+      "path": "replays/mania/mania_dd874407629233d87f02e5385d6c44ec.osr"
+    },
+    {
+      "user_id": 39564325,
+      "path": "replays/mania/mania_e0c7087f6b1ac5abd529619173e18926.osr"
+    },
+    {
+      "user_id": 39564325,
+      "path": "replays/mania/mania_f1436b8dbdec89336bd6b63aaaa0cf58.osr"
+    }
+  ]
 }
