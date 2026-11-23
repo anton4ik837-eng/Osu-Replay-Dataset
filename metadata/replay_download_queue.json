@@ -1,5 +1,48 @@
 {
   "schema_version": 1,
   "target_size": 120,
-  "scores": []
+  "scores": [
+    {
+      "score_id": "7945523430",
+      "mode": "mania",
+      "source": "best",
+      "user_id": 39564325,
+      "legacy_score_id": ""
+    },
+    {
+      "score_id": "7945569194",
+      "mode": "mania",
+      "source": "best",
+      "user_id": 39564325,
+      "legacy_score_id": ""
+    },
+    {
+      "score_id": "7945504455",
+      "mode": "mania",
+      "source": "best",
+      "user_id": 39564325,
+      "legacy_score_id": ""
+    },
+    {
+      "score_id": "7945538809",
+      "mode": "mania",
+      "source": "best",
+      "user_id": 39564325,
+      "legacy_score_id": ""
+    },
+    {
+      "score_id": "7945554787",
+      "mode": "mania",
+      "source": "recent",
+      "user_id": 39564325,
+      "legacy_score_id": ""
+    },
+    {
+      "score_id": "7945514337",
+      "mode": "mania",
+      "source": "recent",
+      "user_id": 39564325,
+      "legacy_score_id": ""
+    }
+  ]
 }
