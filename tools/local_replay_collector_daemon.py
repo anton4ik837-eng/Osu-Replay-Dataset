@@ -17,6 +17,22 @@ import time
 import uuid
 from pathlib import Path
 
+
+def read_json(path):
+    path = Path(path)
+    try:
+        from compact_io import read_json as _read_json
+        return _read_json(path)
+    except Exception:
+        training = Path(__file__).resolve().parents[1] / "training"
+        if str(training) not in sys.path:
+            sys.path.insert(0, str(training))
+        try:
+            from compact_io import read_json as _read_json
+            return _read_json(path)
+        except Exception:
+            return json.loads(path.read_text(encoding="utf-8"))
+
 ROOT = Path(__file__).resolve().parents[1]
 COLLECTOR = ROOT / "tools" / "replay_collector.py"
 CONFIG_PATH = Path.home() / ".config" / "osu-replay-collector" / "credentials.json"
@@ -55,7 +71,7 @@ def save_config() -> None:
 
 def load_config() -> dict[str, str]:
     try:
-        data = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        data = read_json(CONFIG_PATH)
     except FileNotFoundError:
         raise SystemExit("Сначала настрой секреты: python tools/local_replay_collector_daemon.py --configure")
     except (OSError, json.JSONDecodeError):
@@ -70,7 +86,7 @@ def load_config() -> dict[str, str]:
 def active_consent_ids() -> set[int]:
     consent_path = ROOT / "metadata" / "consented_players.local.json"
     try:
-        data = json.loads(consent_path.read_text(encoding="utf-8"))
+        data = read_json(consent_path)
     except (OSError, json.JSONDecodeError):
         raise RuntimeError("Не удалось прочитать актуальный реестр согласий; файлы не удалялись.")
     active = set()
@@ -92,10 +108,10 @@ def reconcile_consent_and_ownership() -> None:
     state_path = STATE_DIR / "collector-state.json"
     index = {"schema_version": 1, "files": []}
     if index_path.exists():
-        index = json.loads(index_path.read_text(encoding="utf-8"))
+        index = read_json(index_path)
     by_path = {item["path"]: item for item in index.get("files", [])}
     if manifest_path.exists():
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest = read_json(manifest_path)
         for item in manifest.get("files", []):
             path = str(item.get("path", ""))
             uid = item.get("user_id")
@@ -130,7 +146,7 @@ def reconcile_consent_and_ownership() -> None:
             raise RuntimeError("В ownership index обнаружен путь вне replays/; удаление остановлено.")
 
     if state_path.exists() and (removed_hashes or removed_scores):
-        state = json.loads(state_path.read_text(encoding="utf-8"))
+        state = read_json(state_path)
         state["sha256"] = [x for x in state.get("sha256", []) if x not in removed_hashes]
         state["seen_score_ids"] = [x for x in state.get("seen_score_ids", []) if x not in removed_scores]
         state_path.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
@@ -238,7 +254,7 @@ def sync_remote_main_for_dedup() -> None:
     index_path = STATE_DIR / "file-owners.json"
     owned_paths = set()
     if index_path.exists():
-        index = json.loads(index_path.read_text(encoding="utf-8"))
+        index = read_json(index_path)
         owned_paths = {str(item.get("path", "")) for item in index.get("files", [])}
     status = git_run("status", "--porcelain", "--untracked-files=all").stdout.decode().splitlines()
     rejected = unexpected_git_status_entries(status, owned_paths)
@@ -289,7 +305,7 @@ def publish_owned_replays() -> int:
         return 0
 
     active = active_consent_ids()
-    index = json.loads(index_path.read_text(encoding="utf-8"))
+    index = read_json(index_path)
     owned = {}
     for item in index.get("files", []):
         rel = str(item.get("path", ""))
@@ -391,6 +407,7 @@ def run_cycle(config: dict[str, str], args: argparse.Namespace) -> int:
         "--target-new", str(args.max_downloads),
         "--delay", str(args.delay),
         "--download",
+        "--skip-git-push",
     ]
     print("\n" + "=" * 58, flush=True)
     print("ЛОКАЛЬНЫЙ СБОР РЕПЛЕЕВ · Termux", flush=True)

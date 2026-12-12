@@ -11,11 +11,28 @@ import json
 import os
 import re
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+
+
+def read_json(path):
+    path = Path(path)
+    try:
+        from compact_io import read_json as _read_json
+        return _read_json(path)
+    except Exception:
+        training = Path(__file__).resolve().parents[1] / "training"
+        if str(training) not in sys.path:
+            sys.path.insert(0, str(training))
+        try:
+            from compact_io import read_json as _read_json
+            return _read_json(path)
+        except Exception:
+            return json.loads(path.read_text(encoding="utf-8"))
 
 API = "https://osu.ppy.sh/api/v2"
 TOKEN_URL = "https://osu.ppy.sh/oauth/token"
@@ -40,6 +57,7 @@ def request(url, token=None, data=None, binary=False, api_version=None):
                                  method="POST" if body is not None else "GET")
     server_attempt = 0
     rate_limit_attempt = 0
+    network_attempt = 0
     while True:
         try:
             with urllib.request.urlopen(req, timeout=45) as response:
@@ -64,7 +82,7 @@ def request(url, token=None, data=None, binary=False, api_version=None):
                             wait = None
                 if wait is None:
                     wait = min(900.0, 30.0 * (2 ** min(rate_limit_attempt, 5)))
-                wait = max(1.0, wait)
+                wait = max(1.0, min(900.0, wait))
                 rate_limit_attempt += 1
                 print(
                     f"RATE_LIMIT_WAIT: osu! HTTP 429; пауза {wait:.0f} сек. "
@@ -93,8 +111,15 @@ def request(url, token=None, data=None, binary=False, api_version=None):
                 wait = float(retry_after) if retry_after else 2 ** server_attempt
             except ValueError:
                 wait = 2 ** server_attempt
-            time.sleep(min(60.0, max(1.0, wait)))
             server_attempt += 1
+            time.sleep(min(60.0, max(1.0, wait)))
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            if network_attempt >= 5:
+                raise RuntimeError(f"Network error after retries: {exc}") from exc
+            wait = min(60.0, 2 ** network_attempt)
+            network_attempt += 1
+            print(f"NETWORK_RETRY: {exc}; пауза {wait:.0f} сек. (повтор №{network_attempt})", flush=True)
+            time.sleep(wait)
 
 
 def get_token(client_id, client_secret):
@@ -109,7 +134,7 @@ def get_token(client_id, client_secret):
 
 
 def load_consent(path):
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = read_json(path)
     users = data.get("players", [])
     result = []
     for row in users:
@@ -191,7 +216,7 @@ def commit_and_push_replays(paths, score_ids=()):
     blacklist_path.parent.mkdir(parents=True, exist_ok=True)
     if blacklist_path.exists():
         try:
-            blacklist_data = json.loads(blacklist_path.read_text(encoding="utf-8"))
+            blacklist_data = read_json(blacklist_path)
         except (OSError, json.JSONDecodeError):
             raise RuntimeError("Replay score blacklist is invalid; refusing collection.")
     else:
@@ -256,11 +281,13 @@ def main():
     ap.add_argument("--delay", type=float, default=2.0)
     ap.add_argument("--download", action="store_true",
                     help="actually download replay files; otherwise discovery-only")
-    ap.add_argument("--target-new", type=int, default=30,
+    ap.add_argument("--target-new", "--max-downloads", dest="target_new", type=int, default=30,
                     help="stop after saving this many new unique replays")
     ap.add_argument("--queue-file", type=Path, default=Path("metadata/replay_download_queue.json"))
     ap.add_argument("--queue-target", type=int, default=120)
     ap.add_argument("--queue-refill-threshold", type=int, default=30)
+    ap.add_argument("--skip-git-push", action="store_true",
+                    help="do not commit/push replay files from inside the collector (caller handles publishing)")
     args = ap.parse_args()
 
     if not args.files_url and args.consent_url.endswith("/api/internal/replay-consents"):
@@ -298,7 +325,7 @@ def main():
         # Retry registrations left pending by an interrupted run. The Worker
         # operation is idempotent because records are keyed by replay path.
         try:
-            previous_manifest = json.loads(args.manifest_file.read_text(encoding="utf-8"))
+            previous_manifest = read_json(args.manifest_file)
         except (OSError, json.JSONDecodeError):
             raise SystemExit("Replay manifest is invalid; inspect it before continuing.")
         active_ids = {player["user_id"] for player in players}
@@ -337,7 +364,7 @@ def main():
     state = {}
     if args.state_file.exists():
         try:
-            state = json.loads(args.state_file.read_text(encoding="utf-8"))
+            state = read_json(args.state_file)
         except (OSError, json.JSONDecodeError):
             raise SystemExit("Collector state is invalid; inspect it before continuing.")
     state_seen_scores = set(str(x) for x in state.get("seen_score_ids", []))
@@ -345,7 +372,7 @@ def main():
     blacklist_path = Path("metadata/replay_score_blacklist.json")
     if blacklist_path.exists():
         try:
-            blacklist_data = json.loads(blacklist_path.read_text(encoding="utf-8"))
+            blacklist_data = read_json(blacklist_path)
             repository_blacklist = {str(x) for x in blacklist_data.get("score_ids", []) if str(x)}
         except (OSError, json.JSONDecodeError):
             raise SystemExit("Repository replay score blacklist is invalid; inspect it before continuing.")
@@ -361,7 +388,7 @@ def main():
     manifest = []
     if args.manifest_file.exists():
         try:
-            saved_manifest = json.loads(args.manifest_file.read_text(encoding="utf-8"))
+            saved_manifest = read_json(args.manifest_file)
             manifest = saved_manifest.get("files", [])
         except (OSError, json.JSONDecodeError):
             raise SystemExit("Replay manifest is invalid; inspect it before continuing.")
@@ -386,7 +413,7 @@ def main():
     queue_data = {"schema_version": 1, "scores": []}
     if args.queue_file.exists():
         try:
-            queue_data = json.loads(args.queue_file.read_text(encoding="utf-8"))
+            queue_data = read_json(args.queue_file)
         except (OSError, json.JSONDecodeError):
             raise SystemExit("Replay download queue is invalid; refusing collection.")
     queue_by_id = {}
@@ -663,7 +690,9 @@ def main():
             print(f"PUBLISH_SKIP: manifest hash mismatch for {path}", flush=True)
             continue
         publishable_paths.append(path.as_posix())
-    if publishable_paths:
+    if args.skip_git_push:
+        print(f"PUBLISH_SKIP_GIT_PUSH: local files ready={len(set(publishable_paths))} duplicates={len(set(duplicate_score_ids))}", flush=True)
+    elif publishable_paths:
         print(f"PUBLISH_BATCH: flushing {len(set(publishable_paths))} consented replay file(s)", flush=True)
         publishable_set = set(publishable_paths)
         publishable_score_ids = [
