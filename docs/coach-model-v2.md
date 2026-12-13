@@ -73,6 +73,7 @@ B1 — собственная микро-модель, а не тяжёлый о
 - база: `Qwen/Qwen2.5-0.5B-Instruct`
 - LoRA/QLoRA: `r=16`, `lora_alpha=32`, `dropout=0.05`, target modules `q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj`
 - `max_seq_length=768`, `batch_size=4`, `gradient_accumulation_steps=4`
+- рекомендованные параметры: epochs=4, lr=1e-4 (batch=4, grad_accum=4);один epoch и lr 2e-4 недообучают контракт
 - обучение оффлайн (цель по VRAM < 3.5 GB)
 - после обучения: merge LoRA -> конвертация в GGUF -> квантование `Q4_K_M` -> `models/v2/coach-v2-0.5b-q4.gguf`
 

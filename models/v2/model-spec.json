@@ -166,6 +166,12 @@
       "reject_unknown_or_wrong_mode_drill_ids",
       "reject_mode_forbidden_terms",
       "reject_verdict_tag_conflict"
-    ]
+    ],
+    "recommended_sft": {
+      "epochs": 4,
+      "lr": "1e-4",
+      "batch_size": 4,
+      "grad_accum": 4
+    }
   }
 }
