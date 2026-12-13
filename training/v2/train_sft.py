@@ -37,7 +37,7 @@ def _load_registry(path: Path) -> dict[str, Any]:
 def _row_to_messages(row: dict[str, Any], prompt_text: str, registry: dict[str, Any]) -> dict[str, str]:
     evidence = row.get("evidence") or row.get("input_evidence") or row.get("coach_evidence") or {}
     question = row.get("question") or row.get("input_question") or "Разбери этот скор и дай конкретный план."
-    response = row.get("response") or row.get("teacher_response") or row.get("output") or row.get("answer") or ""
+    response = row.get("teacher_response") or row.get("response") or row.get("output") or row.get("answer") or ""
     playmode = ((evidence.get("meta") or {}).get("playmode"))
     allowed = [d["id"] for d in registry.get("drills", []) if d.get("playmode") == playmode]
     user = (
@@ -66,7 +66,7 @@ def build_text_dataset(rows: list[dict[str, Any]], prompt_text: str, registry: d
             f"<|im_start|>assistant\n{msgs['assistant']}<|im_end|>"
         )
 
-    return Dataset.from_list([{"text": render(row)} for row in rows if (row.get("response") or row.get("teacher_response") or row.get("output") or row.get("answer"))])
+    return Dataset.from_list([{"text": render(row)} for row in rows if (row.get("teacher_response") or row.get("response") or row.get("output") or row.get("answer"))])
 
 
 def _has_cuda() -> bool:
