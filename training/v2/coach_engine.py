@@ -108,13 +108,18 @@ class LocalGGUFRunner:
         env = os.environ.get("COACH_V2_LLAMA_CLI")
         if env and Path(env).exists():
             return env
-        for name in ("llama-cli", "llama-cli.exe", "main", "main.exe"):
+        # Prefer bundled binaries: PATH lookup for "main" can resolve to main.CPL on Windows.
+        local = REPO_ROOT / "tools" / "llama"
+        local_names = ("llama-completion.exe", "llama-completion") if os.name == "nt" else ("llama-completion", "llama-completion.exe")
+        local_names += ("llama-cli.exe", "llama-cli") if os.name == "nt" else ("llama-cli", "llama-cli.exe")
+        for name in local_names:
+            candidate = local / name
+            if candidate.exists():
+                return str(candidate)
+        for name in ("llama-completion.exe", "llama-completion", "llama-cli.exe", "llama-cli", "main.exe", "main"):
             found = shutil.which(name)
             if found:
                 return found
-        local = REPO_ROOT / "tools" / "llama" / ("llama-cli.exe" if os.name == "nt" else "llama-cli")
-        if local.exists():
-            return str(local)
         return None
 
     def _generate_with_llama_cli(self, messages: list[dict[str, str]]) -> str:
