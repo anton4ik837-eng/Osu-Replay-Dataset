@@ -3,16 +3,33 @@
   "name": "osu-replay-coach-v2",
   "status": "scaffold",
   "goal": "Объяснимый коуч osu! (standard/mania): reasoning по evidence, без галлюцинаций, с детерминированным fallback и zero-lag локальным инференсом.",
-  "supported_playmodes": ["standard", "mania"],
+  "supported_playmodes": [
+    "standard",
+    "mania"
+  ],
   "evidence_contract": {
     "path": "training/v2/evidence_schema.json",
     "schema_id": "osu-coach-evidence-v2",
     "max_context_tokens_target": 600,
-    "required_top_level": ["schema", "meta", "summary", "tapping", "aim", "mania", "critical_incidents"],
+    "required_top_level": [
+      "schema",
+      "meta",
+      "summary",
+      "tapping",
+      "aim",
+      "mania",
+      "critical_incidents"
+    ],
     "critical_incidents_max": 5,
     "polymorphic": {
-      "standard": {"aim": "object", "mania": "null"},
-      "mania": {"aim": "null", "mania": "object"}
+      "standard": {
+        "aim": "object",
+        "mania": "null"
+      },
+      "mania": {
+        "aim": "null",
+        "mania": "object"
+      }
     }
   },
   "layers": {
@@ -26,13 +43,30 @@
       "default": "v0_heuristic_pre_classifier",
       "module": "training/v2/heuristic_tagger.py",
       "tags": {
-        "standard": ["underaim", "overaim", "reading_panic", "finger_lock", "stamina_drain"],
-        "mania": ["jack_lock", "ln_early_release", "ln_miss_tail", "hand_desync", "outer_finger_weakness"]
+        "standard": [
+          "underaim",
+          "overaim",
+          "reading_panic",
+          "finger_lock",
+          "stamina_drain"
+        ],
+        "mania": [
+          "jack_lock",
+          "ln_early_release",
+          "ln_miss_tail",
+          "hand_desync",
+          "outer_finger_weakness"
+        ]
       }
     },
     "brain": {
       "default": "b1_micro_local_gguf",
-      "cascade": ["b1_local_gguf", "b1_http", "contract_validator", "b0_fallback"],
+      "cascade": [
+        "b1_local_gguf",
+        "b1_http",
+        "contract_validator",
+        "b0_fallback"
+      ],
       "modes": {
         "b0_deterministic_fallback": {
           "module": "training/v2/b0_fallback.py",
@@ -55,7 +89,7 @@
             "threads": 2,
             "process_priority": "below_normal",
             "process_priority_windows": "BELOW_NORMAL_PRIORITY_CLASS",
-            "max_context_tokens": 768,
+            "max_context_tokens": 1536,
             "max_output_tokens": 256,
             "target_ram_mb": 450
           }
@@ -76,21 +110,47 @@
       ]
     },
     "delivery": {
-      "interfaces": ["discord_/coach", "local_lab_api", "local_coach_server"]
+      "interfaces": [
+        "discord_/coach",
+        "local_lab_api",
+        "local_coach_server"
+      ]
     }
   },
   "drill_registry": {
     "path": "training/v2/drill_registry.json",
     "id_pattern": "^D-(STD|MN)-[A-Z]+-[0-9]{2}$",
     "playmodes": {
-      "standard": ["D-STD-AIM-01", "D-STD-AIM-02", "D-STD-TAP-01", "D-STD-READ-01", "D-STD-RHY-01"],
-      "mania": ["D-MN-JACK-01", "D-MN-LN-01", "D-MN-IND-01", "D-MN-ACC-01"]
+      "standard": [
+        "D-STD-AIM-01",
+        "D-STD-AIM-02",
+        "D-STD-TAP-01",
+        "D-STD-READ-01",
+        "D-STD-RHY-01"
+      ],
+      "mania": [
+        "D-MN-JACK-01",
+        "D-MN-LN-01",
+        "D-MN-IND-01",
+        "D-MN-ACC-01"
+      ]
     }
   },
   "response_contract": {
     "format": "text_sections",
-    "sections": ["Вердикт", "Доказательства", "Почему", "Упражнение", "Уверенность"],
-    "confidence_enum": ["Высокая", "Средняя", "Низкая", "Недостаточно данных"],
+    "sections": [
+      "Вердикт",
+      "Доказательства",
+      "Почему",
+      "Упражнение",
+      "Уверенность"
+    ],
+    "confidence_enum": [
+      "Высокая",
+      "Средняя",
+      "Низкая",
+      "Недостаточно данных"
+    ],
     "prompt": "training/v2/coach_v2_prompt.md",
     "validator": "training/v2/contract_validator.py"
   },
