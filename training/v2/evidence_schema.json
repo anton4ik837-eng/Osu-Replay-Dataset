@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "osu-coach-evidence-v2",
+  "title": "osu! coach evidence v2",
+  "type": "object",
+  "required": ["schema", "meta", "summary", "tapping", "aim", "mania", "critical_incidents"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "osu-coach-evidence-v2"},
+    "meta": {
+      "type": "object",
+      "required": ["player", "playmode", "mod_str", "bpm", "ar", "od", "cs", "star_rating"],
+      "additionalProperties": false,
+      "properties": {
+        "player": {"type": ["string", "null"]},
+        "playmode": {"type": "string", "enum": ["standard", "mania"]},
+        "mod_str": {"type": ["string", "null"]},
+        "bpm": {"type": ["number", "null"]},
+        "ar": {"type": ["number", "null"]},
+        "od": {"type": ["number", "null"]},
+        "cs": {"type": ["number", "null"]},
+        "star_rating": {"type": ["number", "null"]}
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": ["score", "accuracy", "combo", "max_combo", "count_300", "count_100", "count_50", "count_miss", "ur"],
+      "additionalProperties": false,
+      "properties": {
+        "score": {"type": ["integer", "null"]},
+        "accuracy": {"type": ["number", "null"]},
+        "combo": {"type": ["integer", "null"]},
+        "max_combo": {"type": ["integer", "null"]},
+        "count_300": {"type": ["integer", "null"]},
+        "count_100": {"type": ["integer", "null"]},
+        "count_50": {"type": ["integer", "null"]},
+        "count_miss": {"type": ["integer", "null"]},
+        "ur": {"type": ["number", "null"]}
+      }
+    },
+    "tapping": {
+      "type": ["object", "null"],
+      "required": ["mean_offset_ms", "std_dev_ms", "bias", "finger_ratio_k1_k2", "stamina_decay_slope"],
+      "additionalProperties": false,
+      "properties": {
+        "mean_offset_ms": {"type": ["number", "null"]},
+        "std_dev_ms": {"type": ["number", "null"]},
+        "bias": {"type": ["string", "null"], "enum": ["early", "late", "balanced", null]},
+        "finger_ratio_k1_k2": {"type": ["number", "null"]},
+        "stamina_decay_slope": {"type": ["number", "null"]}
+      }
+    },
+    "aim": {
+      "type": ["object", "null"],
+      "required": ["avg_snap_error_px", "cursor_speed_variance", "overshoot_ratio", "undershoot_ratio"],
+      "additionalProperties": false,
+      "properties": {
+        "avg_snap_error_px": {"type": ["number", "null"]},
+        "cursor_speed_variance": {"type": ["number", "null"]},
+        "overshoot_ratio": {"type": ["number", "null"]},
+        "undershoot_ratio": {"type": ["number", "null"]}
+      }
+    },
+    "mania": {
+      "type": ["object", "null"],
+      "required": ["key_count", "column_bias_ms", "column_ur", "ln_release_mean_offset_ms", "hand_balance_ratio"],
+      "additionalProperties": false,
+      "properties": {
+        "key_count": {"type": ["integer", "null"], "enum": [4, 7, null]},
+        "column_bias_ms": {"type": ["array", "null"], "items": {"type": ["number", "null"]}},
+        "column_ur": {"type": ["array", "null"], "items": {"type": ["number", "null"]}},
+        "ln_release_mean_offset_ms": {"type": ["number", "null"]},
+        "hand_balance_ratio": {"type": ["number", "null"]}
+      }
+    },
+    "critical_incidents": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "required": ["time_ms", "object_type", "column", "judgement", "offset_ms", "release_offset_ms", "cursor_distance_px", "hit_radius_px", "auto_tag"],
+        "additionalProperties": false,
+        "properties": {
+          "time_ms": {"type": ["integer", "null"]},
+          "object_type": {"type": ["string", "null"], "enum": ["circle", "slider", "note", "long_note", "chordjack", null]},
+          "column": {"type": ["integer", "null"], "minimum": 0},
+          "judgement": {"type": ["string", "null"], "enum": ["300", "100", "50", "miss", "late", "early", null]},
+          "offset_ms": {"type": ["number", "null"]},
+          "release_offset_ms": {"type": ["number", "null"]},
+          "cursor_distance_px": {"type": ["number", "null"]},
+          "hit_radius_px": {"type": ["number", "null"]},
+          "auto_tag": {
+            "type": ["string", "null"],
+            "enum": [
+              "underaim", "overaim", "reading_panic", "finger_lock", "stamina_drain",
+              "jack_lock", "ln_early_release", "ln_miss_tail", "hand_desync", "outer_finger_weakness",
+              null
+            ]
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"meta": {"properties": {"playmode": {"const": "standard"}}}}},
+      "then": {
+        "properties": {
+          "aim": {"type": "object"},
+          "tapping": {"type": "object"},
+          "mania": {"type": ["null"]}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"meta": {"properties": {"playmode": {"const": "mania"}}}}},
+      "then": {
+        "properties": {
+          "aim": {"type": ["null"]},
+          "mania": {"type": "object"}
+        }
+      }
+    }
+  ]
+}

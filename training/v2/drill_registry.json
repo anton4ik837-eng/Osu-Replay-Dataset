@@ -1,0 +1,77 @@
+{
+  "version": 2,
+  "drills": [
+    {
+      "id": "D-STD-AIM-01",
+      "name": "Jump Precision Step-Down",
+      "playmode": "standard",
+      "tags": ["underaim"],
+      "method": "CS +0.5 от комфортного, скорость -10% BPM. Фокус на доводе курсора до центра ноты.",
+      "metric": "avg_snap_error_px и underaim ratio вниз."
+    },
+    {
+      "id": "D-STD-AIM-02",
+      "name": "Wide Angle Snap Control",
+      "playmode": "standard",
+      "tags": ["overaim"],
+      "method": "Тренировка широких углов без оверейма: замедлить, остановка на ноте, контроль выхода с угла.",
+      "metric": "overshoot_ratio вниз."
+    },
+    {
+      "id": "D-STD-TAP-01",
+      "name": "Burst Stamina Ramp",
+      "playmode": "standard",
+      "tags": ["finger_lock", "stamina_drain"],
+      "method": "Короткие берсты 5-9 нот с шагом +5 BPM, отдых между сетами; контроль ритма и отпускания.",
+      "metric": "stamina_decay_slope ближе к 0, поздние клики вниз."
+    },
+    {
+      "id": "D-STD-READ-01",
+      "name": "Density Decoupling",
+      "playmode": "standard",
+      "tags": ["reading_panic"],
+      "method": "Low AR при высокой плотности нот: читать паттерн заранее, снижать скорость до стабильного чтения.",
+      "metric": "reading_panic инциденты и miss на плотных секциях вниз."
+    },
+    {
+      "id": "D-STD-RHY-01",
+      "name": "OD10 Metronome Lock-in",
+      "playmode": "standard",
+      "tags": ["finger_lock", "stamina_drain"],
+      "method": "Калибровка раннего/позднего тэппинга под метроном/OD10-подобные окна; держать offset около 0.",
+      "metric": "mean_offset_ms ближе к 0, std_dev_ms/UR вниз."
+    },
+    {
+      "id": "D-MN-JACK-01",
+      "name": "Chordjack Density Pyramid",
+      "playmode": "mania",
+      "tags": ["jack_lock"],
+      "method": "Пирамида плотности джека: короткие интервалы с отдыхом, контроль расслабления предплечья и равномерных ударов.",
+      "metric": "jack_lock инциденты и late/miss в колонке вниз."
+    },
+    {
+      "id": "D-MN-LN-01",
+      "name": "Long Note Release Isolation",
+      "playmode": "mania",
+      "tags": ["ln_early_release", "ln_miss_tail"],
+      "method": "Изолированная тренировка отпускания LN: считать длину удержания, отпускать в окно релиза без раннего сброса.",
+      "metric": "ln_release_mean_offset_ms ближе к 0, LN miss/release ошибки вниз."
+    },
+    {
+      "id": "D-MN-IND-01",
+      "name": "Finger Independence & Split Trills",
+      "playmode": "mania",
+      "tags": ["hand_desync", "outer_finger_weakness"],
+      "method": "Split trills и паттерны на развязку средних/безымянных пальцев; медленный темп с чистым таймингом.",
+      "metric": "разброс column_bias_ms/column_ur между пальцами вниз."
+    },
+    {
+      "id": "D-MN-ACC-01",
+      "name": "Low BPM MA/MAX Lock-in",
+      "playmode": "mania",
+      "tags": ["hand_desync", "jack_lock", "outer_finger_weakness"],
+      "method": "Low BPM MA/MAX под стабильный скроллспид: калибровка удара и синхронизации рук без спама.",
+      "metric": "UR/column_ur вниз, hand_balance_ratio ближе к 1.0."
+    }
+  ]
+}

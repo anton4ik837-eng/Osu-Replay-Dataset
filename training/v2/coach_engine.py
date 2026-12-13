@@ -1,0 +1,270 @@
+﻿from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import urllib.request
+from pathlib import Path
+from typing import Any, Callable
+
+from b0_fallback import build_b0_answer
+from contract_validator import validate_coach_response
+
+DEFAULT_REGISTRY = Path(__file__).with_name("drill_registry.json")
+DEFAULT_PROMPT = Path(__file__).with_name("coach_v2_prompt.md")
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_GGUF = REPO_ROOT / "models" / "v2" / "coach-v2-0.5b-q4.gguf"
+
+BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
+DEFAULT_THREADS = 2
+DEFAULT_MAX_CONTEXT = 768
+DEFAULT_MAX_OUTPUT = 256
+DEFAULT_TEMPERATURE = 0.2
+
+
+def _load_prompt(path: str | Path | None = None) -> str:
+    p = Path(path) if path else DEFAULT_PROMPT
+    return p.read_text(encoding="utf-8")
+
+
+def _load_registry(path: str | Path | dict[str, Any] | None = None) -> dict[str, Any]:
+    if isinstance(path, dict):
+        return path
+    p = Path(path) if path else DEFAULT_REGISTRY
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+def _build_messages(evidence: dict[str, Any], question: str | None, registry: dict[str, Any], prompt_text: str) -> list[dict[str, str]]:
+    allowed = [d["id"] for d in registry.get("drills", []) if d.get("playmode") == (evidence.get("meta") or {}).get("playmode")]
+    user = (
+        f"Вопрос: {question or 'Разбери этот скор и дай конкретный план.'}\n\n"
+        f"Разрешённые drill ID: {', '.join(allowed)}\n\n"
+        f"coach_evidence.json:\n{json.dumps(evidence, ensure_ascii=False, indent=2)}"
+    )
+    return [
+        {"role": "system", "content": prompt_text},
+        {"role": "user", "content": user},
+    ]
+
+
+def _messages_to_prompt(messages: list[dict[str, str]]) -> str:
+    # simple prompt format for llama-cli fallback; chat-template models may still work via instruct text
+    parts: list[str] = []
+    for msg in messages:
+        role = (msg.get("role") or "user").strip()
+        content = (msg.get("content") or "").strip()
+        if role == "system":
+            parts.append(f"<|im_start|>system\n{content}<|im_end|>")
+        elif role == "assistant":
+            parts.append(f"<|im_start|>assistant\n{content}<|im_end|>")
+        else:
+            parts.append(f"<|im_start|>user\n{content}<|im_end|>")
+    parts.append("<|im_start|>assistant\n")
+    return "\n".join(parts)
+
+
+class LocalGGUFRunner:
+    def __init__(
+        self,
+        model_path: str | Path | None = None,
+        *,
+        n_threads: int = DEFAULT_THREADS,
+        n_ctx: int = DEFAULT_MAX_CONTEXT,
+        max_tokens: int = DEFAULT_MAX_OUTPUT,
+        temperature: float = DEFAULT_TEMPERATURE,
+    ) -> None:
+        env_path = os.environ.get("COACH_V2_GGUF_PATH")
+        self.model_path = Path(model_path or env_path or DEFAULT_GGUF)
+        self.n_threads = max(1, int(n_threads))
+        self.n_ctx = max(256, int(n_ctx))
+        self.max_tokens = max(32, int(max_tokens))
+        self.temperature = float(temperature)
+
+    def is_available(self) -> bool:
+        return self.model_path.exists() and self.model_path.is_file()
+
+    def _generate_with_llama_cpp(self, messages: list[dict[str, str]]) -> str:
+        from llama_cpp import Llama  # type: ignore
+
+        llm = Llama(
+            model_path=str(self.model_path),
+            n_ctx=self.n_ctx,
+            n_threads=self.n_threads,
+            n_gpu_layers=0,
+            verbose=False,
+        )
+        result = llm.create_chat_completion(
+            messages=messages,
+            temperature=self.temperature,
+            max_tokens=self.max_tokens,
+        )
+        content = (((result or {}).get("choices") or [{}])[0].get("message") or {}).get("content")
+        if not isinstance(content, str) or not content.strip():
+            raise RuntimeError("empty llama-cpp-python response")
+        return content.strip()
+
+    def _find_llama_cli(self) -> str | None:
+        env = os.environ.get("COACH_V2_LLAMA_CLI")
+        if env and Path(env).exists():
+            return env
+        for name in ("llama-cli", "llama-cli.exe", "main", "main.exe"):
+            found = shutil.which(name)
+            if found:
+                return found
+        local = REPO_ROOT / "tools" / "llama" / ("llama-cli.exe" if os.name == "nt" else "llama-cli")
+        if local.exists():
+            return str(local)
+        return None
+
+    def _generate_with_llama_cli(self, messages: list[dict[str, str]]) -> str:
+        cli = self._find_llama_cli()
+        if not cli:
+            raise RuntimeError("llama-cpp-python not installed and llama-cli not found")
+        prompt = _messages_to_prompt(messages)
+        cmd = [
+            cli,
+            "-m", str(self.model_path),
+            "-p", prompt,
+            "-n", str(self.max_tokens),
+            "-c", str(self.n_ctx),
+            "-t", str(self.n_threads),
+            "-ngl", "0",
+            "--temp", str(self.temperature),
+            "--no-display-prompt",
+            "-st",
+        ]
+        kwargs: dict[str, Any] = {
+            "capture_output": True,
+            "text": True,
+            "encoding": "utf-8",
+            "errors": "replace",
+            "timeout": float(os.environ.get("COACH_V2_B1_TIMEOUT", "60")),
+        }
+        if os.name == "nt":
+            kwargs["creationflags"] = BELOW_NORMAL_PRIORITY_CLASS
+        proc = subprocess.run(cmd, **kwargs)
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout or "").strip()
+            raise RuntimeError(f"llama-cli failed ({proc.returncode}): {err[:400]}")
+        out = (proc.stdout or "").strip()
+        if not out:
+            raise RuntimeError("empty llama-cli response")
+        return out
+
+    def generate(self, evidence: dict[str, Any], question: str | None, registry: dict[str, Any], prompt_text: str) -> str:
+        if not self.is_available():
+            raise FileNotFoundError(f"GGUF model not found: {self.model_path}")
+        messages = _build_messages(evidence, question, registry, prompt_text)
+        try:
+            return self._generate_with_llama_cpp(messages)
+        except ModuleNotFoundError:
+            return self._generate_with_llama_cli(messages)
+        except Exception:
+            # if llama-cpp-python is present but broken, try cli before giving up
+            cli = self._find_llama_cli()
+            if cli:
+                return self._generate_with_llama_cli(messages)
+            raise
+
+
+def _call_b1_http(evidence: dict[str, Any], question: str | None, registry: dict[str, Any], prompt_text: str) -> str:
+    url = os.environ.get("COACH_V2_B1_URL")
+    if not url:
+        raise RuntimeError("COACH_V2_B1_URL is not set")
+    model = os.environ.get("COACH_V2_B1_MODEL", "local-coach-v2")
+    payload = {
+        "model": model,
+        "messages": _build_messages(evidence, question, registry, prompt_text),
+        "temperature": float(os.environ.get("COACH_V2_B1_TEMPERATURE", str(DEFAULT_TEMPERATURE))),
+        "max_tokens": int(os.environ.get("COACH_V2_B1_MAX_TOKENS", str(DEFAULT_MAX_OUTPUT))),
+    }
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
+    token = os.environ.get("COACH_V2_B1_TOKEN")
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    with urllib.request.urlopen(req, timeout=float(os.environ.get("COACH_V2_B1_TIMEOUT", "60"))) as resp:
+        body = json.loads(resp.read().decode("utf-8"))
+    choices = body.get("choices") or []
+    if choices:
+        message = choices[0].get("message") or {}
+        content = message.get("content")
+        if isinstance(content, str):
+            return content.strip()
+    for key in ("response", "text", "output"):
+        value = body.get(key)
+        if isinstance(value, str):
+            return value.strip()
+    raise RuntimeError("unsupported B1 response shape")
+
+
+def analyze(
+    evidence: dict[str, Any],
+    question: str | None = None,
+    engine_mode: str = "auto",
+    *,
+    drill_registry: dict[str, Any] | str | Path | None = None,
+    prompt_path: str | Path | None = None,
+    b1_generator: Callable[[dict[str, Any], str | None, dict[str, Any], str], str] | None = None,
+    gguf_path: str | Path | None = None,
+) -> dict[str, Any]:
+    registry = _load_registry(drill_registry)
+    prompt_text = _load_prompt(prompt_path)
+    mode = (engine_mode or "auto").lower()
+    if mode not in {"auto", "b0", "b1"}:
+        raise ValueError(f"unknown engine_mode: {engine_mode}")
+
+    attempts: list[dict[str, Any]] = []
+
+    if mode in {"auto", "b1"}:
+        if b1_generator is not None:
+            try:
+                b1_text = b1_generator(evidence, question, registry, prompt_text)
+                ok, reason = validate_coach_response(b1_text, evidence, registry)
+                attempts.append({"engine": "b1", "ok": ok, "reason": reason})
+                if ok:
+                    return {"engine": "b1", "ok": True, "text": b1_text, "validation": reason, "attempts": attempts}
+            except Exception as exc:  # noqa: BLE001
+                attempts.append({"engine": "b1", "ok": False, "reason": f"error: {exc}"})
+        else:
+            local = LocalGGUFRunner(model_path=gguf_path)
+            if local.is_available():
+                try:
+                    b1_text = local.generate(evidence, question, registry, prompt_text)
+                    ok, reason = validate_coach_response(b1_text, evidence, registry)
+                    attempts.append({"engine": "b1_local_gguf", "ok": ok, "reason": reason, "model": str(local.model_path)})
+                    if ok:
+                        return {"engine": "b1_local_gguf", "ok": True, "text": b1_text, "validation": reason, "attempts": attempts, "model": str(local.model_path)}
+                except Exception as exc:  # noqa: BLE001
+                    attempts.append({"engine": "b1_local_gguf", "ok": False, "reason": f"error: {exc}", "model": str(local.model_path)})
+            else:
+                attempts.append({"engine": "b1_local_gguf", "ok": False, "reason": f"gguf not found: {local.model_path}"})
+
+            if os.environ.get("COACH_V2_B1_URL"):
+                try:
+                    b1_text = _call_b1_http(evidence, question, registry, prompt_text)
+                    ok, reason = validate_coach_response(b1_text, evidence, registry)
+                    attempts.append({"engine": "b1_http", "ok": ok, "reason": reason})
+                    if ok:
+                        return {"engine": "b1_http", "ok": True, "text": b1_text, "validation": reason, "attempts": attempts}
+                except Exception as exc:  # noqa: BLE001
+                    attempts.append({"engine": "b1_http", "ok": False, "reason": f"error: {exc}"})
+            else:
+                attempts.append({"engine": "b1_http", "ok": False, "reason": "COACH_V2_B1_URL is not set"})
+
+        if mode == "b1":
+            # explicit b1 requested but no valid B1 output -> deterministic fallback
+            pass
+
+    b0_text = build_b0_answer(evidence, question=question)
+    ok, reason = validate_coach_response(b0_text, evidence, registry)
+    attempts.append({"engine": "b0", "ok": ok, "reason": reason})
+    return {
+        "engine": "b0",
+        "ok": ok,
+        "text": b0_text,
+        "validation": reason,
+        "attempts": attempts,
+        "fallback_used": mode != "b0",
+    }
