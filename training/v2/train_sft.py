@@ -80,7 +80,7 @@ def _has_cuda() -> bool:
 
 def train(args: argparse.Namespace) -> None:
     import torch  # type: ignore
-    from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training  # type: ignore
+    from peft import LoraConfig, get_peft_model  # type: ignore
     from transformers import AutoModelForCausalLM, AutoTokenizer  # type: ignore
     from trl import SFTConfig, SFTTrainer  # type: ignore
 
@@ -104,16 +104,9 @@ def train(args: argparse.Namespace) -> None:
     }
 
     if use_cuda:
-        from transformers import BitsAndBytesConfig  # type: ignore
-
-        bnb_config = BitsAndBytesConfig(
-            load_in_4bit=True,
-            bnb_4bit_quant_type="nf4",
-            bnb_4bit_use_double_quant=True,
-            bnb_4bit_compute_dtype=torch.float16,
-        )
-        model_kwargs["quantization_config"] = bnb_config
-        model_kwargs["device_map"] = "auto"
+        # T4 has 16 GB VRAM: 0.5B fits in fp16. No bitsandbytes -> clean GGUF export.
+        model_kwargs["torch_dtype"] = torch.float16
+        model_kwargs["device_map"] = {"": 0}
     else:
         # CPU/AMD fallback: no BitsAndBytes, small LoRA model fits in modest RAM.
         dtype = torch.float32
@@ -127,11 +120,8 @@ def train(args: argparse.Namespace) -> None:
 
     model = AutoModelForCausalLM.from_pretrained(args.base_model, **model_kwargs)
 
-    if use_cuda:
-        model = prepare_model_for_kbit_training(model)
-    else:
-        # no bitsandbytes kbit prep on CPU
-        model.enable_input_require_grads()
+    # No bitsandbytes kbit prep: enable input grads for LoRA on both CPU and GPU.
+    model.enable_input_require_grads()
 
     lora = LoraConfig(
         r=args.lora_r,
@@ -146,7 +136,7 @@ def train(args: argparse.Namespace) -> None:
 
     ds = build_text_dataset(rows, prompt_text, registry, tokenizer)
 
-    optim = "paged_adamw_8bit" if use_cuda else "adamw_torch"
+    optim = "adamw_torch"
     training_args = SFTConfig(
         output_dir=str(args.output_dir),
         per_device_train_batch_size=args.batch_size,
@@ -178,6 +168,8 @@ def train(args: argparse.Namespace) -> None:
 
     if args.merge:
         merged = model.merge_and_unload()
+        if hasattr(merged.config, "quantization_config"):
+            merged.config.quantization_config = None
         merged.save_pretrained(str(args.merged_dir), safe_serialization=True)
         tokenizer.save_pretrained(str(args.merged_dir))
         print(f"MERGED_DIR={args.merged_dir}")
