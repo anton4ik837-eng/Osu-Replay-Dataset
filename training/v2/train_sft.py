@@ -168,7 +168,7 @@ def train(args: argparse.Namespace) -> None:
 
     trainer = SFTTrainer(
         model=model,
-        tokenizer=tokenizer,
+        processing_class=tokenizer,
         train_dataset=ds,
         args=training_args,
     )
