@@ -160,7 +160,7 @@ def train(args: argparse.Namespace) -> None:
         bf16=False,
         optim=optim,
         report_to=[],
-        max_seq_length=args.max_seq_length,
+        max_length=args.max_seq_length,
         dataset_text_field="text",
         packing=False,
         use_cpu=not use_cuda,
