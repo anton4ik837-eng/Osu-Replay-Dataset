@@ -2,6 +2,9 @@ name = "osu-ai-training-telemetry"
 main = "worker.js"
 compatibility_date = "2026-11-01"
 
+[triggers]
+crons = ["*/30 * * * *"]
+
 [[d1_databases]]
 binding = "DB"
 database_name = "osu-ai-training-telemetry"

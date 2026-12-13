@@ -500,10 +500,11 @@ async function runReplayCollectorScheduler(env) {
     .bind(now+50000,now).run();
   if (!lock.meta?.changes) return;
   try {
-    // One collection window every six hours (UTC): 00:00, 06:00, 12:00, 18:00.
+    // One collection window every 30 minutes (UTC).
     // The first scheduled tick after deployment may start the current window.
     const d=new Date(now);
-    d.setUTCHours(Math.floor(d.getUTCHours()/6)*6,0,0,0);
+    const m = d.getUTCMinutes();
+    d.setUTCMinutes(m < 30 ? 0 : 30, 0, 0);
     const slot=d.toISOString().slice(0,16);
     const state=await env.DB.prepare("SELECT last_slot FROM replay_collector_schedule WHERE id=1").first();
     if (state?.last_slot===slot) return;
