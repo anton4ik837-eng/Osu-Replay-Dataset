@@ -5,6 +5,8 @@ import gzip
 import json
 import os
 import sys
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -73,13 +75,30 @@ def _call_teacher_api(evidence: dict[str, Any], prompt_text: str, drill_registry
         "max_tokens": int(os.environ.get("TEACHER_MAX_TOKENS", "600")),
     }
     data = json.dumps(payload).encode("utf-8")
-    headers = {"Content-Type": "application/json"}
+    headers = {
+        "Content-Type": "application/json",
+        # Cloudflare on the worker rejects the default Python-urllib UA (error 1010)
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+    }
     if key:
         headers["Authorization"] = f"Bearer {key}"
-    req = urllib.request.Request(url, data=data, headers=headers)
     timeout = float(os.environ.get("TEACHER_TIMEOUT", "120"))
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        body = json.loads(resp.read().decode("utf-8"))
+    attempts = max(1, int(os.environ.get("TEACHER_RETRIES", "5")))
+    body = None
+    for attempt in range(attempts):
+        req = urllib.request.Request(url, data=data, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+            break
+        except urllib.error.HTTPError as exc:
+            retryable = exc.code in {429, 500, 502, 503, 504}
+            if attempt == attempts - 1 or not retryable:
+                raise
+            delay = min(60.0, 2.0 ** attempt * float(os.environ.get("TEACHER_BACKOFF", "2")))
+            print(f"[retry] HTTP {exc.code}, attempt {attempt + 1}/{attempts}, sleep {delay:.0f}s", file=sys.stderr)
+            time.sleep(delay)
+    assert body is not None
     choices = body.get("choices") or []
     if not choices:
         raise RuntimeError("teacher API returned no choices")
