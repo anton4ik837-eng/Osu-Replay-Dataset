@@ -8,7 +8,7 @@ B1 — собственная микро-модель, а не тяжёлый о
 
 - База: `Qwen/Qwen2.5-0.5B-Instruct` (fallback: `HuggingFaceTB/SmolLM2-360M-Instruct`).
 - Артефакт: `models/v2/coach-v2-0.5b-q4.gguf` (`Q4_K_M`).
-- Runtime: CPU only (`n_gpu_layers=0`), `n_threads=2`, `max_context_tokens=768`, `max_output_tokens=256`, цель по RAM ~450 MB.
+- Runtime: CPU only (`n_gpu_layers=0`), `n_threads=2`, `max_context_tokens=2048`, `max_output_tokens=448`, цель по RAM ~450 MB.
 - Windows: локальный `llama-cli` subprocess запускается с `BELOW_NORMAL_PRIORITY_CLASS` (0x00004000).
 
 Почему это безопасно для osu!:

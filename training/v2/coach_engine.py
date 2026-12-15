@@ -17,9 +17,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_GGUF = REPO_ROOT / "models" / "v2" / "coach-v2-0.5b-q4.gguf"
 
 BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
-DEFAULT_THREADS = 2
-DEFAULT_MAX_CONTEXT = 1536
-DEFAULT_MAX_OUTPUT = 512
+DEFAULT_THREADS = 3
+DEFAULT_MAX_CONTEXT = 2048
+DEFAULT_MAX_OUTPUT = 448
 DEFAULT_TEMPERATURE = 0.2
 
 
@@ -35,12 +35,20 @@ def _load_registry(path: str | Path | dict[str, Any] | None = None) -> dict[str,
     return json.loads(p.read_text(encoding="utf-8"))
 
 
+def _compact(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: _compact(v) for k, v in value.items() if v is not None}
+    if isinstance(value, list):
+        return [_compact(v) for v in value]
+    return value
+
+
 def _build_messages(evidence: dict[str, Any], question: str | None, registry: dict[str, Any], prompt_text: str) -> list[dict[str, str]]:
     allowed = [d["id"] for d in registry.get("drills", []) if d.get("playmode") == (evidence.get("meta") or {}).get("playmode")]
     user = (
         f"Вопрос: {question or 'Разбери этот скор и дай конкретный план.'}\n\n"
         f"Разрешённые drill ID: {', '.join(allowed)}\n\n"
-        f"coach_evidence.json:\n{json.dumps(evidence, ensure_ascii=False, indent=2)}"
+        f"coach_evidence.json:\n{json.dumps(_compact(evidence), ensure_ascii=False, separators=(',', ':'))}"
     )
     return [
         {"role": "system", "content": prompt_text},
@@ -64,6 +72,37 @@ def _messages_to_prompt(messages: list[dict[str, str]]) -> str:
     return "\n".join(parts)
 
 
+def build_grammar(registry: dict[str, Any], playmode: str | None) -> str:
+    """GBNF grammar forcing the v2 response contract and registry drill IDs."""
+    drills = [d["id"] for d in registry.get("drills", []) if d.get("playmode") == playmode]
+    if not drills:
+        drills = [d["id"] for d in registry.get("drills", [])]
+    drill_rule = " | ".join(f'"{d}"' for d in drills)
+    return (
+        "root ::= verdict nl evheader nl evbullets why nl drillline nl conf nl?\n"
+        'verdict ::= "Вердикт:" sp text\n'
+        'evheader ::= "Доказательства:"\n'
+        "evbullets ::= evbullet evbullet | evbullet evbullet evbullet\n"
+        'evbullet ::= "- " text nl\n'
+        'why ::= "Почему:" sp text\n'
+        'drillline ::= "Упражнение: " drill optdesc\n'
+        "optdesc ::= (sp dash sp text)?\n"
+        f"drill ::= {drill_rule}\n"
+        'conf ::= "Уверенность: " ("Высокая" | "Средняя" | "Низкая" | "Недостаточно данных")\n'
+        "text ::= tchar{1,64}\n"
+        "tchar ::= [^\\n]\n"
+        'sp ::= " "\n'
+        'dash ::= "-" | "–" | "—"\n'
+        'nl ::= "\\n"\n'
+    )
+
+
+def _llama_cpp_grammar(grammar: str):
+    from llama_cpp import LlamaGrammar  # type: ignore
+
+    return LlamaGrammar.from_string(grammar)
+
+
 class LocalGGUFRunner:
     def __init__(
         self,
@@ -73,6 +112,7 @@ class LocalGGUFRunner:
         n_ctx: int = DEFAULT_MAX_CONTEXT,
         max_tokens: int = DEFAULT_MAX_OUTPUT,
         temperature: float = DEFAULT_TEMPERATURE,
+        grammar: str | None = None,
     ) -> None:
         env_path = os.environ.get("COACH_V2_GGUF_PATH")
         self.model_path = Path(model_path or env_path or DEFAULT_GGUF)
@@ -80,6 +120,7 @@ class LocalGGUFRunner:
         self.n_ctx = max(256, int(n_ctx))
         self.max_tokens = max(32, int(max_tokens))
         self.temperature = float(temperature)
+        self.grammar = grammar
 
     def is_available(self) -> bool:
         return self.model_path.exists() and self.model_path.is_file()
@@ -98,6 +139,7 @@ class LocalGGUFRunner:
             messages=messages,
             temperature=self.temperature,
             max_tokens=self.max_tokens,
+            **({"grammar": _llama_cpp_grammar(self.grammar)} if self.grammar else {}),
         )
         content = (((result or {}).get("choices") or [{}])[0].get("message") or {}).get("content")
         if not isinstance(content, str) or not content.strip():
@@ -136,19 +178,35 @@ class LocalGGUFRunner:
             "-t", str(self.n_threads),
             "-ngl", "0",
             "--temp", str(self.temperature),
+            "--repeat-penalty", "1.15",
+            "--repeat-last-n", "64",
             "--no-display-prompt",
-            "-st",
         ]
+        grammar_file = None
+        if self.grammar:
+            import tempfile
+
+            fd, grammar_file = tempfile.mkstemp(suffix=".gbnf", text=True)
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(self.grammar)
+            cmd += ["--grammar-file", grammar_file]
         kwargs: dict[str, Any] = {
             "capture_output": True,
             "text": True,
             "encoding": "utf-8",
             "errors": "replace",
-            "timeout": float(os.environ.get("COACH_V2_B1_TIMEOUT", "60")),
+            "timeout": float(os.environ.get("COACH_V2_B1_TIMEOUT", "75")),
         }
         if os.name == "nt":
             kwargs["creationflags"] = BELOW_NORMAL_PRIORITY_CLASS
-        proc = subprocess.run(cmd, **kwargs)
+        try:
+            proc = subprocess.run(cmd, **kwargs)
+        finally:
+            if grammar_file:
+                try:
+                    os.unlink(grammar_file)
+                except OSError:
+                    pass
         if proc.returncode != 0:
             err = (proc.stderr or proc.stdout or "").strip()
             raise RuntimeError(f"llama-cli failed ({proc.returncode}): {err[:400]}")
@@ -160,6 +218,8 @@ class LocalGGUFRunner:
     def generate(self, evidence: dict[str, Any], question: str | None, registry: dict[str, Any], prompt_text: str) -> str:
         if not self.is_available():
             raise FileNotFoundError(f"GGUF model not found: {self.model_path}")
+        if os.environ.get("COACH_V2_GRAMMAR", "1") != "0":
+            self.grammar = build_grammar(registry, (evidence.get("meta") or {}).get("playmode"))
         messages = _build_messages(evidence, question, registry, prompt_text)
         try:
             return self._generate_with_llama_cpp(messages)
@@ -189,7 +249,7 @@ def _call_b1_http(evidence: dict[str, Any], question: str | None, registry: dict
     token = os.environ.get("COACH_V2_B1_TOKEN")
     if token:
         req.add_header("Authorization", f"Bearer {token}")
-    with urllib.request.urlopen(req, timeout=float(os.environ.get("COACH_V2_B1_TIMEOUT", "60"))) as resp:
+    with urllib.request.urlopen(req, timeout=float(os.environ.get("COACH_V2_B1_TIMEOUT", "75"))) as resp:
         body = json.loads(resp.read().decode("utf-8"))
     choices = body.get("choices") or []
     if choices:

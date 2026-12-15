@@ -35,7 +35,7 @@
 - артефакт: `models/v2/coach-v2-0.5b-q4.gguf` (`Q4_K_M`)
 - инференс: только CPU (`n_gpu_layers=0`), 2 потока (`n_threads=2`)
 - приоритет процесса (Windows): `BELOW_NORMAL_PRIORITY_CLASS` для `llama-cli` subprocess
-- лимиты: `max_context_tokens=768`, `max_output_tokens=256`, цель по RAM ~450 MB
+- лимиты: `max_context_tokens=2048`, `max_output_tokens=448`, цель по RAM ~450 MB
 
 Почему это не мешает osu!: GPU полностью остаётся игре; CPU ограничен 2 потоками и фоновым приоритетом, поэтому аудио/ввод/рендер osu! не конкурируют с моделью за те же ресурсы. При отсутствии GGUF или ошибке валидации движок мгновенно отдаёт B0.
 
