@@ -86,11 +86,11 @@
             "profile": "zero_lag_gaming",
             "device": "cpu",
             "n_gpu_layers": 0,
-            "threads": 2,
+            "threads": 3,
             "process_priority": "below_normal",
             "process_priority_windows": "BELOW_NORMAL_PRIORITY_CLASS",
             "max_context_tokens": 1536,
-            "max_output_tokens": 512,
+            "max_output_tokens": 448,
             "target_ram_mb": 450
           }
         },
@@ -168,8 +168,8 @@
       "reject_verdict_tag_conflict"
     ],
     "recommended_sft": {
-      "epochs": 4,
-      "lr": "1e-4",
+      "epochs": 8,
+      "lr": "7e-5",
       "batch_size": 4,
       "grad_accum": 4
     }
