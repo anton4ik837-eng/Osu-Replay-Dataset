@@ -1,7 +1,7 @@
-﻿{
+{
   "schema": "osu-coach-model-spec-v2",
   "name": "osu-replay-coach-v2",
-  "status": "scaffold",
+  "status": "trained",
   "goal": "Объяснимый коуч osu! (standard/mania): reasoning по evidence, без галлюцинаций, с детерминированным fallback и zero-lag локальным инференсом.",
   "supported_playmodes": [
     "standard",
@@ -86,7 +86,7 @@
             "profile": "zero_lag_gaming",
             "device": "cpu",
             "n_gpu_layers": 0,
-            "threads": 3,
+            "threads": 2,
             "process_priority": "below_normal",
             "process_priority_windows": "BELOW_NORMAL_PRIORITY_CLASS",
             "max_context_tokens": 2048,
@@ -156,8 +156,8 @@
   },
   "training": {
     "distillation_filter": "training/v2/filter_distillation.py",
-    "teacher_dataset_raw": "training/v2/raw_teacher_responses.jsonl",
-    "teacher_dataset_clean": "training/v2/train_clean.jsonl",
+    "teacher_dataset_raw": "training/v2/raw_teacher_api.jsonl",
+    "teacher_dataset_clean": "training/v2/train_clean_api.jsonl",
     "sft_script": "training/v2/train_sft.py",
     "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
     "filter_rules": [
@@ -168,10 +168,11 @@
       "reject_verdict_tag_conflict"
     ],
     "recommended_sft": {
-      "epochs": 8,
-      "lr": "7e-5",
+      "epochs": 6,
+      "lr": "1e-4",
       "batch_size": 4,
-      "grad_accum": 4
+      "grad_accum": 4,
+      "max_seq_length": 768
     }
   }
 }

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from b0_fallback import build_b0_answer
-from contract_validator import validate_coach_response
+from contract_validator import _allowed_numbers, validate_coach_response
 
 DEFAULT_REGISTRY = Path(__file__).with_name("drill_registry.json")
 DEFAULT_PROMPT = Path(__file__).with_name("coach_v2_prompt.md")
@@ -17,7 +17,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_GGUF = REPO_ROOT / "models" / "v2" / "coach-v2-0.5b-q4.gguf"
 
 BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
-DEFAULT_THREADS = 3
+DEFAULT_THREADS = 2
 DEFAULT_MAX_CONTEXT = 2048
 DEFAULT_MAX_OUTPUT = 448
 DEFAULT_TEMPERATURE = 0.2
@@ -43,15 +43,25 @@ def _compact(value: Any) -> Any:
     return value
 
 
+MODE_HINTS = {
+    "standard": "Режим standard: попадание курсором, точность наведения, чтение паттерна, тайминг нажатий, выносливость.",
+    "mania": "Режим mania: колонки, длинные ноты, удержание и отпускание, джеки, баланс рук, тайминг и точность по нотам.",
+}
+
+
 def _build_messages(evidence: dict[str, Any], question: str | None, registry: dict[str, Any], prompt_text: str) -> list[dict[str, str]]:
-    allowed = [d["id"] for d in registry.get("drills", []) if d.get("playmode") == (evidence.get("meta") or {}).get("playmode")]
+    playmode = (evidence.get("meta") or {}).get("playmode")
+    allowed = [d["id"] for d in registry.get("drills", []) if d.get("playmode") == playmode]
+    system = prompt_text.strip()
+    if playmode in MODE_HINTS:
+        system += "\n\n" + MODE_HINTS[playmode]
     user = (
         f"Вопрос: {question or 'Разбери этот скор и дай конкретный план.'}\n\n"
         f"Разрешённые drill ID: {', '.join(allowed)}\n\n"
         f"coach_evidence.json:\n{json.dumps(_compact(evidence), ensure_ascii=False, separators=(',', ':'))}"
     )
     return [
-        {"role": "system", "content": prompt_text},
+        {"role": "system", "content": system},
         {"role": "user", "content": user},
     ]
 
@@ -72,26 +82,50 @@ def _messages_to_prompt(messages: list[dict[str, str]]) -> str:
     return "\n".join(parts)
 
 
-def build_grammar(registry: dict[str, Any], playmode: str | None) -> str:
-    """GBNF grammar forcing the v2 response contract and registry drill IDs."""
+def build_grammar(registry: dict[str, Any], playmode: str | None, evidence: dict[str, Any] | None = None) -> str:
+    """GBNF grammar forcing the v2 response contract, registry drill IDs,
+    and (when evidence is given) evidence-grounded numeric tokens."""
     drills = [d["id"] for d in registry.get("drills", []) if d.get("playmode") == playmode]
     if not drills:
         drills = [d["id"] for d in registry.get("drills", [])]
     drill_rule = " | ".join(f'"{d}"' for d in drills)
+    if evidence is not None:
+        import re
+
+        registry_map = {d["id"]: d for d in registry.get("drills", [])}
+        allowed = _allowed_numbers(evidence, registry_map) | {"300", "100", "50"}
+        numeric = sorted(
+            (s for s in allowed if re.fullmatch(r"-?\d+(?:[.,]\d+)?%?", s)),
+            key=lambda s: (-len(s), s),
+        )[:120]
+        plain = "[^\\n0-9\\uFF10-\\uFF19\\u0660-\\u0669]"
+        evnum_rule = f'evnum ::= {" | ".join(f"{s!r}".replace(chr(39), chr(34)) for s in numeric)}\n' if numeric else ""
+        evtext_rule = (
+            "evtext ::= chunk evpart\n"
+            "evpart ::= evnum chunk evpart | evnum | \"\"\n"
+            "chunk ::= plain{1,48}\n"
+            f"plain ::= {plain}\n"
+        ) if numeric else "evtext ::= tchar{1,64}\n"
+        text_rule = "text ::= tchar{1,64}\ntchar ::= [^\\n0-9.,\\uFF10-\\uFF19\\u0660-\\u0669]\n"
+    else:
+        evnum_rule = ""
+        evtext_rule = "evtext ::= tchar{1,64}\n"
+        text_rule = "text ::= tchar{1,64}\ntchar ::= [^\\n]\n"
     return (
         "root ::= verdict nl evheader nl evbullets why nl drillline nl conf nl?\n"
         'verdict ::= "Вердикт:" sp text\n'
         'evheader ::= "Доказательства:"\n'
         "evbullets ::= evbullet evbullet | evbullet evbullet evbullet\n"
-        'evbullet ::= "- " text nl\n'
+        'evbullet ::= "- " evtext nl\n'
         'why ::= "Почему:" sp text\n'
         'drillline ::= "Упражнение: " drill optdesc\n'
         "optdesc ::= (sp dash sp text)?\n"
         f"drill ::= {drill_rule}\n"
         'conf ::= "Уверенность: " ("Высокая" | "Средняя" | "Низкая" | "Недостаточно данных")\n'
-        "text ::= tchar{1,64}\n"
-        "tchar ::= [^\\n]\n"
-        'sp ::= " "\n'
+        + text_rule
+        + evtext_rule
+        + evnum_rule
+        + 'sp ::= " "\n'
         'dash ::= "-" | "–" | "—"\n'
         'nl ::= "\\n"\n'
     )
@@ -195,7 +229,7 @@ class LocalGGUFRunner:
             "text": True,
             "encoding": "utf-8",
             "errors": "replace",
-            "timeout": float(os.environ.get("COACH_V2_B1_TIMEOUT", "75")),
+            "timeout": float(os.environ.get("COACH_V2_B1_TIMEOUT", "150")),
         }
         if os.name == "nt":
             kwargs["creationflags"] = BELOW_NORMAL_PRIORITY_CLASS
@@ -219,7 +253,7 @@ class LocalGGUFRunner:
         if not self.is_available():
             raise FileNotFoundError(f"GGUF model not found: {self.model_path}")
         if os.environ.get("COACH_V2_GRAMMAR", "1") != "0":
-            self.grammar = build_grammar(registry, (evidence.get("meta") or {}).get("playmode"))
+            self.grammar = build_grammar(registry, (evidence.get("meta") or {}).get("playmode"), evidence)
         messages = _build_messages(evidence, question, registry, prompt_text)
         try:
             return self._generate_with_llama_cpp(messages)
@@ -249,7 +283,7 @@ def _call_b1_http(evidence: dict[str, Any], question: str | None, registry: dict
     token = os.environ.get("COACH_V2_B1_TOKEN")
     if token:
         req.add_header("Authorization", f"Bearer {token}")
-    with urllib.request.urlopen(req, timeout=float(os.environ.get("COACH_V2_B1_TIMEOUT", "75"))) as resp:
+    with urllib.request.urlopen(req, timeout=float(os.environ.get("COACH_V2_B1_TIMEOUT", "150"))) as resp:
         body = json.loads(resp.read().decode("utf-8"))
     choices = body.get("choices") or []
     if choices:
