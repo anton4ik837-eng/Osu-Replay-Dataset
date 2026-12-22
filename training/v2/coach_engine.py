@@ -8,7 +8,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
-from b0_fallback import build_b0_answer
+from b0_fallback import DRILL_BY_TAG, TAG_REASON, _dominant_tag, _fmt, _missing, _verdict, build_b0_answer
 from contract_validator import _allowed_numbers, validate_coach_response
 
 DEFAULT_REGISTRY = Path(__file__).with_name("drill_registry.json")
@@ -131,6 +131,111 @@ def build_grammar(registry: dict[str, Any], playmode: str | None, evidence: dict
     )
 
 
+def _g(text: Any) -> str:
+    """Escape a literal into a GBNF quoted string."""
+    clean = str(text).replace("\\", "\\\\").replace('"', '\\"').replace("\r", " ").replace("\n", " ")
+    return '"' + clean + '"'
+
+
+def build_strict_grammar(evidence: dict[str, Any], registry: dict[str, Any]) -> str:
+    """Finite, fully evidence-grounded GBNF for small CPU models.
+
+    Every verdict, evidence bullet, causal explanation and drill description is
+    generated from the evidence JSON / drill registry, so B1 cannot invent
+    numbers, metrics or mode-forbidden terms. The model still chooses which
+    grounded facts, tag explanation, drill and confidence to emit.
+    """
+    playmode = (evidence.get("meta") or {}).get("playmode")
+    summary = evidence.get("summary") or {}
+    tapping = evidence.get("tapping") or {}
+    aim = evidence.get("aim") or {}
+    mania = evidence.get("mania") or {}
+    incidents = evidence.get("critical_incidents") or []
+    fmt = _fmt
+
+    tags = [i.get("auto_tag") for i in incidents if i.get("auto_tag")]
+    dominant = _dominant_tag(incidents)
+    tag_set = sorted(set(tags + ([dominant] if dominant else [])))
+
+    bullets = [
+        f"accuracy={fmt(summary.get('accuracy'))}, miss={fmt(summary.get('count_miss'))}, "
+        f"combo={fmt(summary.get('combo'))}/{fmt(summary.get('max_combo'))}, UR={fmt(summary.get('ur'))}.",
+        f"timing: mean_offset_ms={fmt(tapping.get('mean_offset_ms'))}, "
+        f"std_dev_ms={fmt(tapping.get('std_dev_ms'))}, bias={fmt(tapping.get('bias'))}.",
+    ]
+    if playmode == "standard":
+        bullets.append(
+            f"aim: avg_snap_error_px={fmt(aim.get('avg_snap_error_px'))}, "
+            f"overshoot_ratio={fmt(aim.get('overshoot_ratio'))}, "
+            f"undershoot_ratio={fmt(aim.get('undershoot_ratio'))}."
+        )
+    else:
+        bullets.append(
+            f"mania: key_count={fmt(mania.get('key_count'))}, "
+            f"ln_release_mean_offset_ms={fmt(mania.get('ln_release_mean_offset_ms'))}, "
+            f"hand_balance_ratio={fmt(mania.get('hand_balance_ratio'))}, "
+            f"column_bias_ms={fmt(mania.get('column_bias_ms'))}."
+        )
+    for top in incidents[:3]:
+        if playmode == "mania":
+            bullets.append(
+                f"top incident: t={fmt(top.get('time_ms'))}ms, column={fmt(top.get('column'))}, "
+                f"type={fmt(top.get('object_type'))}, tag={fmt(top.get('auto_tag'))}, "
+                f"judgement={fmt(top.get('judgement'))}, offset_ms={fmt(top.get('offset_ms'))}, "
+                f"release_offset_ms={fmt(top.get('release_offset_ms'))}."
+            )
+        else:
+            bullets.append(
+                f"top incident: t={fmt(top.get('time_ms'))}ms, type={fmt(top.get('object_type'))}, "
+                f"tag={fmt(top.get('auto_tag'))}, judgement={fmt(top.get('judgement'))}, "
+                f"offset_ms={fmt(top.get('offset_ms'))}, "
+                f"cursor_distance_px={fmt(top.get('cursor_distance_px'))}, "
+                f"hit_radius_px={fmt(top.get('hit_radius_px'))}."
+            )
+    missing = _missing(evidence)
+    if missing:
+        bullets.append(f"не хватает данных: {', '.join(missing)}.")
+
+    verdicts = [_verdict(playmode, dominant)] if dominant else ["По доступным данным явный паттерн ошибки не подтверждён."]
+    whys = [TAG_REASON[dominant]] if dominant in TAG_REASON else [
+        "Нужен более полный разбор по таймингам и инцидентам, чтобы уверенно назвать причину."
+    ]
+
+    registry_drills = [d for d in registry.get("drills", []) if d.get("playmode") == playmode]
+    priority = DRILL_BY_TAG.get(dominant, [])
+    ordered = [d for did in priority for d in registry_drills if d.get("id") == did]
+    if not ordered:
+        ordered = registry_drills
+    drill_lines = [f"{d['id']} — {d['method']}" for d in ordered]
+
+    def alternatives(items: list[str]) -> str:
+        return " | ".join(_g(item) for item in dict.fromkeys(items))
+
+    # Distinct evidence bullets: enumerate 2- or 3-line selections without repeats.
+    import itertools
+
+    unique_bullets = list(dict.fromkeys(bullets))[:6]
+    bullet_rules = "".join(f'b{i} ::= "- " {_g(line)} nl\n' for i, line in enumerate(unique_bullets))
+    bullet_combos = [
+        "".join(f"b{idx} " for idx in combo)
+        for size in (2, 3)
+        for combo in itertools.combinations(range(len(unique_bullets)), size)
+    ]
+
+    return (
+        "root ::= verdict nl evheader nl evbullets why nl drillline nl conf nl?\n"
+        f'verdict ::= "Вердикт:" sp ({alternatives(verdicts)})\n'
+        'evheader ::= "Доказательства:"\n'
+        f"evbullets ::= {' | '.join(bullet_combos)}\n"
+        + bullet_rules
+        + f'why ::= "Почему:" sp ({alternatives(whys)})\n'
+        f'drillline ::= "Упражнение: " ({alternatives(drill_lines)})\n'
+        'conf ::= "Уверенность: " ("Высокая" | "Средняя" | "Низкая" | "Недостаточно данных")\n'
+        'sp ::= " "\n'
+        'nl ::= "\\n"\n'
+    )
+
+
 def _llama_cpp_grammar(grammar: str):
     from llama_cpp import LlamaGrammar  # type: ignore
 
@@ -245,6 +350,9 @@ class LocalGGUFRunner:
             err = (proc.stderr or proc.stdout or "").strip()
             raise RuntimeError(f"llama-cli failed ({proc.returncode}): {err[:400]}")
         out = (proc.stdout or "").strip()
+        import re
+
+        out = re.sub(r"\n?>\s*EOF by user\s*$", "", out, flags=re.IGNORECASE).strip()
         if not out:
             raise RuntimeError("empty llama-cli response")
         return out
@@ -252,7 +360,9 @@ class LocalGGUFRunner:
     def generate(self, evidence: dict[str, Any], question: str | None, registry: dict[str, Any], prompt_text: str) -> str:
         if not self.is_available():
             raise FileNotFoundError(f"GGUF model not found: {self.model_path}")
-        if os.environ.get("COACH_V2_GRAMMAR", "1") != "0":
+        if os.environ.get("COACH_V2_STRICT_GRAMMAR", "1") != "0":
+            self.grammar = build_strict_grammar(evidence, registry)
+        elif os.environ.get("COACH_V2_GRAMMAR", "1") != "0":
             self.grammar = build_grammar(registry, (evidence.get("meta") or {}).get("playmode"), evidence)
         messages = _build_messages(evidence, question, registry, prompt_text)
         try:
