@@ -19,7 +19,10 @@
         "ar": {"type": ["number", "null"]},
         "od": {"type": ["number", "null"]},
         "cs": {"type": ["number", "null"]},
-        "star_rating": {"type": ["number", "null"]}
+        "star_rating": {"type": ["number", "null"]},
+        "map_name": {"type": ["string", "null"]},
+        "map_version": {"type": ["string", "null"]},
+        "density": {"type": ["number", "null"]}
       }
     },
     "summary": {

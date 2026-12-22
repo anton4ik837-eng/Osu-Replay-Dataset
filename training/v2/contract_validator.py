@@ -58,6 +58,11 @@ def _flatten_numbers(value: Any, out: set[str], prefix: str = "") -> None:
         return
     if isinstance(value, str):
         s = value.strip()
+        # numbers appearing inside evidence string fields (e.g. map title) are grounded too
+        for token in NUMBER_RE.findall(s):
+            out.add(token)
+            out.add(token.rstrip("%"))
+            out.add(token.rstrip("%").replace(".", ","))
         # allow numeric strings that appear as evidence values (e.g. judgement "50")
         try:
             num = float(s.replace(",", "."))
@@ -118,27 +123,38 @@ def validate_coach_response(
     if not isinstance(response_text, str) or not response_text.strip():
         return False, "empty response"
 
-    for section in REQUIRED_SECTIONS:
-        if section not in response_text:
-            return False, f"missing section: {section}"
+    clean = re.sub(r"\s*\[end of text\]\s*$", "", response_text).strip()
+    is_legacy = "Вердикт:" in clean and "Доказательства:" in clean
 
-    # section order is not enforced: presence of all sections is enough.
-    # (B1-friendly preset: grounded numbers / drill / mode rules stay strict.)
+    if is_legacy:
+        for section in REQUIRED_SECTIONS:
+            if section not in clean:
+                return False, f"missing section: {section}"
 
-    # confidence: accept a known value at the start of the line,
-    # ignoring trailing junk like "[end of text]" from llama.cpp EOS artifacts.
-    conf_match = re.search(r"Уверенность:\s*([^\n\r]+)", response_text)
-    raw_conf = conf_match.group(1).strip() if conf_match else ""
-    raw_conf = re.sub(r"\s*\[end of text\]\s*$", "", raw_conf).strip()
-    confidence = ""
-    for known in sorted(CONFIDENCE, key=len, reverse=True):
-        if raw_conf == known or raw_conf.startswith(known + " ") or raw_conf.startswith(known + "."):
-            confidence = known
-            break
-    if not confidence:
-        confidence = raw_conf
-    if confidence not in CONFIDENCE:
-        return False, f"invalid confidence: {confidence}"
+        # confidence: accept a known value at the start of the line,
+        # ignoring trailing junk like "[end of text]" from llama.cpp EOS artifacts.
+        conf_match = re.search(r"Уверенность:\s*([^\n\r]+)", clean)
+        raw_conf = conf_match.group(1).strip() if conf_match else ""
+        confidence = ""
+        for known in sorted(CONFIDENCE, key=len, reverse=True):
+            if raw_conf == known or raw_conf.startswith(known + " ") or raw_conf.startswith(known + "."):
+                confidence = known
+                break
+        if not confidence:
+            confidence = raw_conf
+        if confidence not in CONFIDENCE:
+            return False, f"invalid confidence: {confidence}"
+    else:
+        # Human-readable delivery contract: markdown paragraphs with a cause,
+        # an actionable drill and grounded facts instead of rigid field labels.
+        if len(clean) < 80:
+            return False, "human response too short"
+        if "**Почему так происходит:**" not in clean or "**Что делать:**" not in clean:
+            return False, "human response missing cause or action plan"
+        if clean.count("\n\n") < 2:
+            return False, "human response lacks paragraph structure"
+        if "=нет данных" in clean or "нет данных/нет данных" in clean:
+            return False, "raw missing-data placeholder in response"
 
     registry = _load_registry(drill_registry)
     playmode = ((evidence.get("meta") or {}).get("playmode"))
@@ -200,9 +216,13 @@ def validate_coach_response(
     if bad_numbers:
         return False, f"numbers not grounded in evidence: {', '.join(bad_numbers[:8])}"
 
-    # evidence reference sanity: at least one evidence bullet
-    if "- " not in response_text.split("Доказательства:", 1)[1].split("Почему:", 1)[0]:
-        return False, "no evidence bullets"
+    # evidence reference sanity: legacy requires bullets, human requires a fact paragraph
+    if is_legacy:
+        if "- " not in clean.split("Доказательства:", 1)[1].split("Почему:", 1)[0]:
+            return False, "no evidence bullets"
+    elif not any(marker in clean for marker in ("**По цифрам:**", "**По наведению:**", "**Баланс рук:**", "По цифрам:", "Рядом")):
+        if not re.search(r"\d", clean):
+            return False, "no grounded facts"
 
     return True, "ok"
 

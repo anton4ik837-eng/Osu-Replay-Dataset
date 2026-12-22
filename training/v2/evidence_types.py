@@ -38,6 +38,9 @@ class Meta:
     od: float | None = None
     cs: float | None = None
     star_rating: float | None = None
+    map_name: str | None = None
+    map_version: str | None = None
+    density: float | None = None
 
 
 @dataclass
@@ -191,6 +194,9 @@ def normalize_evidence(evidence: dict[str, Any]) -> dict[str, Any]:
             od=_num(meta.get("od")),
             cs=_num(meta.get("cs")),
             star_rating=_num(meta.get("star_rating")),
+            map_name=meta.get("map_name"),
+            map_version=meta.get("map_version"),
+            density=_num(meta.get("density")),
         ),
         summary=Summary(
             score=_int(summary.get("score")),

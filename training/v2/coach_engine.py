@@ -10,6 +10,9 @@ from typing import Any, Callable
 
 from b0_fallback import DRILL_BY_TAG, TAG_REASON, _dominant_tag, _fmt, _missing, _verdict, build_b0_answer
 from contract_validator import _allowed_numbers, validate_coach_response
+from human_answer import build_human_answer, build_human_grammar
+
+HUMAN_FORMAT = os.environ.get("COACH_V2_HUMAN_FORMAT", "1") != "0"
 
 DEFAULT_REGISTRY = Path(__file__).with_name("drill_registry.json")
 DEFAULT_PROMPT = Path(__file__).with_name("coach_v2_prompt.md")
@@ -361,7 +364,9 @@ class LocalGGUFRunner:
     def generate(self, evidence: dict[str, Any], question: str | None, registry: dict[str, Any], prompt_text: str) -> str:
         if not self.is_available():
             raise FileNotFoundError(f"GGUF model not found: {self.model_path}")
-        if os.environ.get("COACH_V2_STRICT_GRAMMAR", "1") != "0":
+        if os.environ.get("COACH_V2_HUMAN_FORMAT", "1") != "0":
+            self.grammar = build_human_grammar(evidence, question, registry)
+        elif os.environ.get("COACH_V2_STRICT_GRAMMAR", "1") != "0":
             self.grammar = build_strict_grammar(evidence, registry)
         elif os.environ.get("COACH_V2_GRAMMAR", "1") != "0":
             self.grammar = build_grammar(registry, (evidence.get("meta") or {}).get("playmode"), evidence)
@@ -467,7 +472,7 @@ def analyze(
             # explicit b1 requested but no valid B1 output -> deterministic fallback
             pass
 
-    b0_text = build_b0_answer(evidence, question=question)
+    b0_text = build_human_answer(evidence, question=question) if HUMAN_FORMAT else build_b0_answer(evidence, question=question)
     ok, reason = validate_coach_response(b0_text, evidence, registry)
     attempts.append({"engine": "b0", "ok": ok, "reason": reason})
     return {

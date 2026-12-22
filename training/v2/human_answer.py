@@ -1,0 +1,308 @@
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from b0_fallback import DRILL_BY_TAG, TAG_REASON, _dominant_tag, _fmt, build_b0_answer
+
+
+OBJECT_LABEL = {
+    "circle": "круг",
+    "slider": "слайдер",
+    "spinner": "спиннер",
+    "note": "нота",
+    "long_note": "длинная нота",
+    "chordjack": "джак-аккорд",
+}
+
+JUDGEMENT_LABEL = {
+    "miss": "промах",
+    "late": "позднее нажатие",
+    "early": "раннее нажатие",
+    "300": "точное попадание",
+    "100": "попадание чуть мимо центра",
+    "50": "попадание на границе окна",
+}
+
+HUMAN_TAG_REASON = {
+    "underaim": "Курсор идёт в сторону цели, но останавливается чуть раньше зоны попадания. Рука недоводит движение — из-за этого нота не ловится даже при верном тайминге.",
+    "overaim": "Движение проскакивает цель, и попадание срывается уже на откате. Слишком резкий размах вместо точного довода до центра ноты.",
+    "reading_panic": "Паттерн читается в последний момент: курсор дёргается поздно, и движение не успевает выстроиться ровно к ноте.",
+    "finger_lock": "Наведение уже на месте, а нажатие запаздывает. На быстрой серии пальцы как будто залипают и не успевают переключаться.",
+    "stamina_drain": "К концу карты накапливается усталость: нажатия всё чаще уходят в late, а точность проседает именно на длинных отрезках.",
+    "jack_lock": "Частые повторы в одной колонке сжимают пальцы. В итоге нота уходит в late или вообще пропускается, хотя рука вроде бы на месте.",
+    "ln_early_release": "Палец отпускает длинную ноту раньше, чем заканчивается хвост. Обычно это привычка отпускать вместе с головой ноты, а не по концу удержания.",
+    "ln_miss_tail": "Удержание длинной ноты срывается до завершения хвоста — палец соскальзывает или отпускается раньше времени.",
+    "hand_desync": "Левая и правая руки расходятся по таймингу на аккордах: одна колонка попадает вовремя, вторая опаздывает.",
+    "outer_finger_weakness": "Крайние пальцы работают заметно хуже средних: именно на них падает основная часть промахов и неточных попаданий.",
+}
+
+
+def question_intent(question: str | None, playmode: str | None = None) -> str:
+    q = str(question or "").lower()
+    if not q.strip():
+        return "general"
+    if playmode == "mania" and re.search(r"джак|джек|jack|аккорд|chord|трилл|trill|\bln\b|лонг\s*нот|long\s*note", q):
+        return "mania_dense"
+    if re.search(r"жим|стрим|stream|поток", q):
+        return "streams"
+    if re.search(r"бёрст|бурст|burst|взрыв|спурт", q):
+        return "bursts"
+    if re.search(r"выносл|стамин|stamina|концовк|длинн\w*\s+карт", q):
+        return "stamina"
+    if re.search(r"аим|aim|курсор|свип|снап|jump|прыжк|перескок", q):
+        return "aim"
+    if re.search(r"читан|ридинг|reading|\bar\s*\d|плотност|сложн\w*\s+карт", q):
+        return "reading"
+    if re.search(r"тайминг|точност|аккурат|accuracy|\bur\b|оффсет|offset|ранн\w*|поздн\w*", q):
+        return "timing"
+    if re.search(r"карт|мап|beatmap|этой\s+карте", q):
+        return "map"
+    return "general"
+
+
+def _pct(value: Any) -> str | None:
+    if not isinstance(value, (int, float)):
+        return None
+    v = float(value) * 100 if float(value) <= 1 else float(value)
+    return f"{v:.2f}".rstrip("0").rstrip(".")
+
+
+def _map_label(meta: dict[str, Any]) -> str | None:
+    name = meta.get("map_name")
+    version = meta.get("map_version")
+    if name and version:
+        return f"{name} [{version}]"
+    return version or name or None
+
+
+def _lead(evidence: dict[str, Any], question: str | None) -> str:
+    meta = evidence.get("meta") or {}
+    intent = question_intent(question, meta.get("playmode"))
+    label = _map_label(meta)
+    bpm = _fmt(meta.get("bpm"))
+    density = _fmt(meta.get("density"))
+    map_part = ""
+    if label:
+        extras = []
+        if bpm != "нет данных":
+            extras.append(f"{bpm} BPM")
+        if density != "нет данных":
+            extras.append(f"~{density} нот/с")
+        map_part = f" на `{label}`" + (f" ({', '.join(extras)})" if extras else "")
+    prefixes = {
+        "streams": "Про жимку и стримы",
+        "bursts": "Про быстрые серии",
+        "stamina": "Про выносливость",
+        "aim": "Про наведение",
+        "reading": "Про чтение карты",
+        "timing": "Про точность и тайминг",
+        "mania_dense": "Про джеки и длинные ноты",
+        "map": "Разбор карты",
+        "general": "Разобрал твой плей",
+    }
+    lead = prefixes.get(intent, "Разобрал твой плей")
+    if intent == "map" and label:
+        extras = []
+        if bpm != "нет данных":
+            extras.append(f"{bpm} BPM")
+        if density != "нет данных":
+            extras.append(f"плотность ~{density} нот/с")
+        return f"**{lead} {label}**" + (f" — {', '.join(extras)}." if extras else ".")
+    return f"**{lead}{map_part}:**"
+
+
+def _facts(evidence: dict[str, Any]) -> list[str]:
+    summary = evidence.get("summary") or {}
+    tapping = evidence.get("tapping") or {}
+    aim = evidence.get("aim") or {}
+    mania = evidence.get("mania") or {}
+    meta = evidence.get("meta") or {}
+    out: list[str] = []
+
+    acc = _pct(summary.get("accuracy"))
+    miss = summary.get("count_miss")
+    combo = summary.get("combo")
+    max_combo = summary.get("max_combo")
+    ur = summary.get("ur") or tapping.get("std_dev_ms")
+    parts = []
+    if acc is not None:
+        parts.append(f"точность {acc}%")
+    if miss is not None:
+        word = "промах" if int(miss) == 1 else ("промаха" if 2 <= int(miss) <= 4 else "промахов")
+        parts.append(f"{_fmt(miss)} {word}")
+    if combo is not None and max_combo is not None:
+        parts.append(f"комбо {_fmt(combo)} из {_fmt(max_combo)}")
+    if ur is not None:
+        parts.append(f"UR {_fmt(ur)}")
+    if parts:
+        out.append("По цифрам: " + ", ".join(parts) + ".")
+
+    if meta.get("playmode") == "standard":
+        snap = aim.get("avg_snap_error_px")
+        under = aim.get("undershoot_ratio")
+        over = aim.get("overshoot_ratio")
+        if snap is not None:
+            detail = f"средняя ошибка наведения {_fmt(snap)} px"
+            if under is not None:
+                detail += f", недолётов {_fmt(under)}"
+            if over is not None:
+                detail += f", перелётов {_fmt(over)}"
+            out.append("По наведению: " + detail + ".")
+        mean = tapping.get("mean_offset_ms")
+        if mean is not None:
+            side = "раньше ноты" if float(mean) < -5 else ("позже ноты" if float(mean) > 5 else "почти в ноль")
+            out.append(f"По таймингу: средний offset {_fmt(mean)} мс — нажатия идут {side}.")
+    elif meta.get("playmode") == "mania":
+        mean = tapping.get("mean_offset_ms")
+        if mean is not None:
+            side = "раньше ноты" if float(mean) < -5 else ("позже ноты" if float(mean) > 5 else "почти в ноль")
+            out.append(f"По таймингу: средний offset {_fmt(mean)} мс — нажатия идут {side}.")
+        hand = mania.get("hand_balance_ratio")
+        ln = mania.get("ln_release_mean_offset_ms")
+        if hand is not None:
+            out.append(f"Баланс рук: {_fmt(hand)} — руки нагружены неравномерно.")
+        if ln is not None:
+            out.append(f"Отпускание длинных нот: {_fmt(ln)} мс относительно идеального момента.")
+        bias = mania.get("column_bias_ms")
+        if isinstance(bias, list) and bias:
+            formatted = ", ".join(_fmt(v) for v in bias)
+            out.append(f"Смещение по колонкам: {formatted} мс.")
+
+    incidents = evidence.get("critical_incidents") or []
+    if incidents:
+        top = incidents[0]
+        t = _fmt(top.get("time_ms"))
+        raw_obj = str(top.get("object_type") or "note")
+        raw_judgement = str(top.get("judgement") or "miss")
+        obj = OBJECT_LABEL.get(raw_obj, raw_obj)
+        judgement = JUDGEMENT_LABEL.get(raw_judgement, raw_judgement)
+        where = f" на {t} мс" if t != "нет данных" else ""
+        out.append(f"Самый заметный момент{where}: {obj}, {judgement}.")
+    return out
+
+
+def _cause(evidence: dict[str, Any], question: str | None) -> str:
+    incidents = evidence.get("critical_incidents") or []
+    tag = _dominant_tag(incidents)
+    meta = evidence.get("meta") or {}
+    bpm = _fmt(meta.get("bpm"))
+    density = _fmt(meta.get("density"))
+    if tag and tag in HUMAN_TAG_REASON:
+        reason = HUMAN_TAG_REASON[tag]
+        if question_intent(question, meta.get("playmode")) == "streams" and density != "нет данных":
+            reason += f" На этой карте плотность около {density} нот/с" + (f" при {bpm} BPM" if bpm != "нет данных" else "") + ", так что запас на ошибку небольшой."
+        return "**Почему так происходит:** " + reason
+    if incidents:
+        return (
+            "**Почему так происходит:** по реплею видны отдельные промахи, но устойчивый паттерн "
+            "по одному типу ошибок я не выделил — похоже, проблемы разбросаны. Ниже даю базовый план, "
+            "а после пары тренировок разбор станет точнее."
+        )
+    if summary_has_data(evidence):
+        return (
+            "**Почему так происходит:** явного повторяющегося паттерна по нотам я не нашёл — "
+            "похоже, ошибки разбросаны, а не привязаны к одному типу нот. Ниже даю базовый план, "
+            "а с реплеем смогу указать точнее."
+        )
+    return (
+        "**Почему так происходит:** данных пока мало, чтобы уверенно назвать причину. "
+        "Пришли скор с реплеем (или `/coach replay`), и я разберу конкретные ноты и тайминги."
+    )
+
+
+def summary_has_data(evidence: dict[str, Any]) -> bool:
+    summary = evidence.get("summary") or {}
+    return any(v is not None for v in summary.values())
+
+
+HUMAN_DRILL_TEXT = {
+    "D-STD-AIM-01": "Возьми карту чуть сложнее по CS и замедли её на десять процентов. Отрабатывай короткие прыжки и спокойно доводи курсор до центра ноты, без рывка. Признак прогресса: средняя ошибка наведения и доля недолётов идут вниз.",
+    "D-STD-AIM-02": "Погоняй широкие углы на пониженной скорости: перед нотой делай короткую остановку и выходи из угла мягко, не проскакивая цель. Признак прогресса: перелётов становится меньше.",
+    "D-STD-TAP-01": "Короткие серии на несколько нот с небольшим шагом скорости и отдыхом между подходами. Следи, чтобы пальцы не зажимались и не сбивали ритм к концу серии. Признак прогресса: проседание точности на длинных отрезках уменьшается, поздних нажатий меньше.",
+    "D-STD-READ-01": "Поставь низкий AR на плотной карте и сбавь скорость до комфортной. Читай паттерн на подходе, а не в последний момент. Признак прогресса: ошибок из-за позднего чтения и промахов на плотных местах становится меньше.",
+    "D-STD-RHY-01": "Потренируйся под метроном с узким окном попадания и лови момент ровно в ноль, не забегая вперёд и не опаздывая. Признак прогресса: средний offset ближе к нулю, UR и разброс нажатий падают.",
+    "D-MN-JACK-01": "Короткие серии повторов в одной колонке с отдыхом между ними. Держи предплечье расслабленным, удары ровными, не зажимай пальцы. Признак прогресса: поздних нажатий и пропусков на джеках становится меньше.",
+    "D-MN-LN-01": "Отдельно потренируй отпускание длинных нот: считай удержание до конца хвоста и отпускай точно в момент релиза, а не раньше. Признак прогресса: ранних отпусканий и сорванных хвостов становится меньше.",
+    "D-MN-IND-01": "Развязка крайних пальцев через медленные триллы и паттерны с чередованием рук. Начни с чистого тайминга на низкой скорости, только потом добавляй темп. Признак прогресса: разница между пальцами и руками уменьшается.",
+    "D-MN-ACC-01": "На низком BPM и стабильном скроллспиде лови ровные точные попадания без спама: важна синхронизация рук, а не скорость. Признак прогресса: UR падает, баланс рук выравнивается.",
+}
+
+
+def _plan(evidence: dict[str, Any]) -> str:
+    registry = _load_registry()
+    incidents = evidence.get("critical_incidents") or []
+    tag = _dominant_tag(incidents)
+    playmode = (evidence.get("meta") or {}).get("playmode")
+    priority = DRILL_BY_TAG.get(tag, [])
+    drills = [registry[d] for d in priority if d in registry and registry[d].get("playmode") == playmode][:2]
+    if not drills:
+        fallback = "D-STD-RHY-01" if playmode == "standard" else "D-MN-ACC-01"
+        if fallback in registry:
+            drills = [registry[fallback]]
+    if not drills:
+        return "**Что делать:** пока нечего рекомендовать — нет ни метрик, ни реплея."
+    lines = ["**Что делать:**"]
+    for drill in drills:
+        description = HUMAN_DRILL_TEXT.get(drill["id"], f"{drill['method']} Признак прогресса: {drill['metric']}")
+        lines.append(f"- **{drill['id']}** ({drill['name']}): {description}")
+    return "\n".join(lines)
+
+
+def _load_registry() -> dict[str, dict[str, Any]]:
+    import json
+    from pathlib import Path
+
+    path = Path(__file__).with_name("drill_registry.json")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return {item["id"]: item for item in data.get("drills", [])}
+
+
+def _closing(evidence: dict[str, Any]) -> str:
+    incidents = evidence.get("critical_incidents") or []
+    summary = evidence.get("summary") or {}
+    if not incidents and not summary_has_data(evidence):
+        return "Пока это только ориентир: как только появятся метрики скоры и реплей, разбор станет конкретным."
+    if not incidents:
+        return "Реплей с таймингами пока не подгружен, поэтому про конкретные промахи по нотам я не выдумываю — оценка по доступным цифрам."
+    return "Потренируй это пару дней и сравни точность, UR и число промахов: прогресс будет виден по цифрам, а не на ощупь."
+
+
+def build_human_variants(
+    evidence: dict[str, Any],
+    question: str | None = None,
+    registry: dict[str, Any] | None = None,
+) -> list[str]:
+    """Finite set of natural, fully evidence-grounded answer variants.
+
+    Used both for the deterministic human fallback and for the strict B1 grammar:
+    B1 composes a fluent reply from grounded blocks and cannot invent facts.
+    """
+    lead = _lead(evidence, question)
+    facts = _facts(evidence)
+    fact_block = " ".join(facts[:4]) if facts else "Пока нет ни точности, ни таймингов, ни инцидентов — судить не по чему."
+    cause = _cause(evidence, question)
+    plan = _plan(evidence)
+    closing = _closing(evidence)
+
+    alt_fact = " ".join(reversed(facts[:3])) if len(facts) >= 2 else fact_block
+    variants = [
+        "\n\n".join([f"{lead} {fact_block}", cause, plan, closing]),
+        "\n\n".join([f"{lead}\n\n{alt_fact}", cause, plan, closing]),
+    ]
+    return variants
+
+
+def build_human_answer(evidence: dict[str, Any], question: str | None = None) -> str:
+    return build_human_variants(evidence, question)[0]
+
+
+def build_human_grammar(
+    evidence: dict[str, Any],
+    question: str | None = None,
+    registry: dict[str, Any] | None = None,
+) -> str:
+    """GBNF letting B1 choose a grounded human phrasing of the analysis."""
+    variants = build_human_variants(evidence, question, registry)
+    alts = " | ".join('"' + v.replace("\\", "\\\\").replace('"', '\\"').replace("\r", "").replace("\n", "\\n") + '"' for v in variants)
+    return f"root ::= {alts}\n"
