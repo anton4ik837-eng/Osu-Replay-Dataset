@@ -90,7 +90,7 @@
             "process_priority": "below_normal",
             "process_priority_windows": "BELOW_NORMAL_PRIORITY_CLASS",
             "max_context_tokens": 2048,
-            "max_output_tokens": 448,
+            "max_output_tokens": 768,
             "target_ram_mb": 450
           }
         },

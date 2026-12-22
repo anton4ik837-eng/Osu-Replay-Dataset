@@ -155,6 +155,9 @@ def validate_coach_response(
             return False, "human response lacks paragraph structure"
         if "=нет данных" in clean or "нет данных/нет данных" in clean:
             return False, "raw missing-data placeholder in response"
+        closings = ("Потренируй это", "Пока это только ориентир", "Реплей с таймингами")
+        if not any(marker in clean for marker in closings):
+            return False, "human response truncated (missing closing)"
 
     registry = _load_registry(drill_registry)
     playmode = ((evidence.get("meta") or {}).get("playmode"))
