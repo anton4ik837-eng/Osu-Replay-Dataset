@@ -320,7 +320,6 @@ class LocalGGUFRunner:
             "--repeat-penalty", "1.15",
             "--repeat-last-n", "64",
             "--no-display-prompt",
-            "-no-conversation",
         ]
         grammar_file = None
         if self.grammar:
