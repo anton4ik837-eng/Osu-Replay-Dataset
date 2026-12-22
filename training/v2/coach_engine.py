@@ -320,6 +320,7 @@ class LocalGGUFRunner:
             "--repeat-penalty", "1.15",
             "--repeat-last-n", "64",
             "--no-display-prompt",
+            "-no-conversation",
         ]
         grammar_file = None
         if self.grammar:
@@ -330,6 +331,7 @@ class LocalGGUFRunner:
                 fh.write(self.grammar)
             cmd += ["--grammar-file", grammar_file]
         kwargs: dict[str, Any] = {
+            "stdin": subprocess.DEVNULL,
             "capture_output": True,
             "text": True,
             "encoding": "utf-8",
