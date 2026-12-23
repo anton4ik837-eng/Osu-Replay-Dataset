@@ -483,7 +483,7 @@ class LocalGGUFRunner:
             if DECODE_MODE == "raw":
                 # Unconstrained decoding for experiments: validator + B0 reject drift.
                 self.grammar = None
-                self.max_tokens = min(self.max_tokens, 160)
+                self.max_tokens = min(self.max_tokens, 260)
                 messages = _build_human_free_messages(evidence, question, registry)
             elif DECODE_MODE == "finite":
                 self.grammar = build_human_grammar(evidence, question, registry)

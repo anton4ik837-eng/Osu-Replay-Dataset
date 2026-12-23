@@ -24,4 +24,8 @@ dataset/evidence/
 # Live coach response log (accumulated locally, not committed)
 training/v2/live_coach_log.jsonl
 training/v2/train_live.jsonl
+# SubQ teacher generation scratch and logs
+training/v2/raw_subq_smoke*.jsonl
+training/v2/subq_generation.log
+training/v2/subq_bad_rows.jsonl
 
