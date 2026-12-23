@@ -167,9 +167,11 @@ def _facts(evidence: dict[str, Any]) -> list[str]:
         if ln is not None:
             out.append(f"Отпускание длинных нот: {_fmt(ln)} мс относительно идеального момента.")
         bias = mania.get("column_bias_ms")
-        if isinstance(bias, list) and bias:
-            formatted = ", ".join(_fmt(v) for v in bias)
-            out.append(f"Смещение по колонкам: {formatted} мс.")
+        if isinstance(bias, list):
+            known = [v for v in bias if v is not None]
+            if known:
+                formatted = ", ".join(_fmt(v) for v in known)
+                out.append(f"Смещение по колонкам: {formatted} мс.")
 
     incidents = evidence.get("critical_incidents") or []
     if incidents:
@@ -180,7 +182,12 @@ def _facts(evidence: dict[str, Any]) -> list[str]:
         obj = OBJECT_LABEL.get(raw_obj, raw_obj)
         judgement = JUDGEMENT_LABEL.get(raw_judgement, raw_judgement)
         where = f" на {t} мс" if t != "нет данных" else ""
-        out.append(f"Самый заметный момент{where}: {obj}, {judgement}.")
+        detail = f"Самый заметный момент{where}: {obj}, {judgement}"
+        distance = top.get("cursor_distance_px")
+        radius = top.get("hit_radius_px")
+        if distance is not None and radius is not None and float(distance) > float(radius):
+            detail += f", курсор в {_fmt(distance)} px от цели при радиусе {_fmt(radius)} px"
+        out.append(detail + ".")
     return out
 
 
@@ -198,16 +205,67 @@ HUMAN_TAG_REASON_SHORT = {
 }
 
 
+def _intent_tag(evidence: dict[str, Any], question: str | None) -> str | None:
+    """Pick the grounded cause tag that matches both the evidence and the player's question."""
+    incidents = evidence.get("critical_incidents") or []
+    dominant = _dominant_tag(incidents)
+    meta = evidence.get("meta") or {}
+    mode = meta.get("playmode")
+    intent = question_intent(question, mode)
+    aim = evidence.get("aim") or {}
+    tapping = evidence.get("tapping") or {}
+    summary = evidence.get("summary") or {}
+    mania = evidence.get("mania") or {}
+    top = incidents[0] if incidents else {}
+    distance = top.get("cursor_distance_px")
+    radius = top.get("hit_radius_px")
+    far_aim = (
+        distance is not None
+        and radius is not None
+        and float(distance) > float(radius) * 1.5
+    )
+
+    if mode == "standard":
+        if intent == "aim":
+            if dominant in {"underaim", "overaim"}:
+                return dominant
+            if far_aim or (aim.get("avg_snap_error_px") is not None and float(aim["avg_snap_error_px"]) > 30):
+                over = aim.get("overshoot_ratio")
+                under = aim.get("undershoot_ratio")
+                if over is not None and under is not None and float(over) > float(under):
+                    return "overaim"
+                return "underaim"
+        if intent in {"streams", "bursts", "stamina", "timing"}:
+            if dominant in {"finger_lock", "stamina_drain"}:
+                return dominant
+            if summary.get("count_miss") or tapping.get("std_dev_ms"):
+                return "finger_lock" if (tapping.get("mean_offset_ms") or 0) >= 0 else "stamina_drain"
+        if intent == "reading" and dominant == "reading_panic":
+            return "reading_panic"
+    elif mode == "mania" and intent == "mania_dense":
+        if dominant in {"jack_lock", "ln_early_release", "ln_miss_tail", "hand_desync", "outer_finger_weakness"}:
+            return dominant
+        density = meta.get("density")
+        if (summary.get("count_miss") or 0) > 10 and density is not None and float(density) > 8:
+            return "jack_lock"
+        if mania.get("ln_release_mean_offset_ms") is not None:
+            return "ln_early_release"
+    return dominant
+
+
 def _cause(evidence: dict[str, Any], question: str | None) -> str:
     incidents = evidence.get("critical_incidents") or []
-    tag = _dominant_tag(incidents)
+    tag = _intent_tag(evidence, question)
     meta = evidence.get("meta") or {}
     density = _fmt(meta.get("density"))
+    intent = question_intent(question, meta.get("playmode"))
     if tag and tag in HUMAN_TAG_REASON_SHORT:
         reason = HUMAN_TAG_REASON_SHORT[tag]
-        if question_intent(question, meta.get("playmode")) == "streams" and density != "нет данных":
+        if intent in {"streams", "mania_dense"} and density != "нет данных":
             reason += f" При плотности ~{density} нот/с запас на ошибку небольшой."
         return "**Почему так происходит:** " + reason
+    if intent == "aim" and meta.get("playmode") == "standard":
+        return "**Почему так происходит:** по цифрам наведение держится, но промахи привязаны к далёким от цели движениям."
     if incidents or summary_has_data(evidence):
         return "**Почему так происходит:** устойчивый тип ошибки по реплею не выделился — промахи разбросаны, ниже базовый план."
     return "**Почему так происходит:** данных мало; пришли скор с реплеем, и я разберу конкретные ноты и тайминги."
@@ -244,12 +302,29 @@ HUMAN_DRILL_TEXT_SHORT = {
 }
 
 
-def _plan(evidence: dict[str, Any]) -> str:
+def _plan(evidence: dict[str, Any], question: str | None = None) -> str:
     registry = _load_registry()
-    incidents = evidence.get("critical_incidents") or []
-    tag = _dominant_tag(incidents)
-    playmode = (evidence.get("meta") or {}).get("playmode")
-    priority = DRILL_BY_TAG.get(tag, [])
+    tag = _intent_tag(evidence, question)
+    meta = evidence.get("meta") or {}
+    playmode = meta.get("playmode")
+    intent = question_intent(question, playmode)
+    priority = list(DRILL_BY_TAG.get(tag, []))
+    if playmode == "standard":
+        if intent == "aim" and not any(d.startswith("D-STD-AIM") for d in priority):
+            aim = evidence.get("aim") or {}
+            over = aim.get("overshoot_ratio")
+            under = aim.get("undershoot_ratio")
+            priority.insert(0, "D-STD-AIM-02" if (over is not None and under is not None and float(over) > float(under)) else "D-STD-AIM-01")
+        elif intent in {"streams", "bursts", "stamina"} and not any(d in {"D-STD-TAP-01", "D-STD-RHY-01"} for d in priority):
+            priority.insert(0, "D-STD-TAP-01")
+    elif playmode == "mania" and intent == "mania_dense":
+        ln = evidence.get("mania") or {}
+        if ln.get("ln_release_mean_offset_ms") is not None or any(
+            (i.get("auto_tag") or "").startswith("ln_") for i in (evidence.get("critical_incidents") or [])
+        ):
+            priority.insert(0, "D-MN-LN-01")
+        elif not any(d in {"D-MN-JACK-01", "D-MN-LN-01"} for d in priority):
+            priority.insert(0, "D-MN-JACK-01")
     drills = [registry[d] for d in priority if d in registry and registry[d].get("playmode") == playmode][:1]
     if not drills:
         fallback = "D-STD-RHY-01" if playmode == "standard" else "D-MN-ACC-01"
@@ -271,12 +346,20 @@ def _load_registry() -> dict[str, dict[str, Any]]:
     return {item["id"]: item for item in data.get("drills", [])}
 
 
-def _closing(evidence: dict[str, Any]) -> str:
+def _closing(evidence: dict[str, Any], question: str | None = None) -> str:
     incidents = evidence.get("critical_incidents") or []
     if not incidents and not summary_has_data(evidence):
         return "Пока это только ориентир: со скором и реплеем разбор станет точнее."
     if not incidents:
         return "Реплей с таймингами не подгружен, поэтому оценка только по доступным цифрам."
+    meta = evidence.get("meta") or {}
+    intent = question_intent(question, meta.get("playmode"))
+    if intent == "aim":
+        return "Потренируй это пару дней на тех же картах и сравни ошибку наведения и промахи."
+    if intent in {"streams", "bursts", "stamina"}:
+        return "Потренируй это пару дней и сравни UR и число промахов на той же карте."
+    if intent == "mania_dense":
+        return "Потренируй это пару дней и сравни промахи и ровность рук на плотных участках."
     return "Потренируй это пару дней и сравни точность, UR и промахи по цифрам."
 
 
@@ -295,8 +378,8 @@ def build_human_variants(
     facts = _facts(evidence)
     fact_block = " ".join(facts[:3]) if facts else "Пока нет ни точности, ни таймингов, ни инцидентов — судить не по чему."
     cause = _cause(evidence, question)
-    plan = _plan(evidence)
-    closing = _closing(evidence)
+    plan = _plan(evidence, question)
+    closing = _closing(evidence, question)
 
     alt_fact = " ".join(reversed(facts[:2])) if len(facts) >= 2 else fact_block
     variants = [

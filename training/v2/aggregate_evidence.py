@@ -6,11 +6,25 @@ import copy
 from typing import Any
 
 from evidence_types import normalize_evidence, validate_evidence
+from heuristic_tagger import tag_incident
 
 
 def _mean(values: list[Any]) -> float | None:
     nums = [float(v) for v in values if isinstance(v, (int, float)) and not isinstance(v, bool)]
     return sum(nums) / len(nums) if nums else None
+
+
+def _median(values: list[Any]) -> float | None:
+    nums = sorted(float(v) for v in values if isinstance(v, (int, float)) and not isinstance(v, bool))
+    if not nums:
+        return None
+    mid = len(nums) // 2
+    return nums[mid] if len(nums) % 2 else (nums[mid - 1] + nums[mid]) / 2
+
+
+def _robust(values: list[Any]) -> float | None:
+    """Median for 3+ replays (resists one broken/afk replay), mean otherwise."""
+    return _median(values) if len([v for v in values if isinstance(v, (int, float)) and not isinstance(v, bool)]) >= 3 else _mean(values)
 
 
 def _sum(values: list[Any]) -> int | None:
@@ -41,7 +55,8 @@ def _mean_lists(values: list[Any]) -> list[float | None] | None:
     if not lists:
         return None
     size = max(len(v) for v in lists)
-    return [_round(_mean([v[i] for v in lists if i < len(v)])) for i in range(size)]
+    result = [_round(_mean([v[i] for v in lists if i < len(v)])) for i in range(size)]
+    return result if any(v is not None for v in result) else None
 
 
 def _incident_rank(incident: dict[str, Any]) -> tuple[int, float, float]:
@@ -82,8 +97,8 @@ def aggregate_evidence(pieces: list[dict[str, Any]]) -> dict[str, Any]:
             maps.append(str(name))
 
     mean_offset = _round(_mean([t.get("mean_offset_ms") for t in tappings]))
-    ur = _round(_mean([s.get("ur") for s in summaries]))
-    accuracy = _round(_mean([s.get("accuracy") for s in summaries]))
+    ur = _round(_robust([s.get("ur") for s in summaries]))
+    accuracy = _round(_robust([s.get("accuracy") for s in summaries]))
     score_sum = _sum([s.get("score") for s in summaries])
     combo_values = [s.get("combo") for s in summaries if isinstance(s.get("combo"), int)]
     max_combo_values = [s.get("max_combo") for s in summaries if isinstance(s.get("max_combo"), int)]
@@ -128,8 +143,8 @@ def aggregate_evidence(pieces: list[dict[str, Any]]) -> dict[str, Any]:
     if mode == "standard":
         base["mania"] = None
         base["aim"] = {
-            "avg_snap_error_px": _round(_mean([a.get("avg_snap_error_px") for a in aims])),
-            "cursor_speed_variance": _round(_mean([a.get("cursor_speed_variance") for a in aims])),
+            "avg_snap_error_px": _round(_robust([a.get("avg_snap_error_px") for a in aims])),
+            "cursor_speed_variance": _round(_robust([a.get("cursor_speed_variance") for a in aims])),
             "overshoot_ratio": _round(_mean([a.get("overshoot_ratio") for a in aims])),
             "undershoot_ratio": _round(_mean([a.get("undershoot_ratio") for a in aims])),
         } if aims else None
@@ -148,8 +163,27 @@ def aggregate_evidence(pieces: list[dict[str, Any]]) -> dict[str, Any]:
         base["mania"] = None
 
     incidents = []
+    seen: set[tuple[Any, ...]] = set()
+    key_count = ((base.get("mania") or {}).get("key_count"))
     for piece in pieces:
-        incidents.extend([dict(i) for i in (piece.get("critical_incidents") or []) if isinstance(i, dict)])
+        for raw in (piece.get("critical_incidents") or []):
+            if not isinstance(raw, dict):
+                continue
+            item = dict(raw)
+            key = (
+                item.get("time_ms"),
+                item.get("object_type"),
+                item.get("judgement"),
+                item.get("column"),
+                item.get("offset_ms"),
+                item.get("cursor_distance_px"),
+            )
+            if key in seen:
+                continue
+            seen.add(key)
+            if mode:
+                item["auto_tag"] = item.get("auto_tag") or tag_incident(item, playmode=mode, key_count=key_count)
+            incidents.append(item)
     incidents.sort(key=_incident_rank, reverse=True)
     base["critical_incidents"] = incidents[:5]
 

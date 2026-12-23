@@ -50,7 +50,13 @@ def _is_underaim(incident: dict[str, Any]) -> bool:
     outside = float(distance) > float(radius)
     if not outside:
         return False
-    return toward is True or (to_target is not None and float(to_target) > 0)
+    if toward is True or (to_target is not None and float(to_target) > 0):
+        return True
+    # Direction flags are not emitted by every replay extractor. A clear miss whose
+    # cursor stayed far outside the hit radius is still an underaim signal.
+    if float(distance) > float(radius) * 1.5 and incident.get("judgement") in {"miss", "50"}:
+        return True
+    return False
 
 
 def _is_overaim(incident: dict[str, Any]) -> bool:
