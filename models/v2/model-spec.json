@@ -37,7 +37,9 @@
       "type": "rules+stats",
       "runtime": "local-cpu-light",
       "builder": "training/v2/build_evidence.py",
-      "validator": "training/v2/evidence_types.py"
+      "validator": "training/v2/evidence_types.py",
+      "aggregator": "training/v2/aggregate_evidence.py",
+      "max_replays_per_request": 3
     },
     "vision": {
       "default": "v0_heuristic_pre_classifier",
@@ -174,6 +176,13 @@
       "batch_size": 4,
       "grad_accum": 4,
       "max_seq_length": 768
+    },
+    "live_learning": {
+      "module": "training/v2/live_learning.py",
+      "log": "training/v2/live_coach_log.jsonl",
+      "sft_export": "training/v2/train_live.jsonl",
+      "mode": "offline_sft_accumulation",
+      "policy": "validated_player_answers_only"
     }
   }
 }
