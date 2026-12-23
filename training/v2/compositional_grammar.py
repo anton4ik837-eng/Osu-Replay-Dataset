@@ -243,9 +243,6 @@ def build_compositional_grammar(
         grounded_facts.append(f"ошибка наведения {_fmt(aim['avg_snap_error_px'])} px")
     if playmode == "mania" and mania.get("hand_balance_ratio") is not None:
         grounded_facts.append(f"баланс рук {_fmt(mania['hand_balance_ratio'])}")
-    replay_count = meta.get("replay_count")
-    if isinstance(replay_count, int) and replay_count > 1:
-        grounded_facts.insert(0, f"по {replay_count} реплеям")
     grounded_facts = [f for f in dict.fromkeys(grounded_facts) if _mode_safe(f, playmode)]
     if not grounded_facts:
         grounded_facts = [f for f in facts if _mode_safe(f, playmode)][:2]
@@ -307,7 +304,10 @@ def build_compositional_grammar(
         "Потренируй это пару подходов и посмотри, ушли ли лишние ошибки.",
     ]
 
-    count = min(3, max(len(compact_causes), len(ultra_plans), 2))
+    # One unique drill line per variant: repeating the same "- **D-STD-..." prefix
+    # across GBNF alternatives makes llama-completion splice an ID from one
+    # alternative with the action text of another.
+    count = min(3, len(ultra_plans), max(len(compact_causes), 2))
     variants: list[str] = []
     for i in range(count):
         lead = compact_leads[i % len(compact_leads)]
@@ -316,13 +316,10 @@ def build_compositional_grammar(
         fact_line = fact_a if fact_a == fact_b else f"{fact_a}, {fact_b}."
         if not fact_line.endswith("."):
             fact_line += "."
-        plan_a = ultra_plans[i % len(ultra_plans)]
-        plan_b = ultra_plans[(i + 1) % len(ultra_plans)]
-        plan_lines = plan_a if plan_a == plan_b else f"{plan_a}\n{plan_b}"
         variant = (
             f"{lead} {fact_line}\n\n"
             f"**Почему так происходит:** {compact_causes[i % len(compact_causes)]}\n\n"
-            f"**Что делать:**\n{plan_lines}\n\n"
+            f"**Что делать:**\n{ultra_plans[i]}\n\n"
             f"{closings[i % len(closings)]}"
         )
         variants.append(variant)
