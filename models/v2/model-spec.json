@@ -95,6 +95,17 @@
             "max_output_tokens": 768,
             "b1_deadline_seconds": 24,
             "target_ram_mb": 450
+          },
+          "decode_modes": {
+            "env": "COACH_V2_DECODE",
+            "default": "compositional",
+            "options": [
+              "raw",
+              "finite",
+              "compositional"
+            ],
+            "raw": "free generation without grammar, guarded by contract_validator and B0 fallback",
+            "compositional": "compact compositional GBNF assembled from grounded evidence blocks"
           }
         },
         "b1_http": {
@@ -159,8 +170,8 @@
   },
   "training": {
     "distillation_filter": "training/v2/filter_distillation.py",
-    "teacher_dataset_raw": "training/v2/raw_teacher_api.jsonl",
-    "teacher_dataset_clean": "training/v2/train_clean_api.jsonl",
+    "teacher_dataset_raw": "training/v2/raw_subq_responses.jsonl",
+    "teacher_dataset_clean": "training/v2/train_subq_clean.jsonl",
     "sft_script": "training/v2/train_sft.py",
     "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
     "filter_rules": [
@@ -183,6 +194,11 @@
       "sft_export": "training/v2/train_live.jsonl",
       "mode": "offline_sft_accumulation",
       "policy": "validated_player_answers_only"
-    }
+    },
+    "teacher_model": "subq-savant-1.4",
+    "teacher_provider": "opencode_go",
+    "teacher_examples": 1590,
+    "teacher_generator": "training/v2/generate_subq_dataset.py",
+    "colab_notebook": "training/v2/colab_train.ipynb"
   }
 }
