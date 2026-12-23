@@ -38,13 +38,16 @@ def _row_to_messages(row: dict[str, Any], prompt_text: str, registry: dict[str, 
     evidence = row.get("evidence") or row.get("input_evidence") or row.get("coach_evidence") or {}
     question = row.get("question") or row.get("input_question") or "Разбери этот скор и дай конкретный план."
     response = row.get("teacher_response") or row.get("response") or row.get("output") or row.get("answer") or ""
-    playmode = ((evidence.get("meta") or {}).get("playmode"))
-    allowed = [d["id"] for d in registry.get("drills", []) if d.get("playmode") == playmode]
-    user = (
-        f"Вопрос: {question}\n\n"
-        f"Разрешённые drill ID: {', '.join(allowed)}\n\n"
-        f"coach_evidence.json:\n{json.dumps(evidence, ensure_ascii=False, indent=2)}"
-    )
+    if row.get("kind") == "chat":
+        user = f"Вопрос: {question}"
+    else:
+        playmode = ((evidence.get("meta") or {}).get("playmode"))
+        allowed = [d["id"] for d in registry.get("drills", []) if d.get("playmode") == playmode]
+        user = (
+            f"Вопрос: {question}\n\n"
+            f"Разрешённые drill ID: {', '.join(allowed)}\n\n"
+            f"coach_evidence.json:\n{json.dumps(evidence, ensure_ascii=False, indent=2)}"
+        )
     return {"system": prompt_text, "user": user, "assistant": str(response)}
 
 
