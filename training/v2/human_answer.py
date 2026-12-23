@@ -182,33 +182,33 @@ def _facts(evidence: dict[str, Any]) -> list[str]:
     return out
 
 
+HUMAN_TAG_REASON_SHORT = {
+    "underaim": "Курсор не дотягивает до зоны попадания, поэтому нота срывается даже при верном тайминге.",
+    "overaim": "Движение проскакивает цель, и попадание ломается на откате вместо точного довода.",
+    "reading_panic": "Паттерн читается в последний момент, и движение не успевает выстроиться к ноте.",
+    "finger_lock": "Наведение на месте, а нажатие запаздывает — пальцы залипают на быстрой серии.",
+    "stamina_drain": "К концу карты накапливается усталость, нажатия уходят в late, точность проседает.",
+    "jack_lock": "Повторы в одной колонке сжимают пальцы, нота уходит в late или пропускается.",
+    "ln_early_release": "Палец отпускает длинную ноту раньше конца хвоста, вместе с головой ноты.",
+    "ln_miss_tail": "Удержание длинной ноты срывается до завершения хвоста.",
+    "hand_desync": "Руки расходятся по таймингу на аккордах: одна колонка вовремя, вторая опаздывает.",
+    "outer_finger_weakness": "Крайние пальцы работают хуже средних, на них падает основная часть промахов.",
+}
+
+
 def _cause(evidence: dict[str, Any], question: str | None) -> str:
     incidents = evidence.get("critical_incidents") or []
     tag = _dominant_tag(incidents)
     meta = evidence.get("meta") or {}
-    bpm = _fmt(meta.get("bpm"))
     density = _fmt(meta.get("density"))
-    if tag and tag in HUMAN_TAG_REASON:
-        reason = HUMAN_TAG_REASON[tag]
+    if tag and tag in HUMAN_TAG_REASON_SHORT:
+        reason = HUMAN_TAG_REASON_SHORT[tag]
         if question_intent(question, meta.get("playmode")) == "streams" and density != "нет данных":
-            reason += f" На этой карте плотность около {density} нот/с" + (f" при {bpm} BPM" if bpm != "нет данных" else "") + ", так что запас на ошибку небольшой."
+            reason += f" При плотности ~{density} нот/с запас на ошибку небольшой."
         return "**Почему так происходит:** " + reason
-    if incidents:
-        return (
-            "**Почему так происходит:** по реплею видны отдельные промахи, но устойчивый паттерн "
-            "по одному типу ошибок я не выделил — похоже, проблемы разбросаны. Ниже даю базовый план, "
-            "а после пары тренировок разбор станет точнее."
-        )
-    if summary_has_data(evidence):
-        return (
-            "**Почему так происходит:** явного повторяющегося паттерна по нотам я не нашёл — "
-            "похоже, ошибки разбросаны, а не привязаны к одному типу нот. Ниже даю базовый план, "
-            "а с реплеем смогу указать точнее."
-        )
-    return (
-        "**Почему так происходит:** данных пока мало, чтобы уверенно назвать причину. "
-        "Пришли скор с реплеем (или `/coach replay`), и я разберу конкретные ноты и тайминги."
-    )
+    if incidents or summary_has_data(evidence):
+        return "**Почему так происходит:** устойчивый тип ошибки по реплею не выделился — промахи разбросаны, ниже базовый план."
+    return "**Почему так происходит:** данных мало; пришли скор с реплеем, и я разберу конкретные ноты и тайминги."
 
 
 def summary_has_data(evidence: dict[str, Any]) -> bool:
@@ -229,24 +229,35 @@ HUMAN_DRILL_TEXT = {
 }
 
 
+HUMAN_DRILL_TEXT_SHORT = {
+    "D-STD-AIM-01": "Замедли карту и отрабатывай короткие прыжки, спокойно доводя курсор до центра ноты.",
+    "D-STD-AIM-02": "Погоняй широкие углы на пониженной скорости с короткой остановкой перед нотой, без проскока.",
+    "D-STD-TAP-01": "Короткие серии с небольшим шагом скорости и отдыхом, без зажима пальцев.",
+    "D-STD-READ-01": "Низкий AR и комфортная скорость: читай паттерн на подходе, а не в последний момент.",
+    "D-STD-RHY-01": "Метроном с узким окном попадания: лови момент ровно в ноль, без забегания вперёд.",
+    "D-MN-JACK-01": "Короткие серии повторов в одной колонке с отдыхом, ровные удары без зажима.",
+    "D-MN-LN-01": "Отдельно отрабатывай отпускание длинных нот точно по концу хвоста.",
+    "D-MN-IND-01": "Медленные триллы и чередование рук для развязки крайних пальцев.",
+    "D-MN-ACC-01": "Низкий BPM и ровные точные попадания: важна синхронизация рук, а не скорость.",
+}
+
+
 def _plan(evidence: dict[str, Any]) -> str:
     registry = _load_registry()
     incidents = evidence.get("critical_incidents") or []
     tag = _dominant_tag(incidents)
     playmode = (evidence.get("meta") or {}).get("playmode")
     priority = DRILL_BY_TAG.get(tag, [])
-    drills = [registry[d] for d in priority if d in registry and registry[d].get("playmode") == playmode][:2]
+    drills = [registry[d] for d in priority if d in registry and registry[d].get("playmode") == playmode][:1]
     if not drills:
         fallback = "D-STD-RHY-01" if playmode == "standard" else "D-MN-ACC-01"
         if fallback in registry:
             drills = [registry[fallback]]
     if not drills:
         return "**Что делать:** пока нечего рекомендовать — нет ни метрик, ни реплея."
-    lines = ["**Что делать:**"]
-    for drill in drills:
-        description = HUMAN_DRILL_TEXT.get(drill["id"], f"{drill['method']} Признак прогресса: {drill['metric']}")
-        lines.append(f"- **{drill['id']}** ({drill['name']}): {description}")
-    return "\n".join(lines)
+    drill = drills[0]
+    description = HUMAN_DRILL_TEXT_SHORT.get(drill["id"], str(drill.get("method") or "").split(".")[0])
+    return f"**Что делать:**\n- **{drill['id']}** ({drill['name']}): {description}"
 
 
 def _load_registry() -> dict[str, dict[str, Any]]:
@@ -260,12 +271,11 @@ def _load_registry() -> dict[str, dict[str, Any]]:
 
 def _closing(evidence: dict[str, Any]) -> str:
     incidents = evidence.get("critical_incidents") or []
-    summary = evidence.get("summary") or {}
     if not incidents and not summary_has_data(evidence):
-        return "Пока это только ориентир: как только появятся метрики скоры и реплей, разбор станет конкретным."
+        return "Пока это только ориентир: со скором и реплеем разбор станет точнее."
     if not incidents:
-        return "Реплей с таймингами пока не подгружен, поэтому про конкретные промахи по нотам я не выдумываю — оценка по доступным цифрам."
-    return "Потренируй это пару дней и сравни точность, UR и число промахов: прогресс будет виден по цифрам, а не на ощупь."
+        return "Реплей с таймингами не подгружен, поэтому оценка только по доступным цифрам."
+    return "Потренируй это пару дней и сравни точность, UR и промахи по цифрам."
 
 
 def build_human_variants(
@@ -273,19 +283,20 @@ def build_human_variants(
     question: str | None = None,
     registry: dict[str, Any] | None = None,
 ) -> list[str]:
-    """Finite set of natural, fully evidence-grounded answer variants.
+    """Finite set of compact, natural, fully evidence-grounded answer variants.
 
     Used both for the deterministic human fallback and for the strict B1 grammar:
     B1 composes a fluent reply from grounded blocks and cannot invent facts.
+    Variants stay short so CPU inference finishes inside the Worker request window.
     """
     lead = _lead(evidence, question)
     facts = _facts(evidence)
-    fact_block = " ".join(facts[:4]) if facts else "Пока нет ни точности, ни таймингов, ни инцидентов — судить не по чему."
+    fact_block = " ".join(facts[:3]) if facts else "Пока нет ни точности, ни таймингов, ни инцидентов — судить не по чему."
     cause = _cause(evidence, question)
     plan = _plan(evidence)
     closing = _closing(evidence)
 
-    alt_fact = " ".join(reversed(facts[:3])) if len(facts) >= 2 else fact_block
+    alt_fact = " ".join(reversed(facts[:2])) if len(facts) >= 2 else fact_block
     variants = [
         "\n\n".join([f"{lead} {fact_block}", cause, plan, closing]),
         "\n\n".join([f"{lead}\n\n{alt_fact}", cause, plan, closing]),

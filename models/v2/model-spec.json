@@ -89,8 +89,9 @@
             "threads": 2,
             "process_priority": "below_normal",
             "process_priority_windows": "BELOW_NORMAL_PRIORITY_CLASS",
-            "max_context_tokens": 2048,
+            "max_context_tokens": 768,
             "max_output_tokens": 768,
+            "b1_deadline_seconds": 24,
             "target_ram_mb": 450
           }
         },

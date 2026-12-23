@@ -306,7 +306,7 @@ class LocalGGUFRunner:
                 return found
         return None
 
-    def _generate_with_llama_cli(self, messages: list[dict[str, str]]) -> str:
+    def _generate_with_llama_cli(self, messages: list[dict[str, str]], timeout: float | None = None) -> str:
         cli = self._find_llama_cli()
         if not cli:
             raise RuntimeError("llama-cpp-python not installed and llama-cli not found")
@@ -338,7 +338,7 @@ class LocalGGUFRunner:
             "text": True,
             "encoding": "utf-8",
             "errors": "replace",
-            "timeout": float(os.environ.get("COACH_V2_B1_TIMEOUT", "150")),
+            "timeout": timeout if timeout is not None else float(os.environ.get("COACH_V2_B1_TIMEOUT", "150")),
         }
         if os.name == "nt":
             kwargs["creationflags"] = BELOW_NORMAL_PRIORITY_CLASS
@@ -361,25 +361,41 @@ class LocalGGUFRunner:
             raise RuntimeError("empty llama-cli response")
         return out
 
-    def generate(self, evidence: dict[str, Any], question: str | None, registry: dict[str, Any], prompt_text: str) -> str:
+    def generate(
+        self,
+        evidence: dict[str, Any],
+        question: str | None,
+        registry: dict[str, Any],
+        prompt_text: str,
+        timeout: float | None = None,
+    ) -> str:
         if not self.is_available():
             raise FileNotFoundError(f"GGUF model not found: {self.model_path}")
-        if os.environ.get("COACH_V2_HUMAN_FORMAT", "1") != "0":
+        human = os.environ.get("COACH_V2_HUMAN_FORMAT", "1") != "0"
+        if human:
+            # Finite grammar already encodes every grounded sentence, so a long
+            # evidence prompt only adds prefill latency without adding information.
             self.grammar = build_human_grammar(evidence, question, registry)
-        elif os.environ.get("COACH_V2_STRICT_GRAMMAR", "1") != "0":
-            self.grammar = build_strict_grammar(evidence, registry)
-        elif os.environ.get("COACH_V2_GRAMMAR", "1") != "0":
-            self.grammar = build_grammar(registry, (evidence.get("meta") or {}).get("playmode"), evidence)
-        messages = _build_messages(evidence, question, registry, prompt_text)
+            self.n_ctx = min(self.n_ctx, 768)
+            messages = [
+                {"role": "system", "content": "Отвечай кратко и по-русски."},
+                {"role": "user", "content": f"Вопрос: {question or 'Разбери мой плей'}\nВыбери точный ответ по фактам."},
+            ]
+        else:
+            if os.environ.get("COACH_V2_STRICT_GRAMMAR", "1") != "0":
+                self.grammar = build_strict_grammar(evidence, registry)
+            elif os.environ.get("COACH_V2_GRAMMAR", "1") != "0":
+                self.grammar = build_grammar(registry, (evidence.get("meta") or {}).get("playmode"), evidence)
+            messages = _build_messages(evidence, question, registry, prompt_text)
         try:
             return self._generate_with_llama_cpp(messages)
         except ModuleNotFoundError:
-            return self._generate_with_llama_cli(messages)
+            return self._generate_with_llama_cli(messages, timeout=timeout)
         except Exception:
             # if llama-cpp-python is present but broken, try cli before giving up
             cli = self._find_llama_cli()
             if cli:
-                return self._generate_with_llama_cli(messages)
+                return self._generate_with_llama_cli(messages, timeout=timeout)
             raise
 
 
@@ -446,7 +462,8 @@ def analyze(
             local = LocalGGUFRunner(model_path=gguf_path)
             if local.is_available():
                 try:
-                    b1_text = local.generate(evidence, question, registry, prompt_text)
+                    deadline = float(os.environ.get("COACH_V2_B1_DEADLINE", "24"))
+                    b1_text = local.generate(evidence, question, registry, prompt_text, timeout=deadline)
                     ok, reason = validate_coach_response(b1_text, evidence, registry)
                     attempts.append({"engine": "b1_local_gguf", "ok": ok, "reason": reason, "model": str(local.model_path)})
                     if ok:
