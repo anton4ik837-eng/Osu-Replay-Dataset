@@ -10,9 +10,14 @@ from typing import Any, Callable
 
 from b0_fallback import DRILL_BY_TAG, TAG_REASON, _dominant_tag, _fmt, _missing, _verdict, build_b0_answer
 from contract_validator import _allowed_numbers, validate_coach_response
+from compositional_grammar import build_compositional_grammar
 from human_answer import build_human_answer, build_human_grammar
 
 HUMAN_FORMAT = os.environ.get("COACH_V2_HUMAN_FORMAT", "1") != "0"
+# compositional (default): the 0.5B model composes its own grounded reply from
+# many evidence-derived blocks; finite: two canned replies; raw: unconstrained
+# decoding guarded only by contract_validator + deterministic B0.
+DECODE_MODE = os.environ.get("COACH_V2_DECODE", "compositional").lower()
 
 DEFAULT_REGISTRY = Path(__file__).with_name("drill_registry.json")
 DEFAULT_PROMPT = Path(__file__).with_name("coach_v2_prompt.md")
@@ -62,6 +67,105 @@ def _build_messages(evidence: dict[str, Any], question: str | None, registry: di
         f"Вопрос: {question or 'Разбери этот скор и дай конкретный план.'}\n\n"
         f"Разрешённые drill ID: {', '.join(allowed)}\n\n"
         f"coach_evidence.json:\n{json.dumps(_compact(evidence), ensure_ascii=False, separators=(',', ':'))}"
+    )
+    return [
+        {"role": "system", "content": system},
+        {"role": "user", "content": user},
+    ]
+
+
+def _human_facts_digest(evidence: dict[str, Any], registry: dict[str, Any]) -> tuple[str, list[str]]:
+    meta = evidence.get("meta") or {}
+    summary = evidence.get("summary") or {}
+    tapping = evidence.get("tapping") or {}
+    aim = evidence.get("aim") or {}
+    mania = evidence.get("mania") or {}
+    incidents = evidence.get("critical_incidents") or []
+    mode = meta.get("playmode")
+    drills = [
+        d["id"]
+        for d in registry.get("drills", [])
+        if d.get("playmode") == mode
+    ]
+    lines: list[str] = []
+    map_part = _fmt(meta.get("map_name"))
+    if meta.get("map_version"):
+        map_part += f" [{_fmt(meta.get('map_version'))}]"
+    if meta.get("map_name"):
+        lines.append(f"Карта: {map_part}")
+    lines.append(
+        f"Режим: {_fmt(mode)}, реплеев: {_fmt(meta.get('replay_count') or 1)}, "
+        f"моды: {_fmt(meta.get('mod_str'))}, BPM: {_fmt(meta.get('bpm'))}, "
+        f"плотность: {_fmt(meta.get('density'))} нот/с, звёзд: {_fmt(meta.get('star_rating'))}."
+    )
+    acc = summary.get("accuracy")
+    acc_text = f"{acc * 100:.2f}%" if isinstance(acc, (int, float)) else _fmt(acc)
+    lines.append(
+        f"Результат: точность {acc_text}, промахов {_fmt(summary.get('count_miss'))}, "
+        f"комбо {_fmt(summary.get('combo'))} из {_fmt(summary.get('max_combo'))}, UR {_fmt(summary.get('ur'))}."
+    )
+    lines.append(
+        f"Тайминг: средний offset {_fmt(tapping.get('mean_offset_ms'))} мс, "
+        f"разброс {_fmt(tapping.get('std_dev_ms'))} мс, смещение {_fmt(tapping.get('bias'))}, "
+        f"выносливость {_fmt(tapping.get('stamina_decay_slope'))}."
+    )
+    if mode == "standard":
+        lines.append(
+            f"Наведение: ошибка {_fmt(aim.get('avg_snap_error_px'))} px, "
+            f"перелёт {_fmt(aim.get('overshoot_ratio'))}, недолёт {_fmt(aim.get('undershoot_ratio'))}."
+        )
+    elif mode == "mania":
+        cb = mania.get("column_bias_ms")
+        cb_text = ", ".join(_fmt(v) for v in cb if v is not None) if isinstance(cb, list) else _fmt(cb)
+        lines.append(
+            f"Mania: клавиш {_fmt(mania.get('key_count'))}, смещение колонок {cb_text or 'нет'} мс, "
+            f"отпускание LN {_fmt(mania.get('ln_release_mean_offset_ms'))} мс, "
+            f"баланс рук {_fmt(mania.get('hand_balance_ratio'))}."
+        )
+    for item in incidents[:2]:
+        if mode == "mania":
+            lines.append(
+                f"Инцидент: {_fmt(item.get('time_ms'))} мс, колонка {_fmt(item.get('column'))}, "
+                f"{_fmt(item.get('object_type'))}, тег {_fmt(item.get('auto_tag'))}, "
+                f"оценка {_fmt(item.get('judgement'))}, offset {_fmt(item.get('offset_ms'))} мс."
+            )
+        else:
+            lines.append(
+                f"Инцидент: {_fmt(item.get('time_ms'))} мс, {_fmt(item.get('object_type'))}, "
+                f"тег {_fmt(item.get('auto_tag'))}, оценка {_fmt(item.get('judgement'))}, "
+                f"курсор {_fmt(item.get('cursor_distance_px'))} px при радиусе {_fmt(item.get('hit_radius_px'))} px, "
+                f"offset {_fmt(item.get('offset_ms'))} мс."
+            )
+    return "\n".join(lines), drills
+
+
+def _build_human_free_messages(
+    evidence: dict[str, Any], question: str | None, registry: dict[str, Any]
+) -> list[dict[str, str]]:
+    digest, drills = _human_facts_digest(evidence, registry)
+    mode = (evidence.get("meta") or {}).get("playmode")
+    mode_rule = (
+        "Для standard говори про наведение, курсор, чтение паттерна и тайминг; не упоминай колонки и длинные ноты."
+        if mode == "standard"
+        else "Для mania говори про колонки, джеки, длинные ноты и баланс рук; не упоминай курсор, мышь и наведение."
+    )
+    system = (
+        "Ты специализированный коуч по osu!, компактная, но свободно мыслящая модель. "
+        "Отвечай по-русски, живым человеческим языком, сам формулируй причины и советы под вопрос игрока, "
+        "а не пересказывай шаблон.\n"
+        "Жёсткие правила:\n"
+        "1. Используй ТОЛЬКО числа и факты из блока данных. Никаких выдуманных метрик, процентов, карт или диагнозов.\n"
+        f"2. {mode_rule}\n"
+        "3. Формат: 3–4 абзаца, разделённые пустой строкой. В первом абзаце ответь прямо на вопрос. "
+        "Затем абзац, начинающийся ровно с **Почему так происходит:**, и абзац, начинающийся ровно с **Что делать:**. "
+        "В плане укажи один ID упражнения из разрешённого списка.\n"
+        "4. Закончи коротким абзацем, начинающимся с «Потренируй это» (если данных мало — «Пока это только ориентир»). "
+        "Не пиши служебных полей вроде «Вердикт:», «Доказательства:», «Уверенность:» и не вставляй «нет данных»."
+    )
+    user = (
+        f"Вопрос игрока: {question or 'Разбери этот плей и объясни, что подтянуть.'}\n\n"
+        f"Факты по реплеям:\n{digest}\n\n"
+        f"Разрешённые упражнения: {', '.join(drills)}"
     )
     return [
         {"role": "system", "content": system},
@@ -320,10 +424,13 @@ class LocalGGUFRunner:
             "-t", str(self.n_threads),
             "-ngl", "0",
             "--temp", str(self.temperature),
-            "--repeat-penalty", "1.15",
-            "--repeat-last-n", "64",
             "--no-display-prompt",
         ]
+        # Grammar-constrained sampling plus repetition penalty makes
+        # llama-completion ~10x slower (1.4 vs 12.5 tok/s on this CPU).
+        # The finite grammar already forbids arbitrary repetition.
+        if not self.grammar:
+            cmd += ["--repeat-penalty", "1.15", "--repeat-last-n", "64"]
         grammar_file = None
         if self.grammar:
             import tempfile
@@ -373,14 +480,29 @@ class LocalGGUFRunner:
             raise FileNotFoundError(f"GGUF model not found: {self.model_path}")
         human = os.environ.get("COACH_V2_HUMAN_FORMAT", "1") != "0"
         if human:
-            # Finite grammar already encodes every grounded sentence, so a long
-            # evidence prompt only adds prefill latency without adding information.
-            self.grammar = build_human_grammar(evidence, question, registry)
-            self.n_ctx = min(self.n_ctx, 768)
-            messages = [
-                {"role": "system", "content": "Отвечай кратко и по-русски."},
-                {"role": "user", "content": f"Вопрос: {question or 'Разбери мой плей'}\nВыбери точный ответ по фактам."},
-            ]
+            if DECODE_MODE == "raw":
+                # Unconstrained decoding for experiments: validator + B0 reject drift.
+                self.grammar = None
+                self.max_tokens = min(self.max_tokens, 160)
+                messages = _build_human_free_messages(evidence, question, registry)
+            elif DECODE_MODE == "finite":
+                self.grammar = build_human_grammar(evidence, question, registry)
+                self.n_ctx = min(self.n_ctx, 768)
+                self.max_tokens = min(self.max_tokens, 160)
+                messages = [
+                    {"role": "system", "content": "Отвечай кратко и по-русски."},
+                    {"role": "user", "content": f"Вопрос: {question or 'Разбери мой плей'}\nВыбери точный ответ по фактам."},
+                ]
+            else:
+                # Compositional grammar: many grounded leads, facts, causes, drills
+                # and closings so B1 really composes a reply per evidence/question.
+                self.grammar = build_compositional_grammar(evidence, question, registry)
+                self.n_ctx = min(self.n_ctx, 768)
+                self.max_tokens = min(self.max_tokens, 260)
+                messages = [
+                    {"role": "system", "content": "Отвечай кратко и по-русски."},
+                    {"role": "user", "content": f"Вопрос: {question or 'Разбери мой плей'}\nСобери честный ответ по фактам."},
+                ]
         else:
             if os.environ.get("COACH_V2_STRICT_GRAMMAR", "1") != "0":
                 self.grammar = build_strict_grammar(evidence, registry)
@@ -462,7 +584,7 @@ def analyze(
             local = LocalGGUFRunner(model_path=gguf_path)
             if local.is_available():
                 try:
-                    deadline = float(os.environ.get("COACH_V2_B1_DEADLINE", "24"))
+                    deadline = float(os.environ.get("COACH_V2_B1_DEADLINE", "28"))
                     b1_text = local.generate(evidence, question, registry, prompt_text, timeout=deadline)
                     ok, reason = validate_coach_response(b1_text, evidence, registry)
                     attempts.append({"engine": "b1_local_gguf", "ok": ok, "reason": reason, "model": str(local.model_path)})
