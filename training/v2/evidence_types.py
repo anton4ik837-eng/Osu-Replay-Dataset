@@ -41,6 +41,8 @@ class Meta:
     map_name: str | None = None
     map_version: str | None = None
     density: float | None = None
+    replay_count: int | None = None
+    maps: list[str] | None = None
 
 
 @dataclass
@@ -197,6 +199,8 @@ def normalize_evidence(evidence: dict[str, Any]) -> dict[str, Any]:
             map_name=meta.get("map_name"),
             map_version=meta.get("map_version"),
             density=_num(meta.get("density")),
+            replay_count=_int(meta.get("replay_count")),
+            maps=[str(m) for m in meta.get("maps")] if isinstance(meta.get("maps"), list) else None,
         ),
         summary=Summary(
             score=_int(summary.get("score")),

@@ -1,3 +1,27 @@
 # Local consent records and collector state (never commit participant identifiers)
 metadata/consented_players.local.json
 metadata/replay_collector_state.local.json
+
+# Local vision/telemetry artifacts (regenerate on this PC)
+__pycache__/
+*.pyc
+visual/frames/
+visual/manifest.jsonl
+local-lab/state/
+coach-videos/processed/
+coach-videos/ingest-report.json
+labels/coach_video_proposals/
+models/replay-diagnostic-model.candidate.json
+models/replay-diagnostic-model.merged-*.json
+models/quality-gate-local-*.json
+models/replay-diagnostic-model.pre-promotion-*.json
+
+
+# Local caches (do not commit)
+cache/
+dataset/evidence/
+
+# Live coach response log (accumulated locally, not committed)
+training/v2/live_coach_log.jsonl
+training/v2/train_live.jsonl
+

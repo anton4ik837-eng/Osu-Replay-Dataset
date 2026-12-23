@@ -22,7 +22,9 @@
         "star_rating": {"type": ["number", "null"]},
         "map_name": {"type": ["string", "null"]},
         "map_version": {"type": ["string", "null"]},
-        "density": {"type": ["number", "null"]}
+        "density": {"type": ["number", "null"]},
+        "replay_count": {"type": ["integer", "null"], "minimum": 1},
+        "maps": {"type": ["array", "null"], "items": {"type": "string"}}
       }
     },
     "summary": {

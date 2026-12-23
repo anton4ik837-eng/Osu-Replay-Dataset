@@ -102,14 +102,16 @@ def _lead(evidence: dict[str, Any], question: str | None) -> str:
         "general": "Разобрал твой плей",
     }
     lead = prefixes.get(intent, "Разобрал твой плей")
+    count = meta.get("replay_count")
+    multi = f" по {int(count)} реплеям" if isinstance(count, int) and count > 1 else ""
     if intent == "map" and label:
         extras = []
         if bpm != "нет данных":
             extras.append(f"{bpm} BPM")
         if density != "нет данных":
             extras.append(f"плотность ~{density} нот/с")
-        return f"**{lead} {label}**" + (f" — {', '.join(extras)}." if extras else ".")
-    return f"**{lead}{map_part}:**"
+        return f"**{lead} {label}{multi}**" + (f" — {', '.join(extras)}." if extras else ".")
+    return f"**{lead}{multi}{map_part}:**"
 
 
 def _facts(evidence: dict[str, Any]) -> list[str]:
