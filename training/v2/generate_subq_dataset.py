@@ -76,23 +76,33 @@ def _compact_evidence(evidence: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _go_key() -> str:
+    env_key = os.environ.get("SUBQ_API_KEY")
+    if env_key:
+        return env_key.strip()
+    key_file = Path(os.environ.get("SUBQ_KEY_FILE", r"C:\Users\Anton\.config\osu-coach\dataset-key.txt"))
+    if key_file.is_file():
+        return key_file.read_text(encoding="utf-8").strip()
+    raise RuntimeError("OpenCode Go DataSet key is required (SUBQ_API_KEY or dataset-key.txt)")
+
+
 def _call_subq(messages: list[dict[str, str]], *, timeout: float, retries: int) -> str:
-    base = os.environ.get("SUBQ_API_BASE", "https://router.bynara.id/v1").rstrip("/")
-    key = os.environ.get("SUBQ_API_KEY")
-    model = os.environ.get("SUBQ_MODEL", "subq-savant-1.4")
-    if not key:
-        raise RuntimeError("SUBQ_API_KEY is required")
+    # OpenCode Go subscription endpoint only; SubQ Savant 1.4 is the sole teacher model.
+    base = os.environ.get("SUBQ_API_BASE", "https://opencode.ai/inference/go/openai/v1").rstrip("/")
+    key = _go_key()
+    model = os.environ.get("SUBQ_MODEL", "subq-savant-1.4-free")
     url = base + "/chat/completions"
     payload = {
         "model": model,
         "messages": messages,
-        "max_tokens": int(os.environ.get("SUBQ_MAX_TOKENS", "1800")),
+        "max_tokens": int(os.environ.get("SUBQ_MAX_TOKENS", "2800")),
     }
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     headers = {
         "Content-Type": "application/json",
         "Authorization": "Bearer " + key,
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+        "User-Agent": "opencode-coach-distiller/1.0",
+        "x-opencode-session": os.environ.get("SUBQ_SESSION_ID", "ses_osu_coach_dataset_distill"),
     }
     for attempt in range(retries):
         req = urllib.request.Request(url, data=data, headers=headers)
@@ -245,20 +255,7 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--drill-registry", default="training/v2/drill_registry.json")
     args = parser.parse_args()
-    key = os.environ.get("SUBQ_API_KEY")
-    if not key:
-        cfg = Path(r"C:\Users\Anton\.config\opencode\opencode.json")
-        if cfg.exists():
-            doc = json.loads(cfg.read_text(encoding="utf-8"))
-            s = doc.get("providers", {}).get("narouter", {}).get("settings", {})
-            if s.get("apiKey"):
-                os.environ["SUBQ_API_KEY"] = s["apiKey"]
-        if not os.environ.get("SUBQ_API_KEY"):
-            dk = Path(r"C:\Users\Anton\.config\osu-coach\dataset-key.txt")
-            if dk.exists():
-                os.environ["SUBQ_API_KEY"] = dk.read_text(encoding="utf-8").strip()
-                os.environ["SUBQ_API_BASE"] = "https://opencode.ai/zen/v1"
-                os.environ["SUBQ_MODEL"] = "subq-savant-1.4-free"
+    _go_key()  # fail fast if OpenCode Go DataSet key is missing
     result = generate_rows(
         evidence_dir=Path(args.evidence_dir),
         output=Path(args.output),
