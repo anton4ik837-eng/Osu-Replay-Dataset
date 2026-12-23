@@ -48,10 +48,11 @@ def _row_to_messages(row: dict[str, Any], prompt_text: str, registry: dict[str, 
     return {"system": prompt_text, "user": user, "assistant": str(response)}
 
 
-def build_text_dataset(rows: list[dict[str, Any]], prompt_text: str, registry: dict[str, Any], tokenizer: Any):
+def build_text_dataset(rows: list[dict[str, Any]], prompt_text: str, registry: dict[str, Any], tokenizer: Any, max_seq_length: int = 768):
+    """Pre-tokenize with prompt tokens masked (-100) so loss trains only on the answer."""
     from datasets import Dataset  # type: ignore
 
-    def render(row: dict[str, Any]) -> str:
+    def render(row: dict[str, Any]) -> list[dict[str, Any]]:
         msgs = _row_to_messages(row, prompt_text, registry)
         messages = [
             {"role": "system", "content": msgs["system"]},
@@ -59,15 +60,37 @@ def build_text_dataset(rows: list[dict[str, Any]], prompt_text: str, registry: d
             {"role": "assistant", "content": msgs["assistant"]},
         ]
         if hasattr(tokenizer, "apply_chat_template"):
-            return tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=False)
-        return (
-            f"<|im_start|>system\n{msgs['system']}<|im_end|>\n"
-            f"<|im_start|>user\n{msgs['user']}<|im_end|>\n"
-            f"<|im_start|>assistant\n{msgs['assistant']}<|im_end|>"
-        )
+            prefix = tokenizer.apply_chat_template(messages[:-1], tokenize=False, add_generation_prompt=True)
+            full = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=False)
+            prefix_ids = tokenizer(prefix, add_special_tokens=False)["input_ids"]
+            ids = tokenizer(full, add_special_tokens=False)["input_ids"]
+        else:
+            prefix = (
+                f"<|im_start|>system\n{msgs['system']}<|im_end|>\n"
+                f"<|im_start|>user\n{msgs['user']}<|im_end|>\n"
+                f"<|im_start|>assistant\n"
+            )
+            full = prefix + msgs["assistant"] + "<|im_end|>"
+            prefix_ids = tokenizer(prefix, add_special_tokens=False)["input_ids"]
+            ids = tokenizer(full, add_special_tokens=False)["input_ids"]
+        boundary = len(prefix_ids)
+        labels = list(ids)
+        labels[:boundary] = [-100] * min(boundary, len(labels))
+        if tokenizer.eos_token_id is not None and ids and ids[-1] != tokenizer.eos_token_id:
+            ids.append(tokenizer.eos_token_id)
+            labels.append(tokenizer.eos_token_id)
+        if len(ids) > max_seq_length:
+            ids = ids[-max_seq_length:]
+            labels = labels[-max_seq_length:]
+        if all(t == -100 for t in labels):
+            return []
+        return [{"input_ids": ids, "attention_mask": [1] * len(ids), "labels": labels}]
 
-    return Dataset.from_list([{"text": render(row)} for row in rows if (row.get("teacher_response") or row.get("response") or row.get("output") or row.get("answer"))])
-
+    records: list[dict[str, Any]] = []
+    for row in rows:
+        if row.get("teacher_response") or row.get("response") or row.get("output") or row.get("answer"):
+            records.extend(render(row))
+    return Dataset.from_list(records)
 
 def _has_cuda() -> bool:
     try:
@@ -134,7 +157,7 @@ def train(args: argparse.Namespace) -> None:
     model = get_peft_model(model, lora)
     model.print_trainable_parameters()
 
-    ds = build_text_dataset(rows, prompt_text, registry, tokenizer)
+    ds = build_text_dataset(rows, prompt_text, registry, tokenizer, args.max_seq_length)
 
     optim = "adamw_torch"
     training_args = SFTConfig(
@@ -151,7 +174,6 @@ def train(args: argparse.Namespace) -> None:
         optim=optim,
         report_to=[],
         max_length=args.max_seq_length,
-        dataset_text_field="text",
         packing=False,
         use_cpu=not use_cuda,
     )
