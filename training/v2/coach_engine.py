@@ -144,9 +144,9 @@ def _build_human_free_messages(evidence, question, registry):
     import json
     from pathlib import Path
 
-    prompt_path = Path(os.environ.get("COACH_V2_PROMPT", "training/v2/coach_v2_prompt.md"))
+    prompt_path = Path(os.environ.get("COACH_V2_PROMPT", "training/v2/human_system_prompt.md"))
     if not prompt_path.is_file():
-        prompt_path = Path(__file__).resolve().parent / "coach_v2_prompt.md"
+        prompt_path = Path(__file__).resolve().parent / "human_system_prompt.md"
     system = prompt_path.read_text(encoding="utf-8").strip()
     meta = evidence.get("meta") or {}
     playmode = meta.get("playmode") or "standard"
