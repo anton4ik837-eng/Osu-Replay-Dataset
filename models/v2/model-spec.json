@@ -200,5 +200,6 @@
     "teacher_examples": 1590,
     "teacher_generator": "training/v2/generate_subq_dataset.py",
     "colab_notebook": "training/v2/colab_train.ipynb"
-  }
+  },
+  "target_artifact_sha256": "B23CD6E45887C57696BE12F1C2C1779680B0B96714138804EA871D773ECBB7DE"
 }

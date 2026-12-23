@@ -139,39 +139,28 @@ def _human_facts_digest(evidence: dict[str, Any], registry: dict[str, Any]) -> t
     return "\n".join(lines), drills
 
 
-def _build_human_free_messages(
-    evidence: dict[str, Any], question: str | None, registry: dict[str, Any]
-) -> list[dict[str, str]]:
-    digest, drills = _human_facts_digest(evidence, registry)
-    mode = (evidence.get("meta") or {}).get("playmode")
-    mode_rule = (
-        "Для standard говори про наведение, курсор, чтение паттерна и тайминг; не упоминай колонки и длинные ноты."
-        if mode == "standard"
-        else "Для mania говори про колонки, джеки, длинные ноты и баланс рук; не упоминай курсор, мышь и наведение."
-    )
-    system = (
-        "Ты специализированный коуч по osu!, компактная, но свободно мыслящая модель. "
-        "Отвечай по-русски, живым человеческим языком, сам формулируй причины и советы под вопрос игрока, "
-        "а не пересказывай шаблон.\n"
-        "Жёсткие правила:\n"
-        "1. Используй ТОЛЬКО числа и факты из блока данных. Никаких выдуманных метрик, процентов, карт или диагнозов.\n"
-        f"2. {mode_rule}\n"
-        "3. Формат: 3–4 абзаца, разделённые пустой строкой. В первом абзаце ответь прямо на вопрос. "
-        "Затем абзац, начинающийся ровно с **Почему так происходит:**, и абзац, начинающийся ровно с **Что делать:**. "
-        "В плане укажи один ID упражнения из разрешённого списка.\n"
-        "4. Закончи коротким абзацем, начинающимся с «Потренируй это» (если данных мало — «Пока это только ориентир»). "
-        "Не пиши служебных полей вроде «Вердикт:», «Доказательства:», «Уверенность:» и не вставляй «нет данных»."
-    )
+def _build_human_free_messages(evidence, question, registry):
+    """Match train_sft._row_to_messages exactly (coach_v2_prompt.md + full evidence)."""
+    import json
+    from pathlib import Path
+
+    prompt_path = Path(os.environ.get("COACH_V2_PROMPT", "training/v2/coach_v2_prompt.md"))
+    if not prompt_path.is_file():
+        prompt_path = Path(__file__).resolve().parent / "coach_v2_prompt.md"
+    system = prompt_path.read_text(encoding="utf-8").strip()
+    meta = evidence.get("meta") or {}
+    playmode = meta.get("playmode") or "standard"
+    allowed = [d["id"] for d in (registry.get("drills") or []) if d.get("playmode") == playmode]
+    q = question or "Разбери этот скор и дай конкретный план."
     user = (
-        f"Вопрос игрока: {question or 'Разбери этот плей и объясни, что подтянуть.'}\n\n"
-        f"Факты по реплеям:\n{digest}\n\n"
-        f"Разрешённые упражнения: {', '.join(drills)}"
+        f"Вопрос: {q}\n\n"
+        f"Разрешённые drill ID: {', '.join(allowed)}\n\n"
+        f"coach_evidence.json:\n{json.dumps(evidence, ensure_ascii=False, indent=2)}"
     )
     return [
         {"role": "system", "content": system},
         {"role": "user", "content": user},
     ]
-
 
 def _messages_to_prompt(messages: list[dict[str, str]]) -> str:
     # simple prompt format for llama-cli fallback; chat-template models may still work via instruct text
