@@ -13,7 +13,8 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "training" / "v2"))
 
-from coach_engine import analyze  # noqa: E402
+from coach_engine import LocalGGUFRunner, _load_prompt, _load_registry, analyze  # noqa: E402
+from contract_validator import validate_coach_response  # noqa: E402
 
 QUESTIONS = {
     "standard": [
@@ -43,7 +44,11 @@ def main() -> None:
     parser.add_argument("--gguf", required=True)
     parser.add_argument("--limit", type=int, default=8)
     parser.add_argument("--print-samples", type=int, default=2)
+    parser.add_argument("--raw", action="store_true", help="evaluate raw B1 text without align_drills_to_question")
     args = parser.parse_args()
+    raw_runner = LocalGGUFRunner(args.gguf) if args.raw else None
+    raw_registry = _load_registry(None) if args.raw else None
+    raw_prompt = _load_prompt(None) if args.raw else None
 
     all_files = sorted((ROOT / "dataset" / "evidence").rglob("*.json.gz"))
     std = [p for p in all_files if "_std_" in p.name.lower() or "std_" in p.name.lower()]
@@ -58,9 +63,14 @@ def main() -> None:
         mode = (ev.get("meta") or {}).get("playmode") or "standard"
         q = QUESTIONS.get(mode, QUESTIONS["standard"])[idx % len(QUESTIONS.get(mode, QUESTIONS["standard"]))]
         t0 = time.time()
-        out = analyze(ev, question=q, engine_mode="b1", gguf_path=args.gguf)
+        if raw_runner is not None:
+            text = raw_runner.generate(ev, q, raw_registry, raw_prompt, timeout=28)
+            ok, reason = validate_coach_response(text, ev, raw_registry)
+            out = {"engine": "b1_local_gguf", "ok": ok, "validation": reason, "text": text}
+        else:
+            out = analyze(ev, question=q, engine_mode="b1", gguf_path=args.gguf)
+            text = str(out.get("text") or "")
         elapsed = time.time() - t0
-        text = str(out.get("text") or "")
         results.append({
             "file": path.name,
             "mode": mode,
