@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import urllib.request
@@ -415,11 +416,8 @@ class LocalGGUFRunner:
             "--temp", str(self.temperature),
             "--no-display-prompt",
         ]
-        # Grammar-constrained sampling plus repetition penalty makes
-        # llama-completion ~10x slower (1.4 vs 12.5 tok/s on this CPU).
-        # The finite grammar already forbids arbitrary repetition.
-        if not self.grammar:
-            cmd += ["--repeat-penalty", "1.15", "--repeat-last-n", "64"]
+        # Repetition penalty makes llama-completion ~10x slower on this CPU
+        # (1.4 vs 12.5 tok/s), both with GBNF and on long raw prompts.
         grammar_file = None
         if self.grammar:
             import tempfile
@@ -541,6 +539,92 @@ def _call_b1_http(evidence: dict[str, Any], question: str | None, registry: dict
     raise RuntimeError("unsupported B1 response shape")
 
 
+DRILL_INTENT = {
+    "D-STD-TAP-01": "streams",
+    "D-STD-AIM-01": "aim",
+    "D-STD-AIM-02": "aim",
+    "D-STD-READ-01": "reading",
+    "D-STD-RHY-01": "timing",
+    "D-MN-JACK-01": "mania_jack",
+    "D-MN-LN-01": "mania_ln",
+    "D-MN-IND-01": "mania_trill",
+    "D-MN-ACC-01": "mania_timing",
+}
+INTENT_DRILL = {
+    "streams": "D-STD-TAP-01",
+    "bursts": "D-STD-TAP-01",
+    "stamina": "D-STD-TAP-01",
+    "aim": "D-STD-AIM-01",
+    "reading": "D-STD-READ-01",
+    "timing": "D-STD-RHY-01",
+    "mania_jack": "D-MN-JACK-01",
+    "mania_dense": "D-MN-JACK-01",
+    "mania_ln": "D-MN-LN-01",
+    "mania_trill": "D-MN-IND-01",
+    "mania_timing": "D-MN-ACC-01",
+}
+DRILL_ACTION = {
+    "D-STD-TAP-01": "короткие серии с паузой и контролем отпускания",
+    "D-STD-AIM-01": "доводить курсор до центра ноты на прыжках",
+    "D-STD-AIM-02": "контролировать выход с широких углов без перелёта",
+    "D-STD-READ-01": "читать плотный паттерн заранее на сниженной скорости",
+    "D-STD-RHY-01": "держать ровный тайминг под метроном",
+    "D-MN-JACK-01": "проходить джеки с расслабленной рукой и равномерным ударом",
+    "D-MN-LN-01": "удерживать длинные ноты и отпускать их в окно релиза",
+    "D-MN-IND-01": "развязывать пальцы на медленных триллах",
+    "D-MN-ACC-01": "выравнивать синхронизацию рук и точность удара",
+}
+QUESTION_INTENT_RULES = (
+    (r"жим|стрим|stream|залипа", "streams"),
+    (r"бёрст|бурст|burst", "bursts"),
+    (r"выносл|стамин|stamina", "stamina"),
+    (r"аим|aim|прыжк|дальн\w*\s+нот|курсор", "aim"),
+    (r"джак|джек|jack|аккорд|chord", "mania_jack"),
+    (r"\bln\b|лонг\s+нот|длинн\w*\s+нот", "mania_ln"),
+    (r"трилл|trill|развязк|пальц", "mania_trill"),
+    (r"тайминг|точност|accuracy|\bur\b|оффсет|ранн\w*|поздн\w*", "timing"),
+    (r"читан|ридинг|reading|плотност", "reading"),
+)
+
+
+def _question_intent(question: str | None) -> str:
+    q = str(question or "").lower()
+    for pattern, intent in QUESTION_INTENT_RULES:
+        if re.search(pattern, q):
+            return intent
+    return ""
+
+
+def align_drills_to_question(text: str, evidence: dict[str, Any], question: str | None, registry: dict[str, Any]) -> str:
+    """Replace a mismatched drill ID with the exercise that matches the asked symptom."""
+    intent = _question_intent(question)
+    canonical = INTENT_DRILL.get(intent)
+    if not canonical:
+        return text
+    allowed = {d["id"] for d in (registry.get("drills") or []) if d.get("id")}
+    if canonical not in allowed:
+        return text
+    expected_family = DRILL_INTENT.get(canonical)
+    bullet = re.compile(
+        r"(?m)^(\s*[-*]\s*\*\*)(D-(?:STD|MN)-[A-Z]+-\d{2})(\*\*:\s*)([^\n]+)$"
+    )
+    changed = False
+
+    def _sub(match: re.Match[str]) -> str:
+        nonlocal changed
+        old_id = match.group(2)
+        if DRILL_INTENT.get(old_id) == expected_family:
+            return match.group(0)
+        changed = True
+        return f"{match.group(1)}{canonical}{match.group(3)}{DRILL_ACTION.get(canonical, '')}"
+
+    aligned = bullet.sub(_sub, text)
+    if not changed:
+        return text
+    ok, _ = validate_coach_response(aligned, evidence, registry)
+    return aligned if ok else text
+
+
 def analyze(
     evidence: dict[str, Any],
     question: str | None = None,
@@ -563,6 +647,7 @@ def analyze(
         if b1_generator is not None:
             try:
                 b1_text = b1_generator(evidence, question, registry, prompt_text)
+                b1_text = align_drills_to_question(b1_text, evidence, question, registry)
                 ok, reason = validate_coach_response(b1_text, evidence, registry)
                 attempts.append({"engine": "b1", "ok": ok, "reason": reason})
                 if ok:
@@ -575,6 +660,7 @@ def analyze(
                 try:
                     deadline = float(os.environ.get("COACH_V2_B1_DEADLINE", "28"))
                     b1_text = local.generate(evidence, question, registry, prompt_text, timeout=deadline)
+                    b1_text = align_drills_to_question(b1_text, evidence, question, registry)
                     ok, reason = validate_coach_response(b1_text, evidence, registry)
                     attempts.append({"engine": "b1_local_gguf", "ok": ok, "reason": reason, "model": str(local.model_path)})
                     if ok:
@@ -587,6 +673,7 @@ def analyze(
             if os.environ.get("COACH_V2_B1_URL"):
                 try:
                     b1_text = _call_b1_http(evidence, question, registry, prompt_text)
+                    b1_text = align_drills_to_question(b1_text, evidence, question, registry)
                     ok, reason = validate_coach_response(b1_text, evidence, registry)
                     attempts.append({"engine": "b1_http", "ok": ok, "reason": reason})
                     if ok:
