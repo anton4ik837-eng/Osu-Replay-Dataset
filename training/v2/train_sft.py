@@ -259,24 +259,33 @@ def export_gguf(args: argparse.Namespace) -> None:
     converter = _find_llama_cpp_converter(llama_cpp_dir)
     quantize = _find_llama_quantize(llama_cpp_dir)
 
-    if converter is None:
-        has_gguf = False
-        try:
-            import gguf  # type: ignore  # noqa: F401
-
-            has_gguf = True
-        except Exception:
-            has_gguf = False
-        print("GGUF export skipped: convert_hf_to_gguf.py not found.")
-        print(f"llama_cpp_dir={llama_cpp_dir}")
-        print(f"python_gguf_installed={has_gguf}")
-        print("Manual export:")
-        print(f"  python <llama.cpp>/convert_hf_to_gguf.py {merged_dir} --outfile {gguf_path.with_suffix('.f16.gguf')} --outtype f16")
-        print(f"  <llama.cpp>/llama-quantize {gguf_path.with_suffix('.f16.gguf')} {gguf_path} Q4_K_M")
-        return
-
     f16_path = gguf_path.with_suffix(".f16.gguf")
-    subprocess.run([sys.executable, str(converter), str(merged_dir), "--outfile", str(f16_path), "--outtype", "f16"], check=True)
+    if converter is None:
+        local_converter = Path(__file__).resolve().parents[2] / "tools" / "hf_to_gguf_qwen2.py"
+        template = gguf_path if gguf_path.is_file() else Path("models/v2/coach-v2-0.5b-q4.gguf")
+        if local_converter.is_file() and template.is_file():
+            subprocess.run(
+                [sys.executable, str(local_converter), "--hf-dir", str(merged_dir),
+                 "--template", str(template), "--out", str(f16_path)],
+                check=True,
+            )
+        else:
+            has_gguf = False
+            try:
+                import gguf  # type: ignore  # noqa: F401
+
+                has_gguf = True
+            except Exception:
+                has_gguf = False
+            print("GGUF export skipped: converter not found.")
+            print(f"llama_cpp_dir={llama_cpp_dir}")
+            print(f"python_gguf_installed={has_gguf}")
+            print("Manual export:")
+            print(f"  python <llama.cpp>/convert_hf_to_gguf.py {merged_dir} --outfile {f16_path} --outtype f16")
+            print(f"  <llama.cpp>/llama-quantize {f16_path} {gguf_path} Q4_K_M")
+            return
+    else:
+        subprocess.run([sys.executable, str(converter), str(merged_dir), "--outfile", str(f16_path), "--outtype", "f16"], check=True)
     if quantize and quantize.exists():
         subprocess.run([str(quantize), str(f16_path), str(gguf_path), "Q4_K_M"], check=True)
         print(f"GGUF={gguf_path}")
