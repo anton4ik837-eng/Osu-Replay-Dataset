@@ -84,7 +84,7 @@ def main() -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     writer = GGUFWriter(str(out), arch=reader.fields["general.architecture"].contents())
     for key, field in reader.fields.items():
-        if key in ("general.architecture", "general.file_type", "general.quantization_version"):
+        if key.startswith("GGUF.") or key in ("general.architecture", "general.file_type", "general.quantization_version"):
             continue
         val = field.contents()
         vtype = field.types[0]
@@ -101,6 +101,8 @@ def main() -> None:
                 continue
             arr = mapped[name].detach().to(torch.float16).cpu().numpy()
             # Template may be quantized (4D padded shape); compare against squeezed dims.
+            # Tensor bytes must be C-contiguous in `expected` order (GGUF row-major),
+            # while GGUFWriter reverses raw_shape when writing dimensions to the header.
             expected = tuple(int(x) for x in tensor.shape if int(x) != 1)
             if tuple(arr.shape) != expected:
                 if tuple(reversed(arr.shape)) == expected:
@@ -108,7 +110,7 @@ def main() -> None:
                 else:
                     mismatched.append(f"{name}: hf={arr.shape} gguf={expected}")
                     continue
-            writer.add_tensor(name, arr)
+            writer.add_tensor(name, arr, raw_shape=tuple(reversed(expected)))
     writer.write_header_to_file()
     writer.write_kv_data_to_file()
     writer.write_tensors_to_file()

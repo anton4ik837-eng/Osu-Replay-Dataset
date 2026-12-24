@@ -261,13 +261,15 @@ def export_gguf(args: argparse.Namespace) -> None:
 
     f16_path = gguf_path.with_suffix(".f16.gguf")
     if converter is None:
-        local_converter = Path(__file__).resolve().parents[2] / "tools" / "hf_to_gguf_qwen2.py"
-        template = gguf_path if gguf_path.is_file() else Path("models/v2/coach-v2-0.5b-q4.gguf")
-        if local_converter.is_file() and template.is_file():
+        local_converter = Path(__file__).resolve().parents[2] / "tools" / "llama.cpp_convert" / "convert_hf_to_gguf.py"
+        if local_converter.is_file():
+            env = dict(os.environ)
+            env["NO_LOCAL_GGUF"] = "1"
             subprocess.run(
-                [sys.executable, str(local_converter), "--hf-dir", str(merged_dir),
-                 "--template", str(template), "--out", str(f16_path)],
+                [sys.executable, str(local_converter), str(merged_dir),
+                 "--outfile", str(f16_path), "--outtype", "f16"],
                 check=True,
+                env=env,
             )
         else:
             has_gguf = False
