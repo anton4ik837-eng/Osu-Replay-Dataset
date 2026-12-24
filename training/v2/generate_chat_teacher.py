@@ -1,4 +1,4 @@
-"""Generate short Russian chat/small-talk teacher examples via OpenCode Go SubQ Savant 1.4."""
+"""Generate short Russian chat/small-talk teacher examples via OpenCode Go."""
 from __future__ import annotations
 
 import json
@@ -10,8 +10,8 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-ENDPOINT = "https://opencode.ai/inference/go/openai/v1/chat/completions"
-MODEL = "subq-savant-1.4-free"
+ENDPOINT = os.environ.get("SUBQ_API_BASE", "https://opencode.ai/inference/go/openai/v1").rstrip("/") + "/chat/completions"
+MODEL = os.environ.get("SUBQ_MODEL", "beam-contributor")
 KEY_FILE = Path(os.environ.get("SUBQ_KEY_FILE", r"C:\Users\Anton\.config\osu-coach\dataset-key.txt"))
 SESSION_ID = os.environ.get("SUBQ_SESSION_ID", "ses_osu_coach_chat_distill")
 
@@ -69,23 +69,30 @@ BAD_HEAD = re.compile(r"\*\*|\bВердикт:|\bДоказательства:")
 
 
 def _key() -> str:
+    env_key = os.environ.get("SUBQ_API_KEY")
+    if env_key:
+        return env_key.strip()
     if not KEY_FILE.is_file():
         raise SystemExit(f"missing key file: {KEY_FILE}")
     return KEY_FILE.read_text(encoding="utf-8").strip()
 
 
 def _call(question: str, key: str, retries: int = 3, timeout: float = 120.0) -> str:
-    payload = json.dumps(
-        {
-            "model": MODEL,
-            "messages": [
-                {"role": "system", "content": SYSTEM},
-                {"role": "user", "content": question},
-            ],
-            "max_tokens": int(os.environ.get("SUBQ_CHAT_MAX_TOKENS", "700")),
-        },
-        ensure_ascii=False,
-    ).encode("utf-8")
+    body_request = {
+        "model": MODEL,
+        "messages": [
+            {"role": "system", "content": SYSTEM},
+            {"role": "user", "content": question},
+        ],
+        "max_tokens": int(os.environ.get("SUBQ_CHAT_MAX_TOKENS", "700")),
+    }
+    reasoning_effort = os.environ.get("SUBQ_REASONING_EFFORT", "minimal").strip()
+    if reasoning_effort:
+        body_request["reasoning_effort"] = reasoning_effort
+    stream = os.environ.get("SUBQ_STREAM", "1") != "0"
+    if stream:
+        body_request["stream"] = True
+    payload = json.dumps(body_request, ensure_ascii=False).encode("utf-8")
     headers = {
         "Content-Type": "application/json",
         "Authorization": "Bearer " + key,
@@ -96,8 +103,26 @@ def _call(question: str, key: str, retries: int = 3, timeout: float = 120.0) -> 
         req = urllib.request.Request(ENDPOINT, data=payload, headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
-                body = json.loads(resp.read().decode("utf-8"))
-            text = (body.get("choices") or [{}])[0].get("message", {}).get("content")
+                if stream:
+                    chunks: list[str] = []
+                    for raw in resp:
+                        line = raw.decode("utf-8", "replace").strip()
+                        if not line.startswith("data:"):
+                            continue
+                        token = line[5:].strip()
+                        if token == "[DONE]":
+                            break
+                        try:
+                            obj = json.loads(token)
+                        except Exception:
+                            continue
+                        delta = (obj.get("choices") or [{}])[0].get("delta", {}).get("content")
+                        if isinstance(delta, str):
+                            chunks.append(delta)
+                    text = "".join(chunks)
+                else:
+                    body = json.loads(resp.read().decode("utf-8"))
+                    text = (body.get("choices") or [{}])[0].get("message", {}).get("content")
             if not isinstance(text, str) or not text.strip():
                 raise RuntimeError("empty teacher content")
             return text.strip().strip("`").strip()
@@ -108,7 +133,7 @@ def _call(question: str, key: str, retries: int = 3, timeout: float = 120.0) -> 
         except Exception:
             if attempt == retries - 1:
                 raise
-            time.sleep(2.0)
+            time.sleep(2.0 + attempt * 2.0)
     raise RuntimeError("unreachable")
 
 

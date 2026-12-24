@@ -87,16 +87,22 @@ def _go_key() -> str:
 
 
 def _call_subq(messages: list[dict[str, str]], *, timeout: float, retries: int) -> str:
-    # OpenCode Go subscription endpoint only; SubQ Savant 1.4 is the sole teacher model.
+    # OpenCode Go subscription endpoint; Beam Contributor is the default teacher model.
     base = os.environ.get("SUBQ_API_BASE", "https://opencode.ai/inference/go/openai/v1").rstrip("/")
     key = _go_key()
-    model = os.environ.get("SUBQ_MODEL", "subq-savant-1.4-free")
+    model = os.environ.get("SUBQ_MODEL", "beam-contributor")
     url = base + "/chat/completions"
     payload = {
         "model": model,
         "messages": messages,
         "max_tokens": int(os.environ.get("SUBQ_MAX_TOKENS", "2800")),
     }
+    reasoning_effort = os.environ.get("SUBQ_REASONING_EFFORT", "minimal").strip()
+    if reasoning_effort:
+        payload["reasoning_effort"] = reasoning_effort
+    stream = os.environ.get("SUBQ_STREAM", "1") != "0"
+    if stream:
+        payload["stream"] = True
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     headers = {
         "Content-Type": "application/json",
@@ -108,11 +114,29 @@ def _call_subq(messages: list[dict[str, str]], *, timeout: float, retries: int) 
         req = urllib.request.Request(url, data=data, headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
-                body = json.loads(resp.read().decode("utf-8"))
-            content = (body.get("choices") or [{}])[0].get("message", {}).get("content")
+                if stream:
+                    chunks: list[str] = []
+                    for raw in resp:
+                        line = raw.decode("utf-8", "replace").strip()
+                        if not line.startswith("data:"):
+                            continue
+                        token = line[5:].strip()
+                        if token == "[DONE]":
+                            break
+                        try:
+                            obj = json.loads(token)
+                        except Exception:
+                            continue
+                        delta = (obj.get("choices") or [{}])[0].get("delta", {}).get("content")
+                        if isinstance(delta, str):
+                            chunks.append(delta)
+                    content = "".join(chunks)
+                else:
+                    body = json.loads(resp.read().decode("utf-8"))
+                    content = (body.get("choices") or [{}])[0].get("message", {}).get("content")
             if not isinstance(content, str) or not content.strip():
                 raise RuntimeError("empty teacher content")
-            # SubQ sometimes wraps text in markdown fences
+            # Contributors sometimes wrap text in markdown fences
             content = re.sub(r"^```(?:markdown|text)?\s*|\s*```$", "", content.strip(), flags=re.IGNORECASE).strip()
             return content
         except urllib.error.HTTPError as exc:
@@ -122,7 +146,7 @@ def _call_subq(messages: list[dict[str, str]], *, timeout: float, retries: int) 
         except Exception as exc:
             if attempt == retries - 1:
                 raise
-            time.sleep(2.0)
+            time.sleep(2.0 + attempt * 2.0)
     raise RuntimeError("unreachable")
 
 
@@ -210,7 +234,7 @@ def generate_rows(
                 "question": question,
                 "evidence": evidence,
                 "teacher_response": text,
-                "provider": "subq-savant-1.4",
+                "provider": os.environ.get("SUBQ_MODEL", "beam-contributor"),
             }
             with lock:
                 out.write(json.dumps(row, ensure_ascii=False) + "\n")
@@ -241,7 +265,7 @@ def generate_rows(
         "errors": errors,
         "skipped": skipped,
         "output": str(output),
-        "provider": os.environ.get("SUBQ_MODEL", "subq-savant-1.4"),
+        "provider": os.environ.get("SUBQ_MODEL", "beam-contributor"),
     }
 
 
