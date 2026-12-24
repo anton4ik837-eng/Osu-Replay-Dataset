@@ -142,7 +142,13 @@ def _call_subq(messages: list[dict[str, str]], *, timeout: float, retries: int) 
         except urllib.error.HTTPError as exc:
             if attempt == retries - 1 or exc.code not in {429, 500, 502, 503, 504}:
                 raise RuntimeError(f"HTTP {exc.code}: {exc.read().decode('utf-8', 'replace')[:160]}") from exc
-            time.sleep(min(30.0, 2.0 ** attempt * 2.0))
+            retry_after = 0.0
+            try:
+                retry_after = float(exc.headers.get("Retry-After") or 0)
+            except (TypeError, ValueError):
+                retry_after = 0.0
+            delay = max(retry_after, 30.0 if exc.code == 429 else 2.0 ** attempt * 2.0)
+            time.sleep(min(180.0, delay))
         except Exception as exc:
             if attempt == retries - 1:
                 raise
