@@ -86,8 +86,10 @@ def _call(question: str, key: str, retries: int = 3, timeout: float = 120.0) -> 
         ],
         "max_tokens": int(os.environ.get("SUBQ_CHAT_MAX_TOKENS", "700")),
     }
-    reasoning_effort = os.environ.get("SUBQ_REASONING_EFFORT", "minimal").strip()
-    if reasoning_effort:
+    reasoning_effort = os.environ.get("SUBQ_REASONING_EFFORT", "auto").strip()
+    if reasoning_effort == "auto":
+        reasoning_effort = "" if "iceman" in MODEL.lower() else "minimal"
+    if reasoning_effort and reasoning_effort.lower() not in {"off", "none", "0"}:
         body_request["reasoning_effort"] = reasoning_effort
     stream = os.environ.get("SUBQ_STREAM", "1") != "0"
     if stream:

@@ -97,8 +97,10 @@ def _call_subq(messages: list[dict[str, str]], *, timeout: float, retries: int) 
         "messages": messages,
         "max_tokens": int(os.environ.get("SUBQ_MAX_TOKENS", "2800")),
     }
-    reasoning_effort = os.environ.get("SUBQ_REASONING_EFFORT", "minimal").strip()
-    if reasoning_effort:
+    reasoning_effort = os.environ.get("SUBQ_REASONING_EFFORT", "auto").strip()
+    if reasoning_effort == "auto":
+        reasoning_effort = "" if "iceman" in model.lower() else "minimal"
+    if reasoning_effort and reasoning_effort.lower() not in {"off", "none", "0"}:
         payload["reasoning_effort"] = reasoning_effort
     stream = os.environ.get("SUBQ_STREAM", "1") != "0"
     if stream:
