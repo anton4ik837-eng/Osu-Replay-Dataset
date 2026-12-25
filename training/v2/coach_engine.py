@@ -715,6 +715,87 @@ def enrich_root_cause(text: str, evidence: dict[str, Any], question: str | None,
     return updated if ok else text
 
 
+def repair_b1_text(text: str, evidence: dict[str, Any], question: str | None, registry: dict[str, Any]) -> str:
+    """Salvage a real B1 answer instead of dropping to B0 on small contract violations."""
+    from contract_validator import _allowed_numbers
+    from human_answer import _facts
+    from root_causes import root_cause_plan, root_cause_reason
+
+    mode = (evidence.get("meta") or {}).get("playmode") or "standard"
+    # 1) Cut greedy repetition loops (e.g. "заранее заранее заранее ...").
+    text = re.sub(r"\b(\S+)(?:\s+\1){3,}", r"\1", text, flags=re.I)
+    text = re.sub(r"([.!?])\s*\1+", r"\1", text)
+    # 2) Remove mode-forbidden vocabulary.
+    if mode == "standard":
+        text = re.sub(r"\b(?:колонк\w*|джеки?|джеках|длинн\w*\s+нот\w*|\bLN\b)\b", "", text, flags=re.I)
+    elif mode == "mania":
+        text = re.sub(r"\b(?:курсор\w*|мышь|сенс\w*|аим|наведени\w*)\b", "", text, flags=re.I)
+    # 3) Strip invented numbers (keep only numbers present in evidence / drill IDs).
+    drill_map = {d["id"]: d for d in (registry.get("drills") or []) if isinstance(d, dict) and d.get("id")}
+    allowed = _allowed_numbers(evidence, drill_map)
+    def _clean_num(match: re.Match[str]) -> str:
+        token = match.group(0)
+        if token in allowed or any(token in a for a in allowed):
+            return token
+        return ""
+    text = re.sub(r"(?<![\w-])-?\d+(?:[.,]\d+)?(?![\w-])", _clean_num, text)
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    # 4) Ensure the required sections exist.
+    if not re.search(r"\*\*Про\b", text):
+        facts = " ".join(_facts(evidence)[:2]) or "По цифрам данных недостаточно."
+        text = f"**Про разбор:** {facts}\n\n" + text
+    if not re.search(r"\*\*Почему так происходит:\*\*\s*\S", text):
+        deep = root_cause_reason(evidence, question)
+        if deep:
+            text = re.sub(r"\*\*Почему так происходит:\*\*[^\n]*", "", text)
+            text = re.sub(r"(\*\*Что делать:\*\*)", deep + r"\n\n\1", text, count=1)
+            if deep not in text:
+                text += "\n\n" + deep
+    if not re.search(r"\*\*Что делать:\*\*\s*\n?\s*-\s*\*\*D-(?:STD|MN)-", text):
+        plan = root_cause_plan(evidence, question)
+        if plan:
+            text = re.sub(r"\*\*Что делать:\*\*[^\n]*", "", text)
+            text = re.sub(r"(Потренируй это)", "**Что делать:**\n" + plan + r"\n\n\1", text, count=1)
+            if plan not in text:
+                text += "\n\n**Что делать:**\n" + plan
+    if "Потренируй это" not in text:
+        text += "\n\nПотренируй это пару подходов и сравни промахи на той же карте."
+    text = align_drills_to_question(text, evidence, question, registry)
+    text = align_timing_direction(text, question)
+    text = enrich_root_cause(text, evidence, question, registry)
+    return text.strip()
+
+
+def polish_b1_text(text: str) -> str:
+    """Clean duplicated drill bullets and empty label parentheses left by numeric sanitizing."""
+    text = re.sub(r"\b(?:mean_offset_ms|offset_ms|UR|accuracy)\s*\(\s*[,;]?\s*\)", "", text, flags=re.I)
+    text = re.sub(r"\(\s*[,;]?\s*\)", "", text)
+    text = re.sub(r"\b(?:на|в|по|при|с|из|и)\s+(?=[.,;:)\n]|$)", "", text, flags=re.I)
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    seen: set[str] = set()
+    out: list[str] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("- **D-"):
+            if stripped in seen:
+                continue
+            seen.add(stripped)
+        out.append(line)
+    return "\n".join(out).strip()
+
+
+def _validate_or_repair(text: str, evidence: dict[str, Any], question: str | None, registry: dict[str, Any]) -> tuple[bool, str, str]:
+    text = polish_b1_text(text)
+    ok, reason = validate_coach_response(text, evidence, registry)
+    if ok:
+        return True, reason, text
+    repaired = polish_b1_text(repair_b1_text(text, evidence, question, registry))
+    ok2, reason2 = validate_coach_response(repaired, evidence, registry)
+    if ok2:
+        return True, reason2, repaired
+    return False, reason, text
+
+
 def analyze(
     evidence: dict[str, Any],
     question: str | None = None,
@@ -740,7 +821,7 @@ def analyze(
                 b1_text = align_drills_to_question(b1_text, evidence, question, registry)
                 b1_text = align_timing_direction(b1_text, question)
                 b1_text = enrich_root_cause(b1_text, evidence, question, registry)
-                ok, reason = validate_coach_response(b1_text, evidence, registry)
+                ok, reason, b1_text = _validate_or_repair(b1_text, evidence, question, registry)
                 attempts.append({"engine": "b1", "ok": ok, "reason": reason})
                 if ok:
                     return {"engine": "b1", "ok": True, "text": b1_text, "validation": reason, "attempts": attempts}
@@ -755,10 +836,26 @@ def analyze(
                     b1_text = align_drills_to_question(b1_text, evidence, question, registry)
                     b1_text = align_timing_direction(b1_text, question)
                     b1_text = enrich_root_cause(b1_text, evidence, question, registry)
-                    ok, reason = validate_coach_response(b1_text, evidence, registry)
+                    ok, reason, b1_text = _validate_or_repair(b1_text, evidence, question, registry)
                     attempts.append({"engine": "b1_local_gguf", "ok": ok, "reason": reason, "model": str(local.model_path)})
                     if ok:
                         return {"engine": "b1_local_gguf", "ok": True, "text": b1_text, "validation": reason, "attempts": attempts, "model": str(local.model_path)}
+                    if DECODE_MODE == "free":
+                        # One deterministic retry: keeps the answer model-written instead of B0.
+                        local.temperature = 0.25
+                        local.max_tokens = 200
+                        retry_text = local.generate(evidence, question, registry, prompt_text, timeout=deadline)
+                        ok2, reason2, b1_text = _validate_or_repair(retry_text, evidence, question, registry)
+                        attempts.append({"engine": "b1_local_gguf_retry", "ok": ok2, "reason": reason2, "model": str(local.model_path)})
+                        if ok2:
+                            return {"engine": "b1_local_gguf", "ok": True, "text": b1_text, "validation": reason2, "attempts": attempts, "model": str(local.model_path)}
+                        local.temperature = 0.1
+                        local.max_tokens = 180
+                        final_text = local.generate(evidence, question, registry, prompt_text, timeout=deadline)
+                        ok3, reason3, b1_text = _validate_or_repair(final_text, evidence, question, registry)
+                        attempts.append({"engine": "b1_local_gguf_final", "ok": ok3, "reason": reason3, "model": str(local.model_path)})
+                        if ok3:
+                            return {"engine": "b1_local_gguf", "ok": True, "text": b1_text, "validation": reason3, "attempts": attempts, "model": str(local.model_path)}
                 except Exception as exc:  # noqa: BLE001
                     attempts.append({"engine": "b1_local_gguf", "ok": False, "reason": f"error: {exc}", "model": str(local.model_path)})
             else:
@@ -770,7 +867,7 @@ def analyze(
                     b1_text = align_drills_to_question(b1_text, evidence, question, registry)
                     b1_text = align_timing_direction(b1_text, question)
                     b1_text = enrich_root_cause(b1_text, evidence, question, registry)
-                    ok, reason = validate_coach_response(b1_text, evidence, registry)
+                    ok, reason, b1_text = _validate_or_repair(b1_text, evidence, question, registry)
                     attempts.append({"engine": "b1_http", "ok": ok, "reason": reason})
                     if ok:
                         return {"engine": "b1_http", "ok": True, "text": b1_text, "validation": reason, "attempts": attempts}
