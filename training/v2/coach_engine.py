@@ -647,6 +647,25 @@ def align_timing_direction(text: str, question: str | None) -> str:
     return text
 
 
+REASON_BLOCK = re.compile(
+    r"\*\*Почему так происходит:\*\*.*?(?=\n\s*\n\*\*Что делать|\Z)", re.S
+)
+
+
+def enrich_root_cause(text: str, evidence: dict[str, Any], question: str | None, registry: dict[str, Any]) -> str:
+    """Replace a shallow, tautological cause with the mechanism-level root cause."""
+    from root_causes import root_cause_reason
+
+    deep = root_cause_reason(evidence, question)
+    if not deep:
+        return text
+    updated = REASON_BLOCK.sub(deep, text, count=1)
+    if updated == text:
+        return text
+    ok, _ = validate_coach_response(updated, evidence, registry)
+    return updated if ok else text
+
+
 def analyze(
     evidence: dict[str, Any],
     question: str | None = None,
@@ -671,6 +690,7 @@ def analyze(
                 b1_text = b1_generator(evidence, question, registry, prompt_text)
                 b1_text = align_drills_to_question(b1_text, evidence, question, registry)
                 b1_text = align_timing_direction(b1_text, question)
+                b1_text = enrich_root_cause(b1_text, evidence, question, registry)
                 ok, reason = validate_coach_response(b1_text, evidence, registry)
                 attempts.append({"engine": "b1", "ok": ok, "reason": reason})
                 if ok:
@@ -685,6 +705,7 @@ def analyze(
                     b1_text = local.generate(evidence, question, registry, prompt_text, timeout=deadline)
                     b1_text = align_drills_to_question(b1_text, evidence, question, registry)
                     b1_text = align_timing_direction(b1_text, question)
+                    b1_text = enrich_root_cause(b1_text, evidence, question, registry)
                     ok, reason = validate_coach_response(b1_text, evidence, registry)
                     attempts.append({"engine": "b1_local_gguf", "ok": ok, "reason": reason, "model": str(local.model_path)})
                     if ok:
@@ -699,6 +720,7 @@ def analyze(
                     b1_text = _call_b1_http(evidence, question, registry, prompt_text)
                     b1_text = align_drills_to_question(b1_text, evidence, question, registry)
                     b1_text = align_timing_direction(b1_text, question)
+                    b1_text = enrich_root_cause(b1_text, evidence, question, registry)
                     ok, reason = validate_coach_response(b1_text, evidence, registry)
                     attempts.append({"engine": "b1_http", "ok": ok, "reason": reason})
                     if ok:

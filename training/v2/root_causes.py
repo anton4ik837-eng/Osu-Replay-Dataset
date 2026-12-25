@@ -1,0 +1,155 @@
+"""Select a mechanism-level root cause from evidence and the player's question."""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+KB_PATH = Path(__file__).with_name("coach_root_causes.json")
+EARLY_Q = re.compile(r"рано|ранн|опереж|забега|early", re.I)
+LATE_Q = re.compile(r"поздно|поздн|запаздыв|late", re.I)
+
+
+def load_causes() -> list[dict[str, Any]]:
+    return json.loads(KB_PATH.read_text(encoding="utf-8"))["causes"]
+
+
+def question_direction(question: str | None) -> str:
+    q = str(question or "").lower()
+    early = bool(EARLY_Q.search(q))
+    late = bool(LATE_Q.search(q))
+    if early and not late:
+        return "early"
+    if late and not early:
+        return "late"
+    return ""
+
+
+def _num(value: Any) -> float | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def signal_score(cause: dict[str, Any], evidence: dict[str, Any]) -> float:
+    signals = cause.get("signals") or {}
+    meta = evidence.get("meta") or {}
+    summary = evidence.get("summary") or {}
+    tapping = evidence.get("tapping") or {}
+    aim = evidence.get("aim") or {}
+    mania = evidence.get("mania") or {}
+    incidents = evidence.get("critical_incidents") or []
+    tags = {it.get("auto_tag") for it in incidents if isinstance(it, dict)}
+    score = 0.0
+    total = 0
+
+    mean = _num(tapping.get("mean_offset_ms"))
+    std_dev = _num(tapping.get("std_dev_ms"))
+    slope = _num(tapping.get("stamina_decay_slope"))
+    density = _num(meta.get("density"))
+    over = _num(aim.get("overshoot_ratio"))
+    under = _num(aim.get("undershoot_ratio"))
+    snap = _num(aim.get("avg_snap_error_px"))
+
+    for key, wanted in signals.items():
+        if key in {"min_density", "min_stamina_decay_slope", "min_snap_error_px", "min_std_dev_ms"}:
+            needed = {
+                "min_density": density,
+                "min_stamina_decay_slope": slope,
+                "min_snap_error_px": snap,
+                "min_std_dev_ms": std_dev,
+            }[key]
+            if needed is None:
+                continue  # metric unavailable in this evidence -> neutral, do not penalize
+        total += 1
+        hit = False
+        if key == "tapping_bias":
+            hit = tapping.get("bias") in wanted
+        elif key == "bias":
+            hit = tapping.get("bias") in wanted
+        elif key == "mean_offset_max":
+            hit = mean is not None and mean <= float(wanted)
+        elif key == "mean_offset_min":
+            hit = mean is not None and mean >= float(wanted)
+        elif key == "min_density":
+            hit = density is not None and density >= float(wanted)
+        elif key == "min_std_dev_ms":
+            hit = std_dev is not None and std_dev >= float(wanted)
+        elif key == "min_stamina_decay_slope":
+            hit = slope is not None and slope >= float(wanted)
+        elif key == "underaim_gt_overshoot":
+            hit = under is not None and over is not None and under > over
+        elif key == "overshoot_gt_underaim":
+            hit = over is not None and under is not None and over > under
+        elif key == "min_snap_error_px":
+            hit = snap is not None and snap >= float(wanted)
+        elif key == "ln_release_negative":
+            ln = _num(mania.get("ln_release_mean_offset_ms"))
+            hit = ln is not None and ln < 0
+        elif key == "min_hand_balance_ratio_deviation":
+            hb = _num(mania.get("hand_balance_ratio"))
+            hit = hb is not None and abs(hb - 1.0) >= float(wanted)
+        elif key == "tag":
+            hit = wanted in tags
+        if hit:
+            score += 1.0
+    return score / max(1, total)
+
+
+def select_root_cause(evidence: dict[str, Any], question: str | None = None) -> dict[str, Any] | None:
+    from human_answer import question_intent  # lazy: human_answer imports root_causes
+
+    meta = evidence.get("meta") or {}
+    mode = meta.get("playmode") or "standard"
+    intent = question_intent(question, mode)
+    direction = question_direction(question)
+    tapping = evidence.get("tapping") or {}
+    bias = tapping.get("bias")
+
+    best: dict[str, Any] | None = None
+    best_score = 0.0
+    for cause in load_causes():
+        if cause.get("playmode") != mode:
+            continue
+        if intent and intent not in (cause.get("intents") or []):
+            continue
+        cause_dir = cause.get("direction") or "any"
+        if direction and cause_dir not in {"any", direction}:
+            continue
+        sig = signal_score(cause, evidence)
+        if sig <= 0:
+            continue
+        score = sig * 2.0
+        if intent and intent in (cause.get("intents") or []):
+            score += 0.5
+        if direction and cause_dir == direction:
+            score += 0.8
+        elif not direction and bias and bias != "balanced" and cause_dir == bias:
+            score += 0.4
+        # Require at least one quantitative signal, not just a generic intent match.
+        if score > best_score:
+            best_score = score
+            best = cause
+    if best is None and direction:
+        for cause in load_causes():
+            if cause.get("playmode") == mode and intent in (cause.get("intents") or []) and cause.get("direction") == direction:
+                return cause
+    return best
+
+
+def root_cause_reason(evidence: dict[str, Any], question: str | None = None) -> str:
+    cause = select_root_cause(evidence, question)
+    if not cause:
+        return ""
+    return f"**Почему так происходит:** {cause['mechanism']}"
+
+
+def root_cause_plan(evidence: dict[str, Any], question: str | None = None) -> str:
+    cause = select_root_cause(evidence, question)
+    if not cause:
+        return ""
+    return f"- **{cause['drill_id']}**: {cause['action']}"

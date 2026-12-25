@@ -273,6 +273,11 @@ def _timing_direction(evidence: dict[str, Any], question: str | None) -> str:
 
 
 def _cause(evidence: dict[str, Any], question: str | None) -> str:
+    from root_causes import root_cause_reason
+
+    deep = root_cause_reason(evidence, question)
+    if deep:
+        return deep
     incidents = evidence.get("critical_incidents") or []
     tag = _intent_tag(evidence, question)
     meta = evidence.get("meta") or {}
