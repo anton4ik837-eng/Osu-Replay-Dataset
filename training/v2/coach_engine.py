@@ -634,7 +634,7 @@ def align_timing_direction(text: str, question: str | None) -> str:
     q = str(question or "").lower()
     if EARLY_QUESTION.search(q) and not LATE_QUESTION.search(q):
         text = re.sub(
-            r"Наведение на месте, а нажатие запаздывает[^.\n]*\.",
+            r"Наведение (?:уже )?на месте, а нажатие (?:запаздывает|опаздывает)[^.\n]*\.",
             "Наведение на месте, а нажатие уходит раньше ноты — пальцы забегают вперёд и срывают быструю серию.",
             text,
             flags=re.I,
