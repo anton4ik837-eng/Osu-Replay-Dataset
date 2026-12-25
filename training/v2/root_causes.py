@@ -138,7 +138,7 @@ def select_root_cause(evidence: dict[str, Any], question: str | None = None) -> 
     for cause in load_causes():
         if cause.get("playmode") != mode:
             continue
-        if intent and intent not in (cause.get("intents") or []):
+        if intent and intent != "general" and intent not in (cause.get("intents") or []):
             continue
         cause_dir = cause.get("direction") or "any"
         if direction and cause_dir not in {"any", direction}:
