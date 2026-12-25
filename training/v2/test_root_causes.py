@@ -69,5 +69,27 @@ class RootCauseTests(unittest.TestCase):
         self.assertEqual(cause["id"], "late_stream_finger_lock")
 
 
+    def test_live_early_questions_never_explain_late(self) -> None:
+        from coach_engine import align_timing_direction
+
+        live = HERE / "live_coach_log.jsonl"
+        if not live.is_file():
+            return
+        checked = 0
+        for line in live.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            q = str(row.get("question") or "")
+            if "рано" not in q.lower():
+                continue
+            answer = str(row.get("teacher_response") or "")
+            fixed = align_timing_direction(answer, q)
+            self.assertNotIn("нажатие запаздывает", fixed.lower(), f"late claim for early question: {q}")
+            self.assertNotIn("нажатие уже на месте, а нажатие", fixed.lower())
+            checked += 1
+        self.assertGreater(checked, 5, "live early questions present")
+
+
 if __name__ == "__main__":
     unittest.main()
