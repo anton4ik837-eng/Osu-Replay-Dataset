@@ -1,0 +1,130 @@
+"""Build a real osu! beatmap recommendation pool from the public osu! API v2."""
+from __future__ import annotations
+
+import json
+import math
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+ENV_PATH = Path(r"F:\osu-verify-bot\.env")
+OUT = Path(r"F:\osu-verify-bot\worker\coach-live-map-pool.js")
+API = "https://osu.ppy.sh/api/v2/beatmapsets/search"
+
+QUERIES = [
+    ("standard", "stream"), ("standard", "streams"), ("standard", "stamina"),
+    ("standard", "jump"), ("standard", "aim"), ("standard", "spread"),
+    ("standard", "reading"), ("standard", "low ar"), ("standard", "high ar"),
+    ("standard", "precision"), ("standard", "od"),
+    ("standard", ""),
+    ("mania", "stream"), ("mania", "jack"), ("mania", "ln"),
+    ("mania", "trill"), ("mania", "tech"), ("mania", "4k"), ("mania", "7k"),
+    ("mania", ""),
+]
+
+
+def osu_token() -> str:
+    env = {}
+    for line in ENV_PATH.read_text(encoding="utf-8").splitlines():
+        if "=" in line and not line.strip().startswith("#"):
+            k, v = line.split("=", 1)
+            env[k.strip()] = v.strip()
+    body = json.dumps({
+        "client_id": env["OSU_CLIENT_ID"],
+        "client_secret": env["OSU_CLIENT_SECRET"],
+        "grant_type": "client_credentials",
+        "scope": "public",
+    }).encode()
+    req = urllib.request.Request(
+        "https://osu.ppy.sh/oauth/token", data=body,
+        headers={"Content-Type": "application/json", "User-Agent": "AURA-coach/1.0"},
+    )
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.loads(r.read().decode())["access_token"]
+
+
+def fetch(token: str, query: str, mode: int) -> list[dict[str, Any]]:
+    params = {"q": query, "m": mode, "s": "play_count", "o": "desc"}
+    url = API + "?" + urllib.parse.urlencode(params)
+    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + token, "User-Agent": "AURA-coach/1.0"})
+    with urllib.request.urlopen(req, timeout=40) as r:
+        return json.loads(r.read().decode()).get("beatmapsets") or []
+
+
+def main() -> None:
+    token = osu_token()
+    by_id: dict[int, dict[str, Any]] = {}
+    for playmode, query in QUERIES:
+        mode = 0 if playmode == "standard" else 3
+        try:
+            sets = fetch(token, query, mode)
+        except Exception as exc:  # noqa: BLE001
+            print("[skip]", playmode, repr(query), type(exc).__name__, str(exc)[:120], flush=True)
+            continue
+        for s in sets:
+            tags = str(s.get("tags") or "").lower()
+            set_play = int(s.get("play_count") or 0)
+            fav = int(s.get("favourite_count") or 0)
+            api_mode = "osu" if playmode == "standard" else "mania"
+            for b in s.get("beatmaps") or []:
+                if (b.get("mode") or "") != api_mode:
+                    continue
+                if b.get("status") not in {"ranked", "loved", "approved"}:
+                    continue
+                stars = float(b.get("difficulty_rating") or 0)
+                if not (2.5 <= stars <= 8.5):
+                    continue
+                bid = int(b["id"])
+                plays = int(b.get("playcount") or 0)
+                if bid in by_id:
+                    by_id[bid]["tags"] = (by_id[bid]["tags"] + " " + tags).strip()
+                    by_id[bid]["popularity"] = max(by_id[bid]["popularity"], plays + set_play)
+                    continue
+                by_id[bid] = {
+                    "id": bid,
+                    "set": int(s["id"]),
+                    "title": str(s.get("title") or ""),
+                    "artist": str(s.get("artist") or ""),
+                    "version": str(b.get("version") or ""),
+                    "mode": playmode,
+                    "stars": round(stars, 2),
+                    "bpm": round(float(b.get("bpm") or 0), 1),
+                    "ar": b.get("ar"),
+                    "od": b.get("accuracy"),
+                    "cs": b.get("cs"),
+                    "length_s": int(b.get("total_length") or 0),
+                    "circles": int(b.get("count_circles") or 0),
+                    "sliders": int(b.get("count_sliders") or 0),
+                    "popularity": plays + set_play,
+                    "favourites": fav,
+                    "tags": tags[:400],
+                }
+        print("[query]", playmode, repr(query), "sets", len(sets), "pool", len(by_id), flush=True)
+
+    rows = sorted(by_id.values(), key=lambda r: -math.log1p(r["popularity"]) - 0.3 * math.log1p(r["favourites"]))
+    # Keep top per-star buckets so all difficulty ranges stay represented.
+    chosen: dict[tuple[str, int], list[dict[str, Any]]] = {}
+    for row in rows:
+        bucket = (row["mode"], int(row["stars"]))
+        chosen.setdefault(bucket, []).append(row)
+    final: list[dict[str, Any]] = []
+    for bucket in sorted(chosen):
+        final.extend(chosen[bucket][:28])
+    final.sort(key=lambda r: (r["mode"], r["stars"], r["id"]))
+    OUT.write_text(
+        "// Generated by tools/build_live_map_pool.py from public osu! API v2.\n"
+        "export const COACH_LIVE_MAPS = " + json.dumps(final, ensure_ascii=False, separators=(",", ":")) + ";\n",
+        encoding="utf-8",
+    )
+    print(json.dumps({
+        "maps": len(final),
+        "standard": sum(1 for r in final if r["mode"] == "standard"),
+        "mania": sum(1 for r in final if r["mode"] == "mania"),
+        "bytes": OUT.stat().st_size,
+        "out": str(OUT),
+    }, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()
