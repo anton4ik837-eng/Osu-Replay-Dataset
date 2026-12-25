@@ -768,6 +768,7 @@ def repair_b1_text(text: str, evidence: dict[str, Any], question: str | None, re
 
 def polish_b1_text(text: str) -> str:
     """Clean duplicated drill bullets and empty label parentheses left by numeric sanitizing."""
+    text = re.sub(r"\*\*Про\s+(?:100/300/50|300/100/50|miss|50|100|300)\s*:\*\*", "**Про разбор:**", text, flags=re.I)
     text = re.sub(r"\b(?:mean_offset_ms|offset_ms|UR|accuracy)\s*\(\s*[,;]?\s*\)", "", text, flags=re.I)
     text = re.sub(r"\(\s*[,;]?\s*\)", "", text)
     text = re.sub(r"\b(?:на|в|по|при|с|из|и)\s+(?=[.,;:)\n]|$)", "", text, flags=re.I)
