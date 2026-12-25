@@ -121,7 +121,8 @@ def train(args: argparse.Namespace) -> None:
     use_cuda = _has_cuda()
     print(f"CUDA_AVAILABLE={use_cuda}")
 
-    tokenizer = AutoTokenizer.from_pretrained(args.base_model, use_fast=True, trust_remote_code=True)
+    base_model = Path(args.base_model) if os.path.isdir(args.base_model) else args.base_model
+    tokenizer = AutoTokenizer.from_pretrained(base_model, use_fast=True, trust_remote_code=True)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
 
@@ -144,7 +145,7 @@ def train(args: argparse.Namespace) -> None:
         model_kwargs["device_map"] = {"": "cpu"}
         model_kwargs["low_cpu_mem_usage"] = True
 
-    model = AutoModelForCausalLM.from_pretrained(args.base_model, **model_kwargs)
+    model = AutoModelForCausalLM.from_pretrained(base_model, **model_kwargs)
 
     # No bitsandbytes kbit prep: enable input grads for LoRA on both CPU and GPU.
     model.enable_input_require_grads()

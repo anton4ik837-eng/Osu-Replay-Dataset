@@ -15,10 +15,10 @@ from compositional_grammar import build_compositional_grammar
 from human_answer import build_human_answer, build_human_grammar
 
 HUMAN_FORMAT = os.environ.get("COACH_V2_HUMAN_FORMAT", "1") != "0"
-# compositional (default): the 0.5B model composes its own grounded reply from
-# many evidence-derived blocks; finite: two canned replies; raw: unconstrained
-# decoding guarded only by contract_validator + deterministic B0.
-DECODE_MODE = os.environ.get("COACH_V2_DECODE", "compositional").lower()
+# free (default): the trained 1.5B model writes its own response from compact evidence,
+# guarded by contract_validator + root-cause KB + deterministic B0 fallback.
+# compositional: legacy GBNF template assembly; finite: two canned replies.
+DECODE_MODE = os.environ.get("COACH_V2_DECODE", "free").lower()
 
 DEFAULT_REGISTRY = Path(__file__).with_name("drill_registry.json")
 DEFAULT_PROMPT = Path(__file__).with_name("coach_v2_prompt.md")
@@ -162,6 +162,47 @@ def _build_human_free_messages(evidence, question, registry):
         {"role": "system", "content": system},
         {"role": "user", "content": user},
     ]
+
+FREE_SYSTEM = (
+    "Ты — тренер по osu!. Отвечай по-русски живо и коротко, без @упоминаний и выдуманных чисел: "
+    "все числа бери дословно из evidence.\n"
+    "Формат:\n**Про <тема>:** факты из evidence\n\n"
+    "**Почему так происходит:** объясни конкретный механизм ошибки, а не перескажи симптом\n\n"
+    "**Что делать:**\n- **<DRILL_ID>**: что делать\n\n"
+    "Потренируй это пару подходов и сравни промахи.\n"
+    "Правила: для osu!standard не упоминай колонки, джеки, длинные ноты; "
+    "для osu!mania не упоминай курсор, мышь, сенс, аим."
+)
+
+
+def _build_compact_free_messages(evidence, question, registry):
+    """Small prompt so CPU inference fits the live deadline."""
+    import json
+
+    meta = evidence.get("meta") or {}
+    mode = meta.get("playmode") or "standard"
+    allowed = [d["id"] for d in (registry.get("drills") or []) if d.get("playmode") == mode]
+    compact = {
+        "meta": {k: v for k, v in meta.items() if v is not None},
+        "summary": {k: v for k, v in (evidence.get("summary") or {}).items() if v is not None},
+        "tapping": {k: v for k, v in (evidence.get("tapping") or {}).items() if v is not None},
+        "aim": {k: v for k, v in (evidence.get("aim") or {}).items() if v is not None} if mode == "standard" else None,
+        "mania": {k: v for k, v in (evidence.get("mania") or {}).items() if v is not None} if mode == "mania" else None,
+        "critical_incidents": [
+            {k: v for k, v in it.items() if v is not None}
+            for it in (evidence.get("critical_incidents") or [])[:3]
+        ],
+    }
+    user = (
+        f"Вопрос: {question or 'Разбери этот скор и дай конкретный план.'}\n"
+        f"Разрешённые drill ID: {', '.join(allowed)}\n"
+        f"evidence: {json.dumps({k: v for k, v in compact.items() if v is not None}, ensure_ascii=False)}"
+    )
+    return [
+        {"role": "system", "content": FREE_SYSTEM},
+        {"role": "user", "content": user},
+    ]
+
 
 def _messages_to_prompt(messages: list[dict[str, str]]) -> str:
     # simple prompt format for llama-cli fallback; chat-template models may still work via instruct text
@@ -467,7 +508,15 @@ class LocalGGUFRunner:
             raise FileNotFoundError(f"GGUF model not found: {self.model_path}")
         human = os.environ.get("COACH_V2_HUMAN_FORMAT", "1") != "0"
         if human:
-            if DECODE_MODE == "raw":
+            if DECODE_MODE == "free":
+                # True LLM generation: compact evidence prompt, no grammar, validator-guarded.
+                self.grammar = None
+                self.n_ctx = 1024
+                self.max_tokens = int(os.environ.get("COACH_V2_FREE_TOKENS", "240"))
+                self.n_threads = int(os.environ.get("COACH_V2_THREADS", "3"))
+                self.temperature = float(os.environ.get("COACH_V2_FREE_TEMP", "0.55"))
+                messages = _build_compact_free_messages(evidence, question, registry)
+            elif DECODE_MODE == "raw":
                 # Unconstrained decoding for experiments: validator + B0 reject drift.
                 self.grammar = None
                 self.max_tokens = min(self.max_tokens, 260)
