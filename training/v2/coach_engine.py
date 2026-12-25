@@ -579,11 +579,11 @@ QUESTION_INTENT_RULES = (
     (r"бёрст|бурст|burst", "bursts"),
     (r"выносл|стамин|stamina", "stamina"),
     (r"аим|aim|прыжк|дальн\w*\s+нот|курсор", "aim"),
-    (r"джак|джек|jack|аккорд|chord", "mania_jack"),
+    (r"джак|джек|jack|двойк|двойн|аккорд|chord", "mania_jack"),
     (r"\bln\b|лонг\s+нот|длинн\w*\s+нот", "mania_ln"),
     (r"трилл|trill|развязк|пальц", "mania_trill"),
     (r"тайминг|точност|accuracy|\bur\b|оффсет|ранн\w*|поздн\w*", "timing"),
-    (r"читан|ридинг|reading|плотност", "reading"),
+    (r"читалк|читан|чтени|ридинг|reading|плотност", "reading"),
 )
 
 

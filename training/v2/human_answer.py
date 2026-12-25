@@ -42,7 +42,7 @@ def question_intent(question: str | None, playmode: str | None = None) -> str:
     q = str(question or "").lower()
     if not q.strip():
         return "general"
-    if playmode == "mania" and re.search(r"джак|джек|jack|аккорд|chord|трилл|trill|\bln\b|лонг\s*нот|long\s*note", q):
+    if playmode == "mania" and re.search(r"джак|джек|jack|двойк|двойн|аккорд|chord|трилл|trill|\bln\b|лонг\s*нот|long\s*note", q):
         return "mania_dense"
     if re.search(r"жим|стрим|stream|поток", q):
         return "streams"
@@ -52,7 +52,7 @@ def question_intent(question: str | None, playmode: str | None = None) -> str:
         return "stamina"
     if re.search(r"аим|aim|навед|курсор|свип|снап|jump|прыжк|перескок", q):
         return "aim"
-    if re.search(r"читан|ридинг|reading|\bar\s*\d|плотност|сложн\w*\s+карт", q):
+    if re.search(r"читалк|читан|чтени|ридинг|reading|\bar\s*\d|плотност|сложн\w*\s+карт", q):
         return "reading"
     if re.search(r"тайминг|точност|аккурат|accuracy|\bur\b|оффсет|offset|ранн\w*|поздн\w*", q):
         return "timing"
