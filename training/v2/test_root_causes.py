@@ -91,5 +91,26 @@ class RootCauseTests(unittest.TestCase):
         self.assertGreater(checked, 5, "live early questions present")
 
 
+    def test_new_player_question_causes(self) -> None:
+        from root_causes import select_root_cause
+
+        base = {
+            "meta": {"playmode": "standard", "bpm": 210, "density": 5.6},
+            "summary": {"accuracy": 0.82, "count_miss": 25, "ur": 310},
+            "tapping": {"mean_offset_ms": -14.0, "std_dev_ms": 38.0, "bias": "early",
+                        "finger_ratio_k1_k2": 1.0, "stamina_decay_slope": None},
+            "aim": {"avg_snap_error_px": 32.0, "cursor_speed_variance": None,
+                    "overshoot_ratio": 0.2, "undershoot_ratio": 0.1},
+            "mania": None,
+            "critical_incidents": [],
+        }
+        c1 = select_root_cause(base, "контроль хайбпм джампы, 1\\3 ритм")
+        c2 = select_root_cause(base, "я не умею играть что делать")
+        c3 = select_root_cause(base, "изи мод")
+        self.assertEqual(c1["id"], "high_bpm_jump_control")
+        self.assertEqual(c2["id"], "foundation_rhythm_reading")
+        self.assertEqual(c3["id"], "easy_mod_foundation")
+
+
 if __name__ == "__main__":
     unittest.main()

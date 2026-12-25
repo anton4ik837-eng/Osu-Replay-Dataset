@@ -149,7 +149,7 @@ def select_root_cause(evidence: dict[str, Any], question: str | None = None) -> 
         score = sig * 2.0
         qregex = (cause.get("signals") or {}).get("question_regex")
         if qregex and re.search(qregex, str(question or ""), re.I):
-            score += 1.2
+            score += 2.5
         if intent and intent in (cause.get("intents") or []):
             score += 0.5
         if direction and cause_dir == direction:

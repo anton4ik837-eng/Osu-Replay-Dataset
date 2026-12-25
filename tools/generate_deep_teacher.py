@@ -29,6 +29,9 @@ QUESTION_SETS = {
         "Как выровнять тайминг и убрать ранние нажатия?",
         "Не получается читать паттерн заранее на плотной карте, что делать?",
         "Флоу-альт в хиддене рассыпается, почему?",
+        "Контроль хайбпм джампов и ритма один-три, что тренировать?",
+        "Я не умею играть, с чего начать и что улучшать?",
+        "Изи мод или без модов — что лучше для тренировки?",
     ],
     "mania": [
         "На джеках пальцы зажимаются и нота уходит поздно, почему?",
@@ -72,6 +75,16 @@ def main() -> None:
     parser.add_argument("--output", default="training/v2/raw_deep_teacher.jsonl")
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
+    done = set()
+    out = ROOT / args.output
+    if args.resume and out.is_file():
+        for line in out.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                try:
+                    row = json.loads(line)
+                    done.add((row.get("replay_id"), row.get("question")))
+                except Exception:
+                    pass
 
     reg = json.loads((ROOT / "training/v2/drill_registry.json").read_text(encoding="utf-8"))
     files = sorted((ROOT / "dataset/evidence").rglob("*.json.gz"))
@@ -99,18 +112,7 @@ def main() -> None:
         tasks.append((path.name, ev, playmode, question, build_user(ev, playmode, question, allow), cause))
     print("[coverage]", json.dumps(cause_counts, ensure_ascii=False), flush=True)
 
-    done = set()
-    out = ROOT / args.output
-    if args.resume and out.is_file():
-        for line in out.read_text(encoding="utf-8").splitlines():
-            if not line.strip():
-                continue
-            try:
-                row = json.loads(line)
-                done.add((row.get("replay_id"), row.get("question")))
-            except Exception:
-                continue
-        tasks = [t for t in tasks if (t[0], t[3]) not in done]
+    tasks = [t for t in tasks if (t[0], t[3]) not in done]
     out.parent.mkdir(parents=True, exist_ok=True)
     ok = bad = err = 0
     with out.open("a" if args.resume else "w", encoding="utf-8", newline="\n") as fh, ThreadPoolExecutor(max_workers=args.workers) as pool:
