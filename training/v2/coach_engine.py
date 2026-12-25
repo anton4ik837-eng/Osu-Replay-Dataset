@@ -766,8 +766,13 @@ def repair_b1_text(text: str, evidence: dict[str, Any], question: str | None, re
     return text.strip()
 
 
-def polish_b1_text(text: str) -> str:
-    """Clean duplicated drill bullets and empty label parentheses left by numeric sanitizing."""
+def polish_b1_text(text: str, evidence: dict[str, Any] | None = None) -> str:
+    """Clean duplicated drill bullets, empty parentheses and mode-forbidden vocabulary."""
+    mode = ((evidence or {}).get("meta") or {}).get("playmode") or "standard"
+    forbidden = (r"длинн\w*\s+нот\w*|длинн\w*\s+тап\w*|колонк\w*|джеки?|джеках|тап-баланс"
+                 if mode == "standard" else
+                 r"курсор\w*|мышь|сенс\w*|\bаим\b|наведени\w*")
+    text = re.sub(r"(?m)^.*(?:" + forbidden + r").*$\n?", "", text, flags=re.I)
     text = re.sub(r"\*\*Про\s+(?:100/300/50|300/100/50|miss|50|100|300)\s*:\*\*", "**Про разбор:**", text, flags=re.I)
     text = re.sub(r"\b(?:mean_offset_ms|offset_ms|UR|accuracy)\s*\(\s*[,;]?\s*\)", "", text, flags=re.I)
     text = re.sub(r"\(\s*[,;]?\s*\)", "", text)
@@ -786,11 +791,11 @@ def polish_b1_text(text: str) -> str:
 
 
 def _validate_or_repair(text: str, evidence: dict[str, Any], question: str | None, registry: dict[str, Any]) -> tuple[bool, str, str]:
-    text = polish_b1_text(text)
+    text = polish_b1_text(text, evidence)
     ok, reason = validate_coach_response(text, evidence, registry)
     if ok:
         return True, reason, text
-    repaired = polish_b1_text(repair_b1_text(text, evidence, question, registry))
+    repaired = polish_b1_text(repair_b1_text(text, evidence, question, registry), evidence)
     ok2, reason2 = validate_coach_response(repaired, evidence, registry)
     if ok2:
         return True, reason2, repaired
