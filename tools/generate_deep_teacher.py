@@ -75,14 +75,22 @@ def main() -> None:
     chosen = step(std, args.limit // 2) + step(mn, args.limit - args.limit // 2)
 
     tasks = []
+    cause_counts: dict[str, int] = {}
     for path in chosen:
         ev = load_evidence(path)
         playmode = (ev.get("meta") or {}).get("playmode") or "standard"
         allow = [d["id"] for d in reg["drills"] if d.get("playmode") == playmode]
         questions = QUESTION_SETS.get(playmode, QUESTION_SETS["standard"])
-        question = questions[len(tasks) % len(questions)]
-        cause = select_root_cause(ev, question)
+        # Pick the question whose grounded root cause is least represented so far.
+        scored = []
+        for q in questions:
+            cause = select_root_cause(ev, q)
+            cid = cause["id"] if cause else "none"
+            scored.append((cause_counts.get(cid, 0), len(tasks) % len(questions), q, cause, cid))
+        _, _, question, cause, cid = min(scored, key=lambda x: (x[0], x[1]))
+        cause_counts[cid] = cause_counts.get(cid, 0) + 1
         tasks.append((path.name, ev, playmode, question, build_user(ev, playmode, question, allow), cause))
+    print("[coverage]", json.dumps(cause_counts, ensure_ascii=False), flush=True)
 
     done = set()
     out = ROOT / args.output

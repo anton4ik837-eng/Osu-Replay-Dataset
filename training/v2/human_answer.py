@@ -50,9 +50,9 @@ def question_intent(question: str | None, playmode: str | None = None) -> str:
         return "bursts"
     if re.search(r"выносл|стамин|stamina|концовк|длинн\w*\s+карт", q):
         return "stamina"
-    if re.search(r"аим|aim|навед|курсор|свип|снап|jump|прыжк|перескок", q):
+    if re.search(r"аим|aim|навед|курсор|свип|снап|jump|прыжк|перескок|флоу|flow", q):
         return "aim"
-    if re.search(r"читалк|читан|чтени|ридинг|reading|\bar\s*\d|плотност|сложн\w*\s+карт", q):
+    if re.search(r"читалк|читан|чтени|ридинг|reading|\bar\s*\d|плотност|сложн\w*\s+карт|хидден|hidden|\bhd\b|альт", q):
         return "reading"
     if re.search(r"тайминг|точност|аккурат|accuracy|\bur\b|оффсет|offset|ранн\w*|поздн\w*", q):
         return "timing"
