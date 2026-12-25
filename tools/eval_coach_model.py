@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import gzip
 import json
+import os
 import re
 import sys
 import time
@@ -64,7 +65,8 @@ def main() -> None:
         q = QUESTIONS.get(mode, QUESTIONS["standard"])[idx % len(QUESTIONS.get(mode, QUESTIONS["standard"]))]
         t0 = time.time()
         if raw_runner is not None:
-            text = raw_runner.generate(ev, q, raw_registry, raw_prompt, timeout=28)
+            text = raw_runner.generate(ev, q, raw_registry, raw_prompt,
+                                       timeout=float(os.environ.get("COACH_V2_B1_DEADLINE", "28")))
             ok, reason = validate_coach_response(text, ev, raw_registry)
             out = {"engine": "b1_local_gguf", "ok": ok, "validation": reason, "text": text}
         else:
