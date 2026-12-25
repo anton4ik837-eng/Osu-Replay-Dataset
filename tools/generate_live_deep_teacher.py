@@ -19,7 +19,16 @@ OUT = ROOT / "training/v2/raw_live_deep.jsonl"
 REGISTRY = str(ROOT / "training/v2/drill_registry.json")
 
 
+def parse_args():
+    import argparse
+    p = argparse.ArgumentParser()
+    p.add_argument("--output", default=str(OUT))
+    return p.parse_args()
+
+
 def main() -> None:
+    args = parse_args()
+    out = Path(args.output) if Path(args.output).is_absolute() else ROOT / args.output
     reg = json.loads((ROOT / "training/v2/drill_registry.json").read_text(encoding="utf-8"))
     rows = [json.loads(l) for l in LIVE.read_text(encoding="utf-8").splitlines() if l.strip()]
     # Deduplicate identical (player, question) repeats, keeping the latest evidence.
@@ -35,7 +44,7 @@ def main() -> None:
         tasks.append((row, playmode, question, build_user(ev, playmode, question, allow)))
 
     ok = bad = err = 0
-    with OUT.open("w", encoding="utf-8", newline="\n") as fh, ThreadPoolExecutor(max_workers=1) as pool:
+    with out.open("w", encoding="utf-8", newline="\n") as fh, ThreadPoolExecutor(max_workers=2) as pool:
         futs = {
             pool.submit(_call_subq, [
                 {"role": "system", "content": __import__("generate_subq_dataset").SYSTEM_PROMPT},
@@ -69,7 +78,7 @@ def main() -> None:
             except Exception as exc:  # noqa: BLE001
                 err += 1
                 print("[err]", row.get("player"), str(exc)[:120], file=sys.stderr)
-    print(json.dumps({"tasks": len(tasks), "written": ok, "invalid": bad, "errors": err, "output": str(OUT)}, ensure_ascii=False))
+    print(json.dumps({"tasks": len(tasks), "written": ok, "invalid": bad, "errors": err, "output": str(out)}, ensure_ascii=False))
 
 
 if __name__ == "__main__":

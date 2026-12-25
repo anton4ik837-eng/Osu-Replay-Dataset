@@ -35,7 +35,7 @@ def _num(value: Any) -> float | None:
         return None
 
 
-def signal_score(cause: dict[str, Any], evidence: dict[str, Any]) -> float:
+def signal_score(cause: dict[str, Any], evidence: dict[str, Any], question: str | None = None) -> float:
     signals = cause.get("signals") or {}
     meta = evidence.get("meta") or {}
     summary = evidence.get("summary") or {}
@@ -44,8 +44,13 @@ def signal_score(cause: dict[str, Any], evidence: dict[str, Any]) -> float:
     mania = evidence.get("mania") or {}
     incidents = evidence.get("critical_incidents") or []
     tags = {it.get("auto_tag") for it in incidents if isinstance(it, dict)}
+    q = str(question or "").lower()
     score = 0.0
     total = 0
+    if "question_regex" in signals:
+        total += 1
+        if re.search(signals["question_regex"], q, re.I):
+            score += 1.0
 
     mean = _num(tapping.get("mean_offset_ms"))
     std_dev = _num(tapping.get("std_dev_ms"))
@@ -56,12 +61,18 @@ def signal_score(cause: dict[str, Any], evidence: dict[str, Any]) -> float:
     snap = _num(aim.get("avg_snap_error_px"))
 
     for key, wanted in signals.items():
-        if key in {"min_density", "min_stamina_decay_slope", "min_snap_error_px", "min_std_dev_ms"}:
+        if key in {"min_density", "min_stamina_decay_slope", "min_snap_error_px", "min_std_dev_ms",
+                   "max_column_ur", "min_count_miss", "min_bpm", "min_ar"}:
+            cols = [v for v in (mania.get("column_ur") or []) if isinstance(v, (int, float))]
             needed = {
                 "min_density": density,
                 "min_stamina_decay_slope": slope,
                 "min_snap_error_px": snap,
                 "min_std_dev_ms": std_dev,
+                "max_column_ur": max(cols) if cols else None,
+                "min_count_miss": summary.get("count_miss"),
+                "min_bpm": meta.get("bpm"),
+                "min_ar": meta.get("ar"),
             }[key]
             if needed is None:
                 continue  # metric unavailable in this evidence -> neutral, do not penalize
@@ -95,6 +106,18 @@ def signal_score(cause: dict[str, Any], evidence: dict[str, Any]) -> float:
             hit = hb is not None and abs(hb - 1.0) >= float(wanted)
         elif key == "tag":
             hit = wanted in tags
+        elif key == "max_column_ur":
+            cols = [v for v in (mania.get("column_ur") or []) if isinstance(v, (int, float))]
+            hit = bool(cols) and max(cols) >= float(wanted)
+        elif key == "min_count_miss":
+            miss = summary.get("count_miss")
+            hit = miss is not None and float(miss) >= float(wanted)
+        elif key == "min_bpm":
+            bpm = meta.get("bpm")
+            hit = bpm is not None and float(bpm) >= float(wanted)
+        elif key == "min_ar":
+            ar = meta.get("ar")
+            hit = ar is not None and float(ar) >= float(wanted)
         if hit:
             score += 1.0
     return score / max(1, total)
@@ -120,10 +143,13 @@ def select_root_cause(evidence: dict[str, Any], question: str | None = None) -> 
         cause_dir = cause.get("direction") or "any"
         if direction and cause_dir not in {"any", direction}:
             continue
-        sig = signal_score(cause, evidence)
+        sig = signal_score(cause, evidence, question)
         if sig <= 0:
             continue
         score = sig * 2.0
+        qregex = (cause.get("signals") or {}).get("question_regex")
+        if qregex and re.search(qregex, str(question or ""), re.I):
+            score += 1.2
         if intent and intent in (cause.get("intents") or []):
             score += 0.5
         if direction and cause_dir == direction:
