@@ -625,6 +625,28 @@ def align_drills_to_question(text: str, evidence: dict[str, Any], question: str 
     return aligned if ok else text
 
 
+EARLY_QUESTION = re.compile(r"рано|ранн|опереж|забега|early", re.I)
+LATE_QUESTION = re.compile(r"поздно|поздн|запаздыв|late", re.I)
+
+
+def align_timing_direction(text: str, question: str | None) -> str:
+    """Do not answer 'late' to a player who asked about pressing early (and vice versa)."""
+    q = str(question or "").lower()
+    if EARLY_QUESTION.search(q) and not LATE_QUESTION.search(q):
+        text = re.sub(
+            r"Наведение на месте, а нажатие запаздывает[^.\n]*\.",
+            "Наведение на месте, а нажатие уходит раньше ноты — пальцы забегают вперёд и срывают быструю серию.",
+            text,
+            flags=re.I,
+        )
+        return re.sub(r"нажатия идут позже ноты|уходят в late",
+                      "нажатия уходят раньше ноты", text, flags=re.I)
+    if LATE_QUESTION.search(q) and not EARLY_QUESTION.search(q):
+        return re.sub(r"нажатие уходит раньше ноты|нажатия идут раньше ноты|уходят в early",
+                      "нажатие запаздывает", text, flags=re.I)
+    return text
+
+
 def analyze(
     evidence: dict[str, Any],
     question: str | None = None,
@@ -648,6 +670,7 @@ def analyze(
             try:
                 b1_text = b1_generator(evidence, question, registry, prompt_text)
                 b1_text = align_drills_to_question(b1_text, evidence, question, registry)
+                b1_text = align_timing_direction(b1_text, question)
                 ok, reason = validate_coach_response(b1_text, evidence, registry)
                 attempts.append({"engine": "b1", "ok": ok, "reason": reason})
                 if ok:
@@ -661,6 +684,7 @@ def analyze(
                     deadline = float(os.environ.get("COACH_V2_B1_DEADLINE", "28"))
                     b1_text = local.generate(evidence, question, registry, prompt_text, timeout=deadline)
                     b1_text = align_drills_to_question(b1_text, evidence, question, registry)
+                    b1_text = align_timing_direction(b1_text, question)
                     ok, reason = validate_coach_response(b1_text, evidence, registry)
                     attempts.append({"engine": "b1_local_gguf", "ok": ok, "reason": reason, "model": str(local.model_path)})
                     if ok:
@@ -674,6 +698,7 @@ def analyze(
                 try:
                     b1_text = _call_b1_http(evidence, question, registry, prompt_text)
                     b1_text = align_drills_to_question(b1_text, evidence, question, registry)
+                    b1_text = align_timing_direction(b1_text, question)
                     ok, reason = validate_coach_response(b1_text, evidence, registry)
                     attempts.append({"engine": "b1_http", "ok": ok, "reason": reason})
                     if ok:

@@ -153,12 +153,12 @@ def _facts(evidence: dict[str, Any]) -> list[str]:
             out.append("По наведению: " + detail + ".")
         mean = tapping.get("mean_offset_ms")
         if mean is not None:
-            side = "раньше ноты" if float(mean) < -5 else ("позже ноты" if float(mean) > 5 else "почти в ноль")
+            side = "раньше ноты" if float(mean) < -25 else ("позже ноты" if float(mean) > 25 else "почти в ноль")
             out.append(f"По таймингу: средний offset {_fmt(mean)} мс — нажатия идут {side}.")
     elif meta.get("playmode") == "mania":
         mean = tapping.get("mean_offset_ms")
         if mean is not None:
-            side = "раньше ноты" if float(mean) < -5 else ("позже ноты" if float(mean) > 5 else "почти в ноль")
+            side = "раньше ноты" if float(mean) < -25 else ("позже ноты" if float(mean) > 25 else "почти в ноль")
             out.append(f"По таймингу: средний offset {_fmt(mean)} мс — нажатия идут {side}.")
         hand = mania.get("hand_balance_ratio")
         ln = mania.get("ln_release_mean_offset_ms")
@@ -253,6 +253,25 @@ def _intent_tag(evidence: dict[str, Any], question: str | None) -> str | None:
     return dominant
 
 
+def _timing_direction(evidence: dict[str, Any], question: str | None) -> str:
+    """Resolve early vs late from the question and the grounded mean offset."""
+    q = str(question or "").lower()
+    q_early = bool(re.search(r"рано|ранн|опереж|забега|early", q))
+    q_late = bool(re.search(r"поздно|поздн|запаздыв|late", q))
+    mean = (evidence.get("tapping") or {}).get("mean_offset_ms")
+    ev_early = mean is not None and float(mean) < -25
+    ev_late = mean is not None and float(mean) > 25
+    if q_early and not ev_late:
+        return "early"
+    if q_late and not ev_early:
+        return "late"
+    if ev_early:
+        return "early"
+    if ev_late:
+        return "late"
+    return "early" if q_early else "late"
+
+
 def _cause(evidence: dict[str, Any], question: str | None) -> str:
     incidents = evidence.get("critical_incidents") or []
     tag = _intent_tag(evidence, question)
@@ -260,7 +279,16 @@ def _cause(evidence: dict[str, Any], question: str | None) -> str:
     density = _fmt(meta.get("density"))
     intent = question_intent(question, meta.get("playmode"))
     if tag and tag in HUMAN_TAG_REASON_SHORT:
-        reason = HUMAN_TAG_REASON_SHORT[tag]
+        if tag == "finger_lock":
+            reason = (
+                "Наведение на месте, а нажатие уходит раньше ноты — пальцы забегают вперёд и срывают быструю серию."
+                if _timing_direction(evidence, question) == "early"
+                else "Наведение на месте, а нажатие запаздывает — пальцы залипают на быстрой серии."
+            )
+        elif tag == "stamina_drain" and _timing_direction(evidence, question) == "early":
+            reason = "К концу карты пальцы не держат ровный ритм и начинают забегать вперёд, точность проседает."
+        else:
+            reason = HUMAN_TAG_REASON_SHORT[tag]
         if intent in {"streams", "mania_dense"} and density != "нет данных":
             reason += f" При плотности ~{density} нот/с запас на ошибку небольшой."
         return "**Почему так происходит:** " + reason
