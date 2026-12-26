@@ -132,24 +132,35 @@ async function main() {
 
   for (const group of INPUTS) {
     let names = [];
+    // Flat legacy files plus sha256-sharded subdirectories written by replay_collector.py.
     try {
-      names = (await fs.readdir(group.dir))
-        .filter(name => name.toLowerCase().endsWith('.osr'))
-        .sort();
+      const entries = await fs.readdir(group.dir, { withFileTypes: true });
+      const flat = entries.filter(e => e.isFile() && e.name.toLowerCase().endsWith('.osr'))
+        .map(e => ({ name: e.name, rel: e.name }));
+      for (const shard of entries.filter(e => e.isDirectory())) {
+        const inner = await fs.readdir(path.join(group.dir, shard.name), { withFileTypes: true });
+        for (const e of inner) {
+          if (e.isFile() && e.name.toLowerCase().endsWith('.osr')) {
+            flat.push({ name: e.name, rel: path.join(shard.name, e.name) });
+          }
+        }
+      }
+      names = flat.sort((a, b) => a.rel.localeCompare(b.rel));
     } catch {
       continue;
     }
 
-    for (const name of names) {
+    for (const entry of names) {
+      const name = entry.name;
       const id = name.slice(0, -4);
-      // Accept both legacy sequential IDs and anonymised 128-bit UUID IDs.
-      if (!new RegExp('^' + group.prefix + '(?:\\d{6}|[a-f0-9]{32}|\\d{6}_[a-f0-9]{12})$', 'i').test(id)) {
-        console.error('SKIP invalid replay filename:', name);
+      // Accept legacy sequential IDs, 128-bit UUIDs and sha256-sharded collector IDs.
+      if (!new RegExp('^' + group.prefix + '(?:\\d{6}|[a-f0-9]{32}|[a-f0-9]{64}|\\d{6}_[a-f0-9]{12})$', 'i').test(id)) {
+        console.error('SKIP invalid replay filename:', entry.rel);
         skipped++;
         continue;
       }
 
-      const sourcePath = path.join(group.dir, name);
+      const sourcePath = path.join(group.dir, entry.rel);
       const outputPath = path.join(OUTPUT, id + '.json');
       if (!force) {
         try {
