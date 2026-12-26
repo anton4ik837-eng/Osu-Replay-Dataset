@@ -816,6 +816,7 @@ def analyze(
     b1_generator: Callable[[dict[str, Any], str | None, dict[str, Any], str], str] | None = None,
     gguf_path: str | Path | None = None,
 ) -> dict[str, Any]:
+    global DECODE_MODE
     registry = _load_registry(drill_registry)
     prompt_text = _load_prompt(prompt_path)
     mode = (engine_mode or "auto").lower()
@@ -866,6 +867,18 @@ def analyze(
                         attempts.append({"engine": "b1_local_gguf_final", "ok": ok3, "reason": reason3, "model": str(local.model_path)})
                         if ok3:
                             return {"engine": "b1_local_gguf", "ok": True, "text": b1_text, "validation": reason3, "attempts": attempts, "model": str(local.model_path)}
+                    if DECODE_MODE == "free":
+                        # Final grammar-constrained pass still uses the 1.5B model, never B0.
+                        prev_mode = DECODE_MODE
+                        DECODE_MODE = "compositional"
+                        try:
+                            g_text = local.generate(evidence, question, registry, prompt_text, timeout=deadline)
+                            ok4, reason4, b1_text = _validate_or_repair(g_text, evidence, question, registry)
+                            attempts.append({"engine": "b1_local_gguf_grammar", "ok": ok4, "reason": reason4, "model": str(local.model_path)})
+                            if ok4:
+                                return {"engine": "b1_local_gguf", "ok": True, "text": b1_text, "validation": reason4, "attempts": attempts, "model": str(local.model_path)}
+                        finally:
+                            DECODE_MODE = prev_mode
                 except Exception as exc:  # noqa: BLE001
                     attempts.append({"engine": "b1_local_gguf", "ok": False, "reason": f"error: {exc}", "model": str(local.model_path)})
             else:
