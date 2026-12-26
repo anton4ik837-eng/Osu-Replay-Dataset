@@ -25,7 +25,8 @@ DEFAULT_PROMPT = Path(__file__).with_name("coach_v2_prompt.md")
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_GGUF = REPO_ROOT / "models" / "v2" / "coach-v2-1p5b-morning-q4.gguf"
 
-BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
+NORMAL_PRIORITY_CLASS = 0x00000020
+CREATE_NO_WINDOW = 0x08000000
 DEFAULT_THREADS = 2
 DEFAULT_MAX_CONTEXT = 2048
 DEFAULT_MAX_OUTPUT = 768
@@ -196,8 +197,13 @@ def _build_compact_free_messages(evidence, question, registry):
             for it in (evidence.get("critical_incidents") or [])[:3]
         ],
     }
+    focus_note = (
+        "Цифры ниже посчитаны только по нужному фрагменту карты под вопрос, а не по всему плею.\n"
+        if meta.get("focus_window_ms") else ""
+    )
     user = (
         f"Вопрос: {question or 'Разбери этот скор и дай конкретный план.'}\n"
+        f"{focus_note}"
         f"Разрешённые drill ID: {', '.join(allowed)}\n"
         f"evidence: {json.dumps({k: v for k, v in compact.items() if v is not None}, ensure_ascii=False)}"
     )
@@ -479,7 +485,9 @@ class LocalGGUFRunner:
             "timeout": timeout if timeout is not None else float(os.environ.get("COACH_V2_B1_TIMEOUT", "150")),
         }
         if os.name == "nt":
-            kwargs["creationflags"] = BELOW_NORMAL_PRIORITY_CLASS
+            # Without CREATE_NO_WINDOW every coach answer flashes a black
+            # llama-completion console window from tools\ on Windows.
+            kwargs["creationflags"] = NORMAL_PRIORITY_CLASS | CREATE_NO_WINDOW
         try:
             proc = subprocess.run(cmd, **kwargs)
         finally:
@@ -518,9 +526,9 @@ class LocalGGUFRunner:
             if active_decode_mode == "free":
                 # True LLM generation: compact evidence prompt, no grammar, validator-guarded.
                 self.grammar = None
-                self.n_ctx = 1024
-                self.max_tokens = max_tokens or int(os.environ.get("COACH_V2_FREE_TOKENS", "240"))
-                self.n_threads = int(os.environ.get("COACH_V2_THREADS", "3"))
+                self.n_ctx = 2048
+                self.max_tokens = max_tokens or int(os.environ.get("COACH_V2_FREE_TOKENS", "180"))
+                self.n_threads = int(os.environ.get("COACH_V2_THREADS", "4"))
                 self.temperature = temperature if temperature is not None else float(os.environ.get("COACH_V2_FREE_TEMP", "0.55"))
                 messages = _build_compact_free_messages(evidence, question, registry)
             elif active_decode_mode == "raw":
@@ -961,10 +969,29 @@ def polish_b1_text(
 
 def _validate_or_repair(text: str, evidence: dict[str, Any], question: str | None, registry: dict[str, Any]) -> tuple[bool, str, str]:
     text = polish_b1_text(text, evidence, question)
+
+    def _clean(text_value: str) -> str:
+        if text_value.count("?") < 20 and "????" not in text_value:
+            return text_value
+        # llama.cpp на Windows иногда заменяет кириллицу на '?' в отдельных блоках.
+        # Вырезаем только испорченные строки, сохраняя чистые факты из B1-ответа,
+        # и восстанавливаем секции из evidence через существующий repair.
+        kept = "\n".join(line for line in text_value.splitlines() if line.count("?") < 8)
+        return polish_b1_text(repair_b1_text(kept, evidence, question, registry), evidence, question)
+
+    if text.count("?") >= 20 or "????" in text:
+        salvaged = _clean(text)
+        if salvaged.count("?") < 20 and "????" not in salvaged:
+            ok, reason = validate_coach_response(salvaged, evidence, registry)
+            if ok:
+                return True, reason, salvaged
+        return False, "question_mark_debris", text
     ok, reason = validate_coach_response(text, evidence, registry)
     if ok:
         return True, reason, text
-    repaired = polish_b1_text(repair_b1_text(text, evidence, question, registry), evidence, question)
+    repaired = _clean(polish_b1_text(repair_b1_text(text, evidence, question, registry), evidence, question))
+    if repaired.count("?") >= 20 or "????" in repaired:
+        return False, "question_mark_debris", text
     ok2, reason2 = validate_coach_response(repaired, evidence, registry)
     if ok2:
         return True, reason2, repaired
@@ -1012,7 +1039,7 @@ def analyze(
                 attempts.append({"engine": "b1", "ok": False, "reason": f"error: {exc}"})
         else:
             local = LocalGGUFRunner(model_path=gguf_path)
-            deadline_seconds = max(0.1, float(os.environ.get("COACH_V2_B1_DEADLINE", "60")))
+            deadline_seconds = max(0.1, float(os.environ.get("COACH_V2_B1_DEADLINE", "45")))
             deadline = time.monotonic() + deadline_seconds
 
             def remaining_time() -> float:
