@@ -16,6 +16,7 @@ from typing import Any
 
 DEFAULT_LOG = Path(__file__).with_name("live_coach_log.jsonl")
 DEFAULT_SFT = Path(__file__).with_name("train_live.jsonl")
+ALLOWED_ENGINES = {"b1", "b1_local_gguf", "b1_http"}
 
 
 def _log_path(path: Path | str | None = None) -> Path:
@@ -52,6 +53,11 @@ def _read_rows(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
+def _b1_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep only genuine B1 generations; old logs remain untouched on disk."""
+    return [row for row in rows if str(row.get("engine") or "") in ALLOWED_ENGINES]
+
+
 def log_coach_answer(
     *,
     evidence: dict[str, Any],
@@ -64,6 +70,8 @@ def log_coach_answer(
     path: Path | str | None = None,
 ) -> bool:
     """Append one validated answer; returns False if it is empty or already logged."""
+    if engine not in ALLOWED_ENGINES:
+        return False
     if not isinstance(evidence, dict) or not evidence or not answer_text or len(answer_text.strip()) < 80:
         return False
     log_path = _log_path(path)
@@ -91,11 +99,11 @@ def log_coach_answer(
 
 
 def count_examples(path: Path | str | None = None) -> int:
-    return len(_read_rows(_log_path(path)))
+    return len(_b1_rows(_read_rows(_log_path(path))))
 
 
 def stats(path: Path | str | None = None) -> dict[str, Any]:
-    rows = _read_rows(_log_path(path))
+    rows = _b1_rows(_read_rows(_log_path(path)))
     engines: dict[str, int] = {}
     players: set[str] = set()
     replay_total = 0
@@ -128,7 +136,7 @@ def build_sft_dataset(
     min_chars: int = 80,
 ) -> int:
     """Export accumulated live answers into a train_sft.py-compatible JSONL."""
-    rows = _read_rows(_log_path(input_path))
+    rows = _b1_rows(_read_rows(_log_path(input_path)))
     out = Path(output_path) if output_path is not None else DEFAULT_SFT
     kept = 0
     out.parent.mkdir(parents=True, exist_ok=True)

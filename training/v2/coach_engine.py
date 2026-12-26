@@ -5,25 +5,25 @@ import os
 import re
 import shutil
 import subprocess
+import time
 import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
-from b0_fallback import DRILL_BY_TAG, TAG_REASON, _dominant_tag, _fmt, _missing, _verdict, build_b0_answer
+from b0_fallback import DRILL_BY_TAG, TAG_REASON, _dominant_tag, _fmt, _missing, _verdict
 from contract_validator import _allowed_numbers, validate_coach_response
 from compositional_grammar import build_compositional_grammar
-from human_answer import build_human_answer, build_human_grammar
+from human_answer import build_human_grammar
 
-HUMAN_FORMAT = os.environ.get("COACH_V2_HUMAN_FORMAT", "1") != "0"
 # free (default): the trained 1.5B model writes its own response from compact evidence,
-# guarded by contract_validator + root-cause KB + deterministic B0 fallback.
+# guarded by contract_validator + root-cause KB. Unavailable B1 fails closed.
 # compositional: legacy GBNF template assembly; finite: two canned replies.
 DECODE_MODE = os.environ.get("COACH_V2_DECODE", "free").lower()
 
 DEFAULT_REGISTRY = Path(__file__).with_name("drill_registry.json")
 DEFAULT_PROMPT = Path(__file__).with_name("coach_v2_prompt.md")
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_GGUF = REPO_ROOT / "models" / "v2" / "coach-v2-0.5b-q4.gguf"
+DEFAULT_GGUF = REPO_ROOT / "models" / "v2" / "coach-v2-1p5b-morning-q4.gguf"
 
 BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
 DEFAULT_THREADS = 2
@@ -166,6 +166,9 @@ def _build_human_free_messages(evidence, question, registry):
 FREE_SYSTEM = (
     "Ты — тренер по osu!. Отвечай по-русски живо и коротко, без @упоминаний и выдуманных чисел: "
     "все числа бери дословно из evidence.\n"
+    "Вопрос задаёт фокус, но не доказывает диагноз: направление тайминга определяй по tapping.bias и mean_offset_ms. "
+    "Если метрики противоречат вопросу, прямо укажи расхождение; если bias balanced или метрики нет, не утверждай early/late.\n"
+    "Не называй технические поля evidence и английские теги; переводи их в обычную русскую речь и не повторяй одну метрику без пояснения.\n"
     "Формат:\n**Про <тема>:** факты из evidence\n\n"
     "**Почему так происходит:** объясни конкретный механизм ошибки, а не перескажи симптом\n\n"
     "**Что делать:**\n- **<DRILL_ID>**: что делать\n\n"
@@ -503,28 +506,36 @@ class LocalGGUFRunner:
         registry: dict[str, Any],
         prompt_text: str,
         timeout: float | None = None,
+        decode_mode: str | None = None,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
     ) -> str:
         if not self.is_available():
             raise FileNotFoundError(f"GGUF model not found: {self.model_path}")
+        active_decode_mode = (decode_mode or DECODE_MODE).lower()
         human = os.environ.get("COACH_V2_HUMAN_FORMAT", "1") != "0"
         if human:
-            if DECODE_MODE == "free":
+            if active_decode_mode == "free":
                 # True LLM generation: compact evidence prompt, no grammar, validator-guarded.
                 self.grammar = None
                 self.n_ctx = 1024
-                self.max_tokens = int(os.environ.get("COACH_V2_FREE_TOKENS", "240"))
+                self.max_tokens = max_tokens or int(os.environ.get("COACH_V2_FREE_TOKENS", "240"))
                 self.n_threads = int(os.environ.get("COACH_V2_THREADS", "3"))
-                self.temperature = float(os.environ.get("COACH_V2_FREE_TEMP", "0.55"))
+                self.temperature = temperature if temperature is not None else float(os.environ.get("COACH_V2_FREE_TEMP", "0.55"))
                 messages = _build_compact_free_messages(evidence, question, registry)
-            elif DECODE_MODE == "raw":
+            elif active_decode_mode == "raw":
                 # Unconstrained decoding for experiments: validator + B0 reject drift.
                 self.grammar = None
-                self.max_tokens = min(self.max_tokens, 260)
+                self.max_tokens = max_tokens or min(self.max_tokens, 260)
+                if temperature is not None:
+                    self.temperature = temperature
                 messages = _build_human_free_messages(evidence, question, registry)
-            elif DECODE_MODE == "finite":
+            elif active_decode_mode == "finite":
                 self.grammar = build_human_grammar(evidence, question, registry)
                 self.n_ctx = min(self.n_ctx, 768)
-                self.max_tokens = min(self.max_tokens, 160)
+                self.max_tokens = max_tokens or min(self.max_tokens, 160)
+                if temperature is not None:
+                    self.temperature = temperature
                 messages = [
                     {"role": "system", "content": "Отвечай кратко и по-русски."},
                     {"role": "user", "content": f"Вопрос: {question or 'Разбери мой плей'}\nВыбери точный ответ по фактам."},
@@ -534,7 +545,9 @@ class LocalGGUFRunner:
                 # and closings so B1 really composes a reply per evidence/question.
                 self.grammar = build_compositional_grammar(evidence, question, registry)
                 self.n_ctx = min(self.n_ctx, 768)
-                self.max_tokens = min(self.max_tokens, 260)
+                self.max_tokens = max_tokens or min(self.max_tokens, 260)
+                if temperature is not None:
+                    self.temperature = temperature
                 messages = [
                     {"role": "system", "content": "Отвечай кратко и по-русски."},
                     {"role": "user", "content": f"Вопрос: {question or 'Разбери мой плей'}\nСобери честный ответ по фактам."},
@@ -545,6 +558,12 @@ class LocalGGUFRunner:
             elif os.environ.get("COACH_V2_GRAMMAR", "1") != "0":
                 self.grammar = build_grammar(registry, (evidence.get("meta") or {}).get("playmode"), evidence)
             messages = _build_messages(evidence, question, registry, prompt_text)
+        if timeout is not None:
+            # llama-cpp-python has no cancellable per-generation timeout. Use the
+            # subprocess backend so the request's global B1 deadline is enforceable.
+            if not self._find_llama_cli():
+                raise RuntimeError("deadline-enforced llama-cli is unavailable")
+            return self._generate_with_llama_cli(messages, timeout=timeout)
         try:
             return self._generate_with_llama_cpp(messages)
         except ModuleNotFoundError:
@@ -557,7 +576,13 @@ class LocalGGUFRunner:
             raise
 
 
-def _call_b1_http(evidence: dict[str, Any], question: str | None, registry: dict[str, Any], prompt_text: str) -> str:
+def _call_b1_http(
+    evidence: dict[str, Any],
+    question: str | None,
+    registry: dict[str, Any],
+    prompt_text: str,
+    timeout: float | None = None,
+) -> str:
     url = os.environ.get("COACH_V2_B1_URL")
     if not url:
         raise RuntimeError("COACH_V2_B1_URL is not set")
@@ -573,7 +598,10 @@ def _call_b1_http(evidence: dict[str, Any], question: str | None, registry: dict
     token = os.environ.get("COACH_V2_B1_TOKEN")
     if token:
         req.add_header("Authorization", f"Bearer {token}")
-    with urllib.request.urlopen(req, timeout=float(os.environ.get("COACH_V2_B1_TIMEOUT", "150"))) as resp:
+    request_timeout = float(os.environ.get("COACH_V2_B1_TIMEOUT", "150"))
+    if timeout is not None:
+        request_timeout = min(request_timeout, max(0.1, timeout))
+    with urllib.request.urlopen(req, timeout=request_timeout) as resp:
         body = json.loads(resp.read().decode("utf-8"))
     choices = body.get("choices") or []
     if choices:
@@ -644,6 +672,32 @@ def _question_intent(question: str | None) -> str:
     return ""
 
 
+def _align_intro_heading(text: str, question: str | None, evidence: dict[str, Any] | None = None) -> str:
+    labels = {
+        "streams": "стримы",
+        "bursts": "бурсты",
+        "stamina": "выносливость",
+        "aim": "аим",
+        "reading": "чтение",
+        "timing": "тайминг",
+        "mania_jack": "джеки",
+        "mania_ln": "длинные ноты",
+        "mania_trill": "триллы",
+        "mania_dense": "плотные паттерны",
+        "mania_timing": "тайминг",
+    }
+    intent = _question_intent(question)
+    mode = ((evidence or {}).get("meta") or {}).get("playmode")
+    if not intent or intent not in labels:
+        return text
+    if mode == "standard" and intent.startswith("mania_"):
+        return text
+    if mode == "mania" and intent in {"streams", "bursts", "stamina", "aim"}:
+        return text
+    heading = re.compile(r"(?m)^\*\*Про\s+[^*\n]+?\*\*:?")
+    return heading.sub(f"**Про {labels[intent]}:**", text, count=1)
+
+
 def align_drills_to_question(text: str, evidence: dict[str, Any], question: str | None, registry: dict[str, Any]) -> str:
     """Replace a mismatched drill ID with the exercise that matches the asked symptom."""
     intent = _question_intent(question)
@@ -678,21 +732,115 @@ EARLY_QUESTION = re.compile(r"рано|ранн|опереж|забега|early"
 LATE_QUESTION = re.compile(r"поздно|поздн|запаздыв|late", re.I)
 
 
-def align_timing_direction(text: str, question: str | None) -> str:
-    """Do not answer 'late' to a player who asked about pressing early (and vice versa)."""
-    q = str(question or "").lower()
-    if EARLY_QUESTION.search(q) and not LATE_QUESTION.search(q):
-        text = re.sub(
-            r"Наведение (?:уже )?на месте, а нажатие (?:запаздывает|опаздывает)[^.\n]*\.",
-            "Наведение на месте, а нажатие уходит раньше ноты — пальцы забегают вперёд и срывают быструю серию.",
-            text,
-            flags=re.I,
+def align_timing_direction(
+    text: str,
+    question: str | None,
+    evidence: dict[str, Any] | None = None,
+) -> str:
+    """Keep timing claims aligned with replay evidence; flag question/evidence conflicts."""
+    from root_causes import question_direction
+
+    text = _align_intro_heading(text, question, evidence)
+    q_direction = question_direction(question)
+    tapping = (evidence or {}).get("tapping") or {}
+    measured = str(tapping.get("bias") or "").lower()
+    if measured not in {"early", "late", "balanced"}:
+        offset = tapping.get("mean_offset_ms")
+        try:
+            offset_value = float(offset) if offset is not None else None
+        except (TypeError, ValueError):
+            offset_value = None
+        measured = "early" if offset_value is not None and offset_value <= -5 else (
+            "late" if offset_value is not None and offset_value >= 5 else (
+                "balanced" if offset_value is not None else ""
+            )
         )
-        return re.sub(r"нажатия идут позже ноты|уходят в late",
-                      "нажатия уходят раньше ноты", text, flags=re.I)
-    if LATE_QUESTION.search(q) and not EARLY_QUESTION.search(q):
-        return re.sub(r"нажатие уходит раньше ноты|нажатия идут раньше ноты|уходят в early",
-                      "нажатие запаздывает", text, flags=re.I)
+
+    if not q_direction:
+        return text
+    expected_markers = ("ран", "early", "опереж", "забега") if q_direction == "early" else (
+        "позд", "late", "запаздыв", "опаздыв"
+    )
+    opposite_markers = ("позд", "late", "запаздыв", "опаздыв") if q_direction == "early" else (
+        "ран", "early", "опереж", "забега"
+    )
+    if measured == "balanced":
+        mismatch = (
+            "Ты спрашиваешь про ранний жим, но метрики реплея не показывают устойчивого смещения тайминга."
+            if q_direction == "early"
+            else "Ты спрашиваешь про поздний жим, но метрики реплея не показывают устойчивого смещения тайминга."
+        )
+        replaced = False
+        for sentence in re.split(r"(?<=[.!?])\s+", text):
+            lower = sentence.lower()
+            if any(marker in lower for marker in (*expected_markers, *opposite_markers)):
+                section = re.match(r"^(\*\*Про[^*]+:\*\*\s*)", sentence)
+                statement = mismatch if not replaced else "Причина направленного смещения метриками не подтверждена."
+                replacement = (section.group(1) if section else "") + statement
+                text = text.replace(sentence, replacement, 1)
+                replaced = True
+        if mismatch not in text:
+            updated = re.sub(
+                r"(\*\*Про[^*]*:\*\*.*?)(?=\n\s*\n|\Z)",
+                lambda match: match.group(1).rstrip() + " " + mismatch,
+                text,
+                count=1,
+                flags=re.S,
+            )
+            text = updated if updated != text else f"{mismatch}\n\n{text}"
+        return text
+    # Preserve evidence over the wording of the question. Replace only standalone
+    # contradictory claims; sentences explicitly comparing both directions stay intact.
+    if measured in {"early", "late"}:
+        for sentence in re.split(r"(?<=[.!?])\s+", text):
+            lower = sentence.lower()
+            has_expected = any(marker in lower for marker in expected_markers)
+            has_opposite = any(marker in lower for marker in opposite_markers)
+            if has_expected and not has_opposite and measured != q_direction:
+                replacement = (
+                    "Ты спрашиваешь про ранний жим, но метрики этого реплея показывают поздний тайминг."
+                    if q_direction == "early"
+                    else "Ты спрашиваешь про поздний жим, но метрики этого реплея показывают ранний тайминг."
+                )
+                section = re.match(r"^(\*\*Про[^*]+:\*\*\s*)", sentence)
+                if section:
+                    replacement = section.group(1) + replacement
+                text = text.replace(sentence, replacement, 1)
+        if measured != q_direction:
+            discrepancy = (
+                "Ты спрашиваешь про ранний жим, но метрики этого реплея показывают поздний тайминг."
+                if q_direction == "early"
+                else "Ты спрашиваешь про поздний жим, но метрики этого реплея показывают ранний тайминг."
+            )
+            if discrepancy not in text:
+                updated = re.sub(
+                    r"(\*\*Про[^*]*:\*\*.*?)(?=\n\s*\n|\Z)",
+                    lambda match: match.group(1).rstrip() + " " + discrepancy,
+                    text,
+                    count=1,
+                    flags=re.S,
+                )
+                text = updated if updated != text else f"{discrepancy}\n\n{text}"
+        return text
+
+    # The question is not evidence. If timing metrics are absent, do not infer a
+    # direction from the wording; mark the diagnosis as unconfirmed instead.
+    unknown = "Вопрос описывает предполагаемое направление, но метрик для его проверки нет."
+    for sentence in re.split(r"(?<=[.!?])\s+", text):
+        lower = sentence.lower()
+        if any(marker in lower for marker in (*expected_markers, *opposite_markers)):
+            section = re.match(r"^(\*\*Про[^*]+:\*\*\s*)", sentence)
+            replacement = (section.group(1) if section else "") + unknown
+            text = text.replace(sentence, replacement, 1)
+    if unknown not in text:
+        updated = re.sub(
+            r"(\*\*Про[^*]*:\*\*.*?)(?=\n\s*\n|\Z)",
+            lambda match: match.group(1).rstrip() + " " + unknown,
+            text,
+            count=1,
+            flags=re.S,
+        )
+        text = updated if updated != text else f"{unknown}\n\n{text}"
     return text
 
 
@@ -761,12 +909,16 @@ def repair_b1_text(text: str, evidence: dict[str, Any], question: str | None, re
     if "Потренируй это" not in text:
         text += "\n\nПотренируй это пару подходов и сравни промахи на той же карте."
     text = align_drills_to_question(text, evidence, question, registry)
-    text = align_timing_direction(text, question)
+    text = align_timing_direction(text, question, evidence)
     text = enrich_root_cause(text, evidence, question, registry)
     return text.strip()
 
 
-def polish_b1_text(text: str, evidence: dict[str, Any] | None = None) -> str:
+def polish_b1_text(
+    text: str,
+    evidence: dict[str, Any] | None = None,
+    question: str | None = None,
+) -> str:
     """Clean duplicated drill bullets, empty parentheses and mode-forbidden vocabulary."""
     mode = ((evidence or {}).get("meta") or {}).get("playmode") or "standard"
     forbidden = (r"длинн\w*\s+нот\w*|длинн\w*\s+тап\w*|колонк\w*|джеки?|джеках|тап-баланс"
@@ -782,6 +934,19 @@ def polish_b1_text(text: str, evidence: dict[str, Any] | None = None) -> str:
     text = re.sub(r"\(\s*[,;]?\s*\)", "", text)
     text = re.sub(r"\b(?:на|в|по|при|с|из|и)\s+(?=[.,;:)\n]|$)", "", text, flags=re.I)
     text = re.sub(r"[ \t]{2,}", " ", text)
+    text = _align_intro_heading(text, question, evidence)
+    text = re.sub(r"\bmean_offset_ms\b", "среднее смещение по таймингу", text, flags=re.I)
+    text = re.sub(
+        r"\bbias\s+(early|late|balanced)\b",
+        lambda match: {
+            "early": "направление тайминга раннее",
+            "late": "направление тайминга позднее",
+            "balanced": "устойчивого смещения нет",
+        }[match.group(1).lower()],
+        text,
+        flags=re.I,
+    )
+    text = re.sub(r"\bearly/late\b", "ранний или поздний", text, flags=re.I)
     seen: set[str] = set()
     out: list[str] = []
     for line in text.splitlines():
@@ -795,11 +960,11 @@ def polish_b1_text(text: str, evidence: dict[str, Any] | None = None) -> str:
 
 
 def _validate_or_repair(text: str, evidence: dict[str, Any], question: str | None, registry: dict[str, Any]) -> tuple[bool, str, str]:
-    text = polish_b1_text(text, evidence)
+    text = polish_b1_text(text, evidence, question)
     ok, reason = validate_coach_response(text, evidence, registry)
     if ok:
         return True, reason, text
-    repaired = polish_b1_text(repair_b1_text(text, evidence, question, registry), evidence)
+    repaired = polish_b1_text(repair_b1_text(text, evidence, question, registry), evidence, question)
     ok2, reason2 = validate_coach_response(repaired, evidence, registry)
     if ok2:
         return True, reason2, repaired
@@ -824,13 +989,20 @@ def analyze(
         raise ValueError(f"unknown engine_mode: {engine_mode}")
 
     attempts: list[dict[str, Any]] = []
+    if mode == "b0":
+        return {
+            "engine": "b1_unavailable",
+            "ok": False,
+            "error": "B0 mode is disabled; only B1-generated answers are allowed",
+            "attempts": [{"engine": "b1", "ok": False, "reason": "B0 mode is disabled"}],
+        }
 
     if mode in {"auto", "b1"}:
         if b1_generator is not None:
             try:
                 b1_text = b1_generator(evidence, question, registry, prompt_text)
                 b1_text = align_drills_to_question(b1_text, evidence, question, registry)
-                b1_text = align_timing_direction(b1_text, question)
+                b1_text = align_timing_direction(b1_text, question, evidence)
                 b1_text = enrich_root_cause(b1_text, evidence, question, registry)
                 ok, reason, b1_text = _validate_or_repair(b1_text, evidence, question, registry)
                 attempts.append({"engine": "b1", "ok": ok, "reason": reason})
@@ -840,55 +1012,59 @@ def analyze(
                 attempts.append({"engine": "b1", "ok": False, "reason": f"error: {exc}"})
         else:
             local = LocalGGUFRunner(model_path=gguf_path)
+            deadline_seconds = max(0.1, float(os.environ.get("COACH_V2_B1_DEADLINE", "60")))
+            deadline = time.monotonic() + deadline_seconds
+
+            def remaining_time() -> float:
+                return max(0.0, deadline - time.monotonic())
+
             if local.is_available():
-                try:
-                    deadline = float(os.environ.get("COACH_V2_B1_DEADLINE", "28"))
-                    b1_text = local.generate(evidence, question, registry, prompt_text, timeout=deadline)
-                    b1_text = align_drills_to_question(b1_text, evidence, question, registry)
-                    b1_text = align_timing_direction(b1_text, question)
-                    b1_text = enrich_root_cause(b1_text, evidence, question, registry)
-                    ok, reason, b1_text = _validate_or_repair(b1_text, evidence, question, registry)
-                    attempts.append({"engine": "b1_local_gguf", "ok": ok, "reason": reason, "model": str(local.model_path)})
-                    if ok:
-                        return {"engine": "b1_local_gguf", "ok": True, "text": b1_text, "validation": reason, "attempts": attempts, "model": str(local.model_path)}
-                    if DECODE_MODE == "free":
-                        # One deterministic retry: keeps the answer model-written instead of B0.
-                        local.temperature = 0.25
-                        local.max_tokens = 200
-                        retry_text = local.generate(evidence, question, registry, prompt_text, timeout=deadline)
-                        ok2, reason2, b1_text = _validate_or_repair(retry_text, evidence, question, registry)
-                        attempts.append({"engine": "b1_local_gguf_retry", "ok": ok2, "reason": reason2, "model": str(local.model_path)})
-                        if ok2:
-                            return {"engine": "b1_local_gguf", "ok": True, "text": b1_text, "validation": reason2, "attempts": attempts, "model": str(local.model_path)}
-                        local.temperature = 0.1
-                        local.max_tokens = 180
-                        final_text = local.generate(evidence, question, registry, prompt_text, timeout=deadline)
-                        ok3, reason3, b1_text = _validate_or_repair(final_text, evidence, question, registry)
-                        attempts.append({"engine": "b1_local_gguf_final", "ok": ok3, "reason": reason3, "model": str(local.model_path)})
-                        if ok3:
-                            return {"engine": "b1_local_gguf", "ok": True, "text": b1_text, "validation": reason3, "attempts": attempts, "model": str(local.model_path)}
-                    if DECODE_MODE == "free":
-                        # Final grammar-constrained pass still uses the 1.5B model, never B0.
-                        prev_mode = DECODE_MODE
-                        DECODE_MODE = "compositional"
-                        try:
-                            g_text = local.generate(evidence, question, registry, prompt_text, timeout=deadline)
-                            ok4, reason4, b1_text = _validate_or_repair(g_text, evidence, question, registry)
-                            attempts.append({"engine": "b1_local_gguf_grammar", "ok": ok4, "reason": reason4, "model": str(local.model_path)})
-                            if ok4:
-                                return {"engine": "b1_local_gguf", "ok": True, "text": b1_text, "validation": reason4, "attempts": attempts, "model": str(local.model_path)}
-                        finally:
-                            DECODE_MODE = prev_mode
-                except Exception as exc:  # noqa: BLE001
-                    attempts.append({"engine": "b1_local_gguf", "ok": False, "reason": f"error: {exc}", "model": str(local.model_path)})
+                local_attempts = (
+                    [
+                        ("b1_local_gguf", "free", None, None),
+                        ("b1_local_gguf_retry", "free", 0.25, 200),
+                        ("b1_local_gguf_final", "free", 0.1, 180),
+                        ("b1_local_gguf_grammar", "compositional", 0.1, 180),
+                    ]
+                    if DECODE_MODE == "free"
+                    else [("b1_local_gguf", DECODE_MODE, None, None)]
+                )
+                for attempt_name, decode_mode, temperature, max_tokens in local_attempts:
+                    remaining = remaining_time()
+                    if remaining <= 0:
+                        attempts.append({"engine": attempt_name, "ok": False, "reason": "global B1 deadline exceeded", "model": str(local.model_path)})
+                        break
+                    try:
+                        raw_text = local.generate(
+                            evidence,
+                            question,
+                            registry,
+                            prompt_text,
+                            timeout=remaining,
+                            decode_mode=decode_mode,
+                            temperature=temperature,
+                            max_tokens=max_tokens,
+                        )
+                        b1_text = align_drills_to_question(raw_text, evidence, question, registry)
+                        b1_text = align_timing_direction(b1_text, question, evidence)
+                        b1_text = enrich_root_cause(b1_text, evidence, question, registry)
+                        ok, reason, b1_text = _validate_or_repair(b1_text, evidence, question, registry)
+                        attempts.append({"engine": attempt_name, "ok": ok, "reason": reason, "model": str(local.model_path)})
+                        if ok:
+                            return {"engine": "b1_local_gguf", "ok": True, "text": b1_text, "validation": reason, "attempts": attempts, "model": str(local.model_path)}
+                    except Exception as exc:  # noqa: BLE001
+                        attempts.append({"engine": attempt_name, "ok": False, "reason": f"error: {exc}", "model": str(local.model_path)})
             else:
                 attempts.append({"engine": "b1_local_gguf", "ok": False, "reason": f"gguf not found: {local.model_path}"})
 
             if os.environ.get("COACH_V2_B1_URL"):
+                remaining = remaining_time()
                 try:
-                    b1_text = _call_b1_http(evidence, question, registry, prompt_text)
+                    if remaining <= 0:
+                        raise TimeoutError("global B1 deadline exceeded")
+                    b1_text = _call_b1_http(evidence, question, registry, prompt_text, timeout=remaining)
                     b1_text = align_drills_to_question(b1_text, evidence, question, registry)
-                    b1_text = align_timing_direction(b1_text, question)
+                    b1_text = align_timing_direction(b1_text, question, evidence)
                     b1_text = enrich_root_cause(b1_text, evidence, question, registry)
                     ok, reason, b1_text = _validate_or_repair(b1_text, evidence, question, registry)
                     attempts.append({"engine": "b1_http", "ok": ok, "reason": reason})
@@ -899,18 +1075,9 @@ def analyze(
             else:
                 attempts.append({"engine": "b1_http", "ok": False, "reason": "COACH_V2_B1_URL is not set"})
 
-        if mode == "b1":
-            # explicit b1 requested but no valid B1 output -> deterministic fallback
-            pass
-
-    b0_text = build_human_answer(evidence, question=question) if HUMAN_FORMAT else build_b0_answer(evidence, question=question)
-    ok, reason = validate_coach_response(b0_text, evidence, registry)
-    attempts.append({"engine": "b0", "ok": ok, "reason": reason})
     return {
-        "engine": "b0",
-        "ok": ok,
-        "text": b0_text,
-        "validation": reason,
+        "engine": "b1_unavailable",
+        "ok": False,
+        "error": "B1 inference failed or exceeded its deadline; retry later",
         "attempts": attempts,
-        "fallback_used": mode != "b0",
     }

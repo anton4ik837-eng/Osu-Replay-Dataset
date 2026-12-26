@@ -129,9 +129,15 @@ def select_root_cause(evidence: dict[str, Any], question: str | None = None) -> 
     meta = evidence.get("meta") or {}
     mode = meta.get("playmode") or "standard"
     intent = question_intent(question, mode)
-    direction = question_direction(question)
     tapping = evidence.get("tapping") or {}
-    bias = tapping.get("bias")
+    bias = str(tapping.get("bias") or "").lower()
+    evidence_direction = bias if bias in {"early", "late"} else ""
+    if not evidence_direction and bias != "balanced":
+        mean = _num(tapping.get("mean_offset_ms"))
+        evidence_direction = "early" if mean is not None and mean <= -5 else (
+            "late" if mean is not None and mean >= 5 else ""
+        )
+    direction = evidence_direction
 
     best: dict[str, Any] | None = None
     best_score = 0.0
@@ -141,6 +147,8 @@ def select_root_cause(evidence: dict[str, Any], question: str | None = None) -> 
         if intent and intent != "general" and intent not in (cause.get("intents") or []):
             continue
         cause_dir = cause.get("direction") or "any"
+        if not direction and cause_dir in {"early", "late"}:
+            continue
         if direction and cause_dir not in {"any", direction}:
             continue
         sig = signal_score(cause, evidence, question)
@@ -154,8 +162,6 @@ def select_root_cause(evidence: dict[str, Any], question: str | None = None) -> 
             score += 0.5
         if direction and cause_dir == direction:
             score += 0.8
-        elif not direction and bias and bias != "balanced" and cause_dir == bias:
-            score += 0.4
         # Require at least one quantitative signal, not just a generic intent match.
         if score > best_score:
             best_score = score

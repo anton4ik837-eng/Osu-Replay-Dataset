@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 from coach_engine import analyze  # noqa: E402
 from eval_coach_model import QUESTIONS  # noqa: E402
 
-GGUF = ROOT / "models/v2/coach-v2-0.5b-q4.gguf"
+GGUF = ROOT / "models/v2/coach-v2-1p5b-morning-q4.gguf"
 MENTION = re.compile(r"@\d|<@|@everyone|@here")
 
 

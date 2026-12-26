@@ -9,7 +9,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from coach_engine import align_timing_direction, enrich_root_cause  # noqa: E402
+from coach_engine import align_timing_direction, enrich_root_cause, polish_b1_text  # noqa: E402
 from contract_validator import validate_coach_response  # noqa: E402
 from root_causes import load_causes, select_root_cause  # noqa: E402
 
@@ -45,7 +45,7 @@ class RootCauseTests(unittest.TestCase):
         self.assertEqual(cause["id"], "early_stream_anticipation")
         sample = ("**Про жимку:** UR 280.\n\n**Почему так происходит:** Нажатие запаздывает — пальцы залипают.\n\n"
                   "**Что делать:**\n- **D-STD-TAP-01**: короткие серии.\n\nПотренируй это пару подходов и сравни промахи.")
-        enriched = enrich_root_cause(align_timing_direction(sample, "я рано начинаю стримы"), evidence,
+        enriched = enrich_root_cause(align_timing_direction(sample, "я рано начинаю стримы", evidence), evidence,
                                      "я рано начинаю стримы",
                                      json.loads((HERE / "drill_registry.json").read_text(encoding="utf-8")))
         self.assertIn("внутреннего счёта", enriched)
@@ -69,26 +69,66 @@ class RootCauseTests(unittest.TestCase):
         self.assertEqual(cause["id"], "late_stream_finger_lock")
 
 
-    def test_live_early_questions_never_explain_late(self) -> None:
+    def test_question_direction_cannot_override_conflicting_replay_bias(self) -> None:
         from coach_engine import align_timing_direction
 
-        live = HERE / "live_coach_log.jsonl"
-        if not live.is_file():
-            return
-        checked = 0
-        for line in live.read_text(encoding="utf-8").splitlines():
-            if not line.strip():
-                continue
-            row = json.loads(line)
-            q = str(row.get("question") or "")
-            if "рано" not in q.lower():
-                continue
-            answer = str(row.get("teacher_response") or "")
-            fixed = align_timing_direction(answer, q)
-            self.assertNotIn("нажатие запаздывает", fixed.lower(), f"late claim for early question: {q}")
-            self.assertNotIn("нажатие уже на месте, а нажатие", fixed.lower())
-            checked += 1
-        self.assertGreater(checked, 5, "live early questions present")
+        evidence = {
+            "meta": {"playmode": "standard", "density": 5.2},
+            "summary": {"accuracy": 0.88, "count_miss": 2, "ur": 210},
+            "tapping": {"mean_offset_ms": 32.0, "std_dev_ms": 28.0, "bias": "late"},
+            "aim": {"avg_snap_error_px": 10.0, "overshoot_ratio": 0.01, "undershoot_ratio": 0.04},
+            "mania": None,
+            "critical_incidents": [],
+        }
+        question = "почему я рано жму стримы?"
+        answer = (
+            "**Про стримы:** нажатия уходят раньше ноты.\n\n"
+            "**Почему так происходит:** пальцы забегают вперёд.\n\n"
+            "**Что делать:**\n- **D-STD-TAP-01**: короткие серии.\n\n"
+            "Потренируй это пару подходов и сравни промахи на той же карте."
+        )
+        aligned = align_timing_direction(answer, question, evidence)
+        cause = select_root_cause(evidence, question)
+        self.assertIn("поздний тайминг", aligned.lower())
+        self.assertNotIn("нажатия уходят раньше ноты", aligned.lower())
+        self.assertEqual(cause["id"], "late_stream_finger_lock")
+
+    def test_balanced_timing_does_not_invent_directional_cause(self) -> None:
+        from coach_engine import align_timing_direction
+
+        evidence = {
+            "meta": {"playmode": "standard"},
+            "tapping": {"mean_offset_ms": 2.0, "bias": "balanced"},
+        }
+        aligned = align_timing_direction(
+            "**Про стримы:** ты рано жмёшь.\n\n**Почему так происходит:** пальцы забегают вперёд.",
+            "почему я рано жму стримы?",
+            evidence,
+        )
+        cause = select_root_cause(evidence, "почему я рано жму стримы?")
+        self.assertIn("не показывают устойчивого смещения", aligned.lower())
+        self.assertTrue(cause is None or cause.get("direction") not in {"early", "late"})
+
+        unknown = align_timing_direction(
+            "**Про стримы:** нажатия уходят раньше ноты.",
+            "почему я рано жму стримы?",
+            {"meta": {"playmode": "standard"}, "tapping": {}},
+        )
+        self.assertIn("метрик для его проверки нет", unknown.lower())
+        self.assertNotIn("нажатия уходят раньше ноты", unknown.lower())
+
+    def test_b1_polish_normalizes_heading_and_metric_names(self) -> None:
+        evidence = {
+            "meta": {"playmode": "standard"},
+            "tapping": {"mean_offset_ms": 69.094, "bias": "late"},
+        }
+        source = "**Про early/late**: mean_offset_ms 69.094, bias late."
+        aligned = align_timing_direction(source, "как перестать рано жать стримы?", evidence)
+        polished = polish_b1_text(aligned, evidence, "как перестать рано жать стримы?")
+        self.assertIn("**Про стримы:**", polished)
+        self.assertNotIn("mean_offset_ms", polished)
+        self.assertNotIn("bias late", polished)
+        self.assertIn("69.094", polished)
 
 
     def test_new_player_question_causes(self) -> None:

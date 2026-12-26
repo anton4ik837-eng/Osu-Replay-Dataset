@@ -67,20 +67,27 @@
         "b1_local_gguf",
         "b1_http",
         "contract_validator",
-        "b0_fallback"
+        "b1_unavailable"
       ],
+      "failure_policy": "return_retryable_unavailable_without_answer_text",
       "modes": {
         "b0_deterministic_fallback": {
           "module": "training/v2/b0_fallback.py",
           "uses_llm": false,
-          "cost": "very_low"
+          "enabled": false,
+          "production_policy": "disabled"
+        },
+        "b1_unavailable": {
+          "uses_llm": false,
+          "successful_answer": false,
+          "http_status": 503
         },
         "b1_micro_local_gguf": {
           "engine": "training/v2/coach_engine.py",
           "runner": "LocalGGUFRunner",
           "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
           "base_model_fallback": "HuggingFaceTB/SmolLM2-360M-Instruct",
-          "target_artifact": "models/v2/coach-v2-0.5b-q4.gguf",
+          "target_artifact": "models/v2/coach-v2-1p5b-morning-q4.gguf",
           "quantization": "Q4_K_M",
           "training_script": "training/v2/train_sft.py",
           "uses_llm": true,
@@ -88,23 +95,25 @@
             "profile": "zero_lag_gaming",
             "device": "cpu",
             "n_gpu_layers": 0,
-            "threads": 2,
+            "threads": 3,
             "process_priority": "below_normal",
             "process_priority_windows": "BELOW_NORMAL_PRIORITY_CLASS",
-            "max_context_tokens": 768,
-            "max_output_tokens": 768,
-            "b1_deadline_seconds": 24,
+            "max_context_tokens": 1024,
+            "max_output_tokens": 240,
+            "b1_deadline_seconds": 60,
             "target_ram_mb": 450
           },
           "decode_modes": {
             "env": "COACH_V2_DECODE",
-            "default": "compositional",
+            "default": "free",
             "options": [
+              "free",
               "raw",
               "finite",
               "compositional"
             ],
-            "raw": "free generation without grammar, guarded by contract_validator and B0 fallback",
+            "free": "model-written response without grammar, guarded by contract_validator; failed answers are rejected",
+            "raw": "free generation without grammar, guarded by contract_validator",
             "compositional": "compact compositional GBNF assembled from grounded evidence blocks"
           }
         },

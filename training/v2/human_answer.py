@@ -254,22 +254,20 @@ def _intent_tag(evidence: dict[str, Any], question: str | None) -> str | None:
 
 
 def _timing_direction(evidence: dict[str, Any], question: str | None) -> str:
-    """Resolve early vs late from the question and the grounded mean offset."""
-    q = str(question or "").lower()
-    q_early = bool(re.search(r"рано|ранн|опереж|забега|early", q))
-    q_late = bool(re.search(r"поздно|поздн|запаздыв|late", q))
-    mean = (evidence.get("tapping") or {}).get("mean_offset_ms")
-    ev_early = mean is not None and float(mean) < -25
-    ev_late = mean is not None and float(mean) > 25
-    if q_early and not ev_late:
+    """Resolve direction from replay metrics; question wording is not evidence."""
+    tapping = evidence.get("tapping") or {}
+    bias = str(tapping.get("bias") or "").lower()
+    if bias in {"early", "late", "balanced"}:
+        return bias
+    try:
+        mean = float(tapping.get("mean_offset_ms"))
+    except (TypeError, ValueError):
+        return ""
+    if mean <= -5:
         return "early"
-    if q_late and not ev_early:
+    if mean >= 5:
         return "late"
-    if ev_early:
-        return "early"
-    if ev_late:
-        return "late"
-    return "early" if q_early else "late"
+    return "balanced"
 
 
 def _cause(evidence: dict[str, Any], question: str | None) -> str:
@@ -285,11 +283,13 @@ def _cause(evidence: dict[str, Any], question: str | None) -> str:
     intent = question_intent(question, meta.get("playmode"))
     if tag and tag in HUMAN_TAG_REASON_SHORT:
         if tag == "finger_lock":
-            reason = (
-                "Наведение на месте, а нажатие уходит раньше ноты — пальцы забегают вперёд и срывают быструю серию."
-                if _timing_direction(evidence, question) == "early"
-                else "Наведение на месте, а нажатие запаздывает — пальцы залипают на быстрой серии."
-            )
+            direction = _timing_direction(evidence, question)
+            if direction == "early":
+                reason = "Наведение на месте, а нажатие уходит раньше ноты — пальцы забегают вперёд и срывают быструю серию."
+            elif direction == "late":
+                reason = "Наведение на месте, а нажатие запаздывает — пальцы залипают на быстрой серии."
+            else:
+                reason = "По метрикам реплея устойчивое раннее или позднее смещение не подтверждено."
         elif tag == "stamina_drain" and _timing_direction(evidence, question) == "early":
             reason = "К концу карты пальцы не держат ровный ритм и начинают забегать вперёд, точность проседает."
         else:
