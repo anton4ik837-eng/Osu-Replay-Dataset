@@ -224,14 +224,26 @@ def _key_presses(frames: list[ReplayFrame]) -> list[tuple[int, int]]:
     return presses
 
 
-def _std_analyze(osu: dict[str, Any], osr: dict[str, Any]) -> dict[str, Any]:
+def _scope_notes(notes: list[dict[str, Any]], window: tuple[float, float] | None) -> tuple[list[dict[str, Any]], bool]:
+    """Keep only notes inside the requested fragment; fall back if too few notes."""
+    if not window:
+        return notes, False
+    start_ms, end_ms = window
+    scoped = [o for o in notes if start_ms <= float(o.get('time', 0)) <= end_ms]
+    if len(scoped) < 6:
+        return notes, False
+    return scoped, True
+
+
+def _std_analyze(osu: dict[str, Any], osr: dict[str, Any], window: tuple[float, float] | None = None) -> dict[str, Any]:
     mods = int(osr.get('mods') or 0)
     od = float(osu.get('od', 5))
     cs = float(osu.get('cs', 5))
     windows = _od_windows_std(od, mods)
     radius = hit_radius_px(cs) or (54.4 - 4.48 * cs)
-    notes = [o for o in osu.get('hitobjects', []) if not (int(o.get('type', 0)) & 8)]
-    notes.sort(key=lambda x: int(x['time']))
+    all_notes = [o for o in osu.get('hitobjects', []) if not (int(o.get('type', 0)) & 8)]
+    all_notes.sort(key=lambda x: int(x['time']))
+    notes, window_applied = _scope_notes(all_notes, window)
     frames: list[ReplayFrame] = osr.get('frames') or []
     presses = [(t, k) for t, k in _key_presses(frames) if k & (1 | 2 | 4 | 8 | 16 | 32)]
 
@@ -331,8 +343,12 @@ def _std_analyze(osu: dict[str, Any], osr: dict[str, Any]) -> dict[str, Any]:
         denom = sum((x - mx) ** 2 for x in xs) or 1.0
         stamina_slope = sum((x - mx) * (y - my) for x, y in zip(xs, offsets)) / denom
 
+    scoped_frames = (
+        [f for f in frames if window[0] - 400 <= f.t <= window[1] + 400]
+        if window_applied else frames
+    )
     speeds: list[float] = []
-    for a, b in zip(frames, frames[1:]):
+    for a, b in zip(scoped_frames, scoped_frames[1:]):
         dt = (b.t - a.t) / 1000.0
         if dt > 0:
             speeds.append(math.hypot(b.x - a.x, b.y - a.y) / dt)
@@ -342,6 +358,8 @@ def _std_analyze(osu: dict[str, Any], osr: dict[str, Any]) -> dict[str, Any]:
     return {
         'ok': True,
         'playmode': 'standard',
+        'focus_window_ms': [window[0], window[1]] if window_applied else None,
+        'window_applied': window_applied,
         'beatmap': {'cs': cs, 'od': od, 'bpm': osu.get('bpm')},
         'replay_stats': {
             'mean_offset_ms': round(mean_off, 3) if mean_off is not None else None,
@@ -373,7 +391,7 @@ def _mania_pressed_columns(keys: int, key_count: int) -> list[int]:
     return cols
 
 
-def _mania_analyze(osu: dict[str, Any], osr: dict[str, Any]) -> dict[str, Any]:
+def _mania_analyze(osu: dict[str, Any], osr: dict[str, Any], window: tuple[float, float] | None = None) -> dict[str, Any]:
     mods = int(osr.get('mods') or 0)
     od = float(osu.get('od', 5))
     key_count = int(float((osu.get('cs') or 4)))
@@ -389,6 +407,7 @@ def _mania_analyze(osu: dict[str, Any], osr: dict[str, Any]) -> dict[str, Any]:
         end_time = int(o.get('end_time', t)) if (obj_type & 128) else None
         notes.append({'column': col, 'time': t, 'end_time': end_time, 'type': obj_type})
     notes.sort(key=lambda n: (n['time'], n['column']))
+    notes, window_applied = _scope_notes(notes, window)
 
     frames: list[ReplayFrame] = osr.get('frames') or []
     # build press/release events per column
@@ -515,6 +534,8 @@ def _mania_analyze(osu: dict[str, Any], osr: dict[str, Any]) -> dict[str, Any]:
     return {
         'ok': True,
         'playmode': 'mania',
+        'focus_window_ms': [window[0], window[1]] if window_applied else None,
+        'window_applied': window_applied,
         'beatmap': {'cs': key_count, 'od': od, 'bpm': osu.get('bpm'), 'key_count': key_count},
         'replay_stats': {
             'mean_offset_ms': round(mean_off, 3) if mean_off is not None else None,
@@ -530,15 +551,28 @@ def _mania_analyze(osu: dict[str, Any], osr: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def extract_replay_features(osr_path: Path, osu_path: Path, playmode: str | None = None) -> dict[str, Any]:
+def extract_replay_features(
+    osr_path: Path,
+    osu_path: Path,
+    playmode: str | None = None,
+    window_ms: tuple[float, float] | list[float] | None = None,
+) -> dict[str, Any]:
+    window: tuple[float, float] | None = None
+    if isinstance(window_ms, (tuple, list)) and len(window_ms) == 2:
+        try:
+            start, end = float(window_ms[0]), float(window_ms[1])
+            if end > start >= 0:
+                window = (start, end)
+        except (TypeError, ValueError):
+            pass
     osr = parse_osr(Path(osr_path))
     osu = parse_osu(Path(osu_path))
     mode = playmode or ('mania' if int(osr.get('mode', 0)) == 3 or int(osu.get('mode', 0)) == 3 else 'standard')
     if mode not in ('standard', 'mania'):
         mode = 'mania' if int(osr.get('mode', 0)) == 3 else 'standard'
     if mode == 'mania':
-        result = _mania_analyze(osu, osr)
+        result = _mania_analyze(osu, osr, window)
     else:
-        result = _std_analyze(osu, osr)
+        result = _std_analyze(osu, osr, window)
     result['source'] = {'osr': str(osr_path), 'osu': str(osu_path)}
     return result
