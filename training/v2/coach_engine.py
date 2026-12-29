@@ -597,7 +597,7 @@ def _call_b1_http(
     model = os.environ.get("COACH_V2_B1_MODEL", "local-coach-v2")
     payload = {
         "model": model,
-        "messages": _build_messages(evidence, question, registry, prompt_text),
+        "messages": _build_compact_free_messages(evidence, question, registry),
         "temperature": float(os.environ.get("COACH_V2_B1_TEMPERATURE", str(DEFAULT_TEMPERATURE))),
         "max_tokens": int(os.environ.get("COACH_V2_B1_MAX_TOKENS", str(DEFAULT_MAX_OUTPUT))),
     }
@@ -1044,6 +1044,23 @@ def analyze(
 
             def remaining_time() -> float:
                 return max(0.0, deadline - time.monotonic())
+
+            if os.environ.get("COACH_V2_B1_URL"):
+                # Prefer the resident llama-server backend when configured: weights
+                # stay loaded in memory, avoiding per-request model startup latency.
+                try:
+                    if remaining_time() <= 0:
+                        raise TimeoutError("global B1 deadline exceeded")
+                    b1_text = _call_b1_http(evidence, question, registry, prompt_text, timeout=remaining_time())
+                    b1_text = align_drills_to_question(b1_text, evidence, question, registry)
+                    b1_text = align_timing_direction(b1_text, question, evidence)
+                    b1_text = enrich_root_cause(b1_text, evidence, question, registry)
+                    ok, reason, b1_text = _validate_or_repair(b1_text, evidence, question, registry)
+                    attempts.append({"engine": "b1_http", "ok": ok, "reason": reason})
+                    if ok:
+                        return {"engine": "b1_http", "ok": True, "text": b1_text, "validation": reason, "attempts": attempts}
+                except Exception as exc:  # noqa: BLE001
+                    attempts.append({"engine": "b1_http", "ok": False, "reason": f"error: {exc}"})
 
             if local.is_available():
                 local_attempts = (
