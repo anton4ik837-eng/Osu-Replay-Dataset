@@ -157,8 +157,16 @@ def validate_coach_response(
             return False, "raw missing-data placeholder in response"
         closings = ("Потренируй это", "Пока это только ориентир", "Реплей с таймингами")
         last_line = next((line.strip() for line in reversed(clean.splitlines()) if line.strip()), "")
+        last_word = last_line.split()[-1] if last_line.split() else ""
         complete_ending = len(last_line) >= 25 and last_line.endswith((".", "!", "?"))
-        if not (complete_ending or any(marker in clean for marker in closings)):
+        # A full drill bullet without a trailing period is complete, unlike a
+        # truncated word ("...улучшить ст").
+        complete_drill_bullet = (
+            last_line.startswith("- **D-")
+            and len(last_line) >= 60
+            and len(last_word.rstrip("*`.,:;!?")) >= 4
+        )
+        if not (complete_ending or complete_drill_bullet or any(marker in clean for marker in closings)):
             return False, "human response truncated (missing closing)"
 
     registry = _load_registry(drill_registry)
