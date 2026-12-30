@@ -44,7 +44,7 @@ class StabilityTest(unittest.TestCase):
             self.assertTrue(res.get("ok"), f"{name}: invalid answer ({res.get('validation')})")
             self.assertFalse(MENTION.search(text), f"{name}: mention leak")
             self.assertRegex(text, r"\*\*Что делать:\*\*", f"{name}: missing action plan")
-            if res.get("engine") == "b1_local_gguf":
+            if res.get("engine") in {"b1", "b1_local_gguf", "b1_http"}:
                 b1 += 1
         self.assertEqual(b1, 8, f"expected 8/8 model-written answers, got {b1}/8")
 
