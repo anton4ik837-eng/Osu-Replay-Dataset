@@ -785,7 +785,7 @@ def align_drills_to_question(text: str, evidence: dict[str, Any], question: str 
         nonlocal changed
         old_id = match.group(2)
         action = match.group(4).strip()
-        truncated = bool(action) and not action.endswith((".", "!", "?", ":", ")", '"'))
+        truncated = not action or not action.endswith((".", "!", "?", ":", ")", '"'))
         if DRILL_INTENT.get(old_id) == expected_family and not truncated:
             return match.group(0)
         changed = True
