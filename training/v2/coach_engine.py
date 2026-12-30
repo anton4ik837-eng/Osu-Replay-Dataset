@@ -761,11 +761,14 @@ def align_drills_to_question(text: str, evidence: dict[str, Any], question: str 
             "streams": r"стрим|залипа|сери\w*",
         }
         fam = DRILL_INTENT.get(model_id)
-        if mode != "mania" and re.search(r"finger[_ ]?lock|залипа", text, re.I):
+        explanation = re.split(r"\*\*Что делать:", text or "", maxsplit=1)[0]
+        if mode != "mania" and re.search(r"finger[_ ]?lock|залипа", explanation, re.I):
             canonical = "D-STD-TAP-01"
-        elif fam in family_words and model_id in allowed and re.search(family_words[fam], text, re.I):
-            # Open-ended question: trust the drill when its symptom family is in the explanation.
+        elif fam in family_words and model_id in allowed and re.search(family_words[fam], explanation, re.I):
+            # Open-ended question: trust the drill when its family matches the explanation.
             canonical = model_id
+        elif re.search(r"тайминг|поздн|ранн|отклик|смещени|оффсет", explanation, re.I):
+            canonical = "D-MN-ACC-01" if mode == "mania" else "D-STD-RHY-01"
         else:
             canonical = _drill_from_evidence(evidence)
     if not canonical:
