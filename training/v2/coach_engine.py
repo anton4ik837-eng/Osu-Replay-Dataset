@@ -749,15 +749,27 @@ def align_drills_to_question(text: str, evidence: dict[str, Any], question: str 
     """Replace a mismatched drill ID with the exercise that matches the asked symptom."""
     intent = _question_intent(question)
     canonical = INTENT_DRILL.get(intent)
+    allowed = {d["id"] for d in (registry.get("drills") or []) if d.get("id")}
     if intent == "general" or not canonical:
         mode = ((evidence.get("meta") or {}).get("playmode")) or ""
+        model_hit = re.search(r"D-(?:STD|MN)-[A-Z]+-\d{2}", text or "")
+        model_id = model_hit.group(0) if model_hit else ""
+        family_words = {
+            "timing": r"тайминг|поздн|ранн|отклик|смещени|оффсет",
+            "aim": r"аим|прыжк|угл|курсор|дальн\w*\s+нот",
+            "reading": r"чита|хидден|плотност|паттерн",
+            "streams": r"стрим|залипа|сери\w*",
+        }
+        fam = DRILL_INTENT.get(model_id)
         if mode != "mania" and re.search(r"finger[_ ]?lock|залипа", text, re.I):
             canonical = "D-STD-TAP-01"
+        elif fam in family_words and model_id in allowed and re.search(family_words[fam], text, re.I):
+            # Open-ended question: trust the drill when its symptom family is in the explanation.
+            canonical = model_id
         else:
             canonical = _drill_from_evidence(evidence)
     if not canonical:
         return text
-    allowed = {d["id"] for d in (registry.get("drills") or []) if d.get("id")}
     if canonical not in allowed:
         return text
     expected_family = DRILL_INTENT.get(canonical)
