@@ -765,10 +765,12 @@ def align_drills_to_question(text: str, evidence: dict[str, Any], question: str 
     def _sub(match: re.Match[str]) -> str:
         nonlocal changed
         old_id = match.group(2)
-        if DRILL_INTENT.get(old_id) == expected_family:
+        action = match.group(4).strip()
+        truncated = bool(action) and not action.endswith((".", "!", "?", ":", ")", '"'))
+        if DRILL_INTENT.get(old_id) == expected_family and not truncated:
             return match.group(0)
         changed = True
-        return f"{match.group(1)}{canonical}{match.group(3)}{DRILL_ACTION.get(canonical, '')}"
+        return f"{match.group(1)}{canonical}{match.group(3)}{DRILL_ACTION.get(canonical, action)}"
 
     aligned = bullet.sub(_sub, text)
     if not changed:
