@@ -166,10 +166,16 @@ def _build_human_free_messages(evidence, question, registry):
 
 FREE_SYSTEM = (
     "Ты — тренер по osu!. Отвечай по-русски живо и коротко, без @упоминаний и выдуманных чисел: "
-    "все числа бери дословно из evidence.\n"
+    "все числа бери дословно из evidence. Весь ответ — не более 5 предложений: "
+    "1-2 факта, 1-2 предложения на причину и одна строка упражнения.\n"
     "Вопрос задаёт фокус, но не доказывает диагноз: направление тайминга определяй по tapping.bias и mean_offset_ms. "
     "Если метрики противоречат вопросу, прямо укажи расхождение; если bias balanced или метрики нет, не утверждай early/late.\n"
     "Не называй технические поля evidence и английские теги; переводи их в обычную русскую речь и не повторяй одну метрику без пояснения.\n"
+    "Выбирай упражнение строго под вопрос и главную проблему в метриках: "
+    "стримы/ранний жим/залипание → D-STD-TAP-01, промахи по дальним нотам/аим → D-STD-AIM-01 или D-STD-AIM-02, "
+    "чтение плотных паттернов → D-STD-READ-01, ровный тайминг/точность → D-STD-RHY-01; "
+    "на общий вопрос (разминка, техно, как тренироваться, разбери плей) бери упражнение по худшей метрике, а не по умолчанию, "
+    "и объясняй его конкретно одним предложением без общих слов.\n"
     "Формат:\n**Про <тема>:** факты из evidence\n\n"
     "**Почему так происходит:** объясни конкретный механизм ошибки, а не перескажи симптом\n\n"
     "**Что делать:**\n- **<DRILL_ID>**: что делать\n\n"
@@ -669,6 +675,7 @@ QUESTION_INTENT_RULES = (
     (r"трилл|trill|развязк|пальц", "mania_trill"),
     (r"тайминг|точност|accuracy|\bur\b|оффсет|ранн\w*|поздн\w*", "timing"),
     (r"читалк|читан|чтени|ридинг|reading|плотност", "reading"),
+    (r"техно|размин|разогрев|warm\s*up|как тренир|тренироваться|план|посовет|разбери|плей|play", "general"),
 )
 
 
@@ -706,10 +713,44 @@ def _align_intro_heading(text: str, question: str | None, evidence: dict[str, An
     return heading.sub(f"**Про {labels[intent]}:**", text, count=1)
 
 
+def _drill_from_evidence(evidence: dict[str, Any]) -> str:
+    """Pick the exercise targeting the worst metric when the question has no explicit symptom."""
+    meta = evidence.get("meta") or {}
+    mode = meta.get("playmode") or "standard"
+    if mode == "mania":
+        mania = evidence.get("mania") or {}
+        scores = {
+            "D-MN-JACK-01": float(mania.get("jack_speed") or 0) / 10 + float(mania.get("dense_ratio") or 0),
+            "D-MN-LN-01": float(mania.get("ln_release_error_ms") or 0) / 30,
+            "D-MN-IND-01": float(mania.get("trill_error") or 0) / 10,
+            "D-MN-ACC-01": float(mania.get("timing_error_ms") or 0) / 25,
+        }
+        return max(scores, key=scores.get)
+    tapping = evidence.get("tapping") or {}
+    aim = evidence.get("aim") or {}
+    summary = evidence.get("summary") or {}
+    ur = float(tapping.get("ur") or summary.get("ur") or 0)
+    std = float(tapping.get("std_dev_ms") or 0)
+    snap = float(aim.get("avg_snap_error_px") or 0)
+    miss = float(summary.get("count_miss") or 0)
+    scores = {
+        "D-STD-AIM-01": snap / 15 + float(aim.get("undershoot_ratio") or 0) * 20,
+        "D-STD-TAP-01": std / 20 + (ur / 150 if ur else 0),
+        "D-STD-RHY-01": abs(float(tapping.get("mean_offset_ms") or 0)) / 25,
+        "D-STD-READ-01": miss / 30,
+    }
+    return max(scores, key=scores.get)
+
+
 def align_drills_to_question(text: str, evidence: dict[str, Any], question: str | None, registry: dict[str, Any]) -> str:
     """Replace a mismatched drill ID with the exercise that matches the asked symptom."""
     intent = _question_intent(question)
     canonical = INTENT_DRILL.get(intent)
+    if intent == "general" or not canonical:
+        if re.search(r"finger[_ ]?lock|залипа", text, re.I):
+            canonical = "D-STD-TAP-01"
+        else:
+            canonical = _drill_from_evidence(evidence)
     if not canonical:
         return text
     allowed = {d["id"] for d in (registry.get("drills") or []) if d.get("id")}
