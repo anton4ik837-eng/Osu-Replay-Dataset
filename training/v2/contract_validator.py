@@ -156,7 +156,9 @@ def validate_coach_response(
         if "=нет данных" in clean or "нет данных/нет данных" in clean:
             return False, "raw missing-data placeholder in response"
         closings = ("Потренируй это", "Пока это только ориентир", "Реплей с таймингами")
-        if not any(marker in clean for marker in closings):
+        last_line = next((line.strip() for line in reversed(clean.splitlines()) if line.strip()), "")
+        complete_ending = len(last_line) >= 25 and last_line.endswith((".", "!", "?"))
+        if not (complete_ending or any(marker in clean for marker in closings)):
             return False, "human response truncated (missing closing)"
 
     registry = _load_registry(drill_registry)
