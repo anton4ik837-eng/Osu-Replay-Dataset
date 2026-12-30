@@ -750,7 +750,8 @@ def align_drills_to_question(text: str, evidence: dict[str, Any], question: str 
     intent = _question_intent(question)
     canonical = INTENT_DRILL.get(intent)
     if intent == "general" or not canonical:
-        if re.search(r"finger[_ ]?lock|залипа", text, re.I):
+        mode = ((evidence.get("meta") or {}).get("playmode")) or ""
+        if mode != "mania" and re.search(r"finger[_ ]?lock|залипа", text, re.I):
             canonical = "D-STD-TAP-01"
         else:
             canonical = _drill_from_evidence(evidence)
