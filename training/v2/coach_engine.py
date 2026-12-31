@@ -676,7 +676,7 @@ QUESTION_INTENT_RULES = (
     (r"джак|джек|jack|двойк|двойн|аккорд|chord", "mania_jack"),
     (r"\bln\b|лонг\s+нот|длинн\w*\s+нот", "mania_ln"),
     (r"трилл|trill|развязк|пальц", "mania_trill"),
-    (r"тайминг|точност|accuracy|\bur\b|оффсет|ранн\w*|поздн\w*", "timing"),
+    (r"тайминг|точност|аккурат|аккура|акура|аккур|accurac|\bur\b|оффсет|ранн\w*|поздн\w*", "timing"),
     (r"читалк|читан|чтени|ридинг|reading|плотност", "reading"),
     (r"техно|\btech\b", "streams"),
     (r"размин|разогрев|warm\s*up|как тренир|тренироваться|план|посовет|разбери|плей|play", "general"),
@@ -714,7 +714,12 @@ def _align_intro_heading(text: str, question: str | None, evidence: dict[str, An
     if mode == "mania" and intent in {"streams", "bursts", "stamina", "aim"}:
         return text
     heading = re.compile(r"(?m)^\*\*Про\s+[^*\n]+?\*\*:?")
-    return heading.sub(f"**Про {labels[intent]}:**", text, count=1)
+    text = heading.sub(f"**Про {labels[intent]}:**", text, count=1)
+    if intent in {"timing", "streams", "stamina"} and evidence:
+        from root_causes import aim_is_clean
+        if aim_is_clean(evidence):
+            text = re.sub(r",?\s*средняя погрешность [\d.,]+\s*пикселей", "", text, count=1)
+    return text
 
 
 def _drill_from_evidence(evidence: dict[str, Any]) -> str:
@@ -737,8 +742,10 @@ def _drill_from_evidence(evidence: dict[str, Any]) -> str:
     std = float(tapping.get("std_dev_ms") or 0)
     snap = float(aim.get("avg_snap_error_px") or 0)
     miss = float(summary.get("count_miss") or 0)
+    from root_causes import aim_is_clean
+    aim_score = 0.0 if aim_is_clean(evidence) else snap / 15 + float(aim.get("undershoot_ratio") or 0) * 20
     scores = {
-        "D-STD-AIM-01": snap / 15 + float(aim.get("undershoot_ratio") or 0) * 20,
+        "D-STD-AIM-01": aim_score,
         "D-STD-TAP-01": std / 20 + (ur / 150 if ur else 0),
         "D-STD-RHY-01": abs(float(tapping.get("mean_offset_ms") or 0)) / 25,
         "D-STD-READ-01": miss / 30,
@@ -795,7 +802,10 @@ def align_drills_to_question(text: str, evidence: dict[str, Any], question: str 
         if DRILL_INTENT.get(old_id) == expected_family and not truncated:
             return match.group(0)
         changed = True
-        return f"{match.group(1)}{canonical}{match.group(3)}{DRILL_ACTION.get(canonical, action)}"
+        replacement = DRILL_ACTION.get(canonical, action).strip()
+        if replacement and not replacement.endswith((".", "!", "?", ":", ")", '"')):
+            replacement += "."
+        return f"{match.group(1)}{canonical}{match.group(3)}{replacement}"
 
     aligned = bullet.sub(_sub, text)
     if not changed:

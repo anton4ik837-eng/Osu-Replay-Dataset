@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from pathlib import Path
 from typing import Any
@@ -60,9 +61,12 @@ def signal_score(cause: dict[str, Any], evidence: dict[str, Any], question: str 
     under = _num(aim.get("undershoot_ratio"))
     snap = _num(aim.get("avg_snap_error_px"))
 
+    finger_ratio = _num(tapping.get("finger_ratio_k1_k2"))
+
     for key, wanted in signals.items():
         if key in {"min_density", "min_stamina_decay_slope", "min_snap_error_px", "min_std_dev_ms",
-                   "max_column_ur", "min_count_miss", "min_bpm", "min_ar"}:
+                   "max_column_ur", "min_count_miss", "min_count_100", "min_finger_ratio_deviation",
+                   "min_bpm", "min_ar"}:
             cols = [v for v in (mania.get("column_ur") or []) if isinstance(v, (int, float))]
             needed = {
                 "min_density": density,
@@ -71,6 +75,8 @@ def signal_score(cause: dict[str, Any], evidence: dict[str, Any], question: str 
                 "min_std_dev_ms": std_dev,
                 "max_column_ur": max(cols) if cols else None,
                 "min_count_miss": summary.get("count_miss"),
+                "min_count_100": summary.get("count_100"),
+                "min_finger_ratio_deviation": finger_ratio,
                 "min_bpm": meta.get("bpm"),
                 "min_ar": meta.get("ar"),
             }[key]
@@ -112,6 +118,11 @@ def signal_score(cause: dict[str, Any], evidence: dict[str, Any], question: str 
         elif key == "min_count_miss":
             miss = summary.get("count_miss")
             hit = miss is not None and float(miss) >= float(wanted)
+        elif key == "min_count_100":
+            c100 = summary.get("count_100")
+            hit = c100 is not None and float(c100) >= float(wanted)
+        elif key == "min_finger_ratio_deviation":
+            hit = finger_ratio is not None and finger_ratio > 0 and abs(math.log(finger_ratio)) >= float(wanted)
         elif key == "min_bpm":
             bpm = meta.get("bpm")
             hit = bpm is not None and float(bpm) >= float(wanted)
@@ -121,6 +132,26 @@ def signal_score(cause: dict[str, Any], evidence: dict[str, Any], question: str 
         if hit:
             score += 1.0
     return score / max(1, total)
+
+
+def aim_is_clean(evidence: dict[str, Any]) -> bool:
+    """True when cursor control is demonstrably healthy and cannot explain lost accuracy."""
+    aim = evidence.get("aim") or {}
+    over = _num(aim.get("overshoot_ratio"))
+    under = _num(aim.get("undershoot_ratio"))
+    snap = _num(aim.get("avg_snap_error_px"))
+    if over is None or under is None or snap is None:
+        return False
+    if max(over, under) > 0.02 or snap >= 25:
+        return False
+    for incident in evidence.get("critical_incidents") or []:
+        if not isinstance(incident, dict):
+            continue
+        dist = _num(incident.get("cursor_distance_px"))
+        radius = _num(incident.get("hit_radius_px"))
+        if dist is not None and radius is not None and dist >= radius * 0.85:
+            return False
+    return True
 
 
 def select_root_cause(evidence: dict[str, Any], question: str | None = None) -> dict[str, Any] | None:
@@ -139,10 +170,15 @@ def select_root_cause(evidence: dict[str, Any], question: str | None = None) -> 
         )
     direction = evidence_direction
 
+    clean_aim = aim_is_clean(evidence)
     best: dict[str, Any] | None = None
     best_score = 0.0
     for cause in load_causes():
         if cause.get("playmode") != mode:
+            continue
+        # Tiny overshoot/undershoot ratios are normal noise when cursor sits
+        # well inside the hit radius: do not blame aim if it is demonstrably fine.
+        if clean_aim and str(cause.get("drill_id") or "").startswith("D-STD-AIM"):
             continue
         if intent and intent != "general" and intent not in (cause.get("intents") or []):
             continue

@@ -54,7 +54,7 @@ def question_intent(question: str | None, playmode: str | None = None) -> str:
         return "aim"
     if re.search(r"читалк|читан|чтени|ридинг|reading|\bar\s*\d|плотност|сложн\w*\s+карт|хидден|hidden|\bhd\b|альт", q):
         return "reading"
-    if re.search(r"тайминг|точност|аккурат|accuracy|\bur\b|оффсет|offset|ранн\w*|поздн\w*", q):
+    if re.search(r"тайминг|точност|аккурат|аккура|акура|аккур|accurac|\bur\b|оффсет|offset|ранн\w*|поздн\w*", q):
         return "timing"
     if re.search(r"карт|мап|beatmap|этой\s+карте", q):
         return "map"
