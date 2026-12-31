@@ -718,7 +718,11 @@ def _align_intro_heading(text: str, question: str | None, evidence: dict[str, An
     if intent in {"timing", "streams", "stamina"} and evidence:
         from root_causes import aim_is_clean
         if aim_is_clean(evidence):
-            text = re.sub(r",?\s*средняя погрешность [\d.,]+\s*пикселей", "", text, count=1)
+            text = re.sub(
+                r",?\s*(?:средняя\s+)?(?:погрешность|отклонение|ошибка)\s*"
+                r"(?:наведения|снапа|курсора|прицеливания)?\s*[\d.,]+\s*(?:px|пикселей|пикселя)",
+                "", text, count=1, flags=re.I,
+            )
     return text
 
 
