@@ -1045,6 +1045,7 @@ def polish_b1_text(
     text = re.sub(r"\b(?:на|в|по|при|с|из|и)\s+(?=[.,;:)\n]|$)", "", text, flags=re.I)
     text = re.sub(r"[ \t]{2,}", " ", text)
     text = _align_intro_heading(text, question, evidence)
+    text = re.sub(r"(\*\*Про\s+[^*\n]+:\*\*)\s*,", r"\1", text)
     if evidence:
         from root_causes import single_tap_style
         if single_tap_style(evidence, question):
