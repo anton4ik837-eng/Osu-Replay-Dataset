@@ -762,7 +762,12 @@ def align_drills_to_question(text: str, evidence: dict[str, Any], question: str 
         }
         fam = DRILL_INTENT.get(model_id)
         explanation = re.split(r"\*\*Что делать:", text or "", maxsplit=1)[0]
-        if mode != "mania" and re.search(r"finger[_ ]?lock|залипа", explanation, re.I):
+        if mode != "mania" and re.search(
+            r"проскакивает цель|амплитуда рывка|перел[её]т|избыточн\w*\s+ускорени|недот[яя]гива|рывок|курсор",
+            explanation, re.I,
+        ):
+            canonical = "D-STD-AIM-02"
+        elif mode != "mania" and re.search(r"finger[_ ]?lock|залипа", explanation, re.I):
             canonical = "D-STD-TAP-01"
         elif fam in family_words and model_id in allowed and re.search(family_words[fam], explanation, re.I):
             # Open-ended question: trust the drill when its family matches the explanation.
