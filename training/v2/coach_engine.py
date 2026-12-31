@@ -1039,6 +1039,10 @@ def polish_b1_text(
     text = re.sub(r"\b(?:на|в|по|при|с|из|и)\s+(?=[.,;:)\n]|$)", "", text, flags=re.I)
     text = re.sub(r"[ \t]{2,}", " ", text)
     text = _align_intro_heading(text, question, evidence)
+    if evidence:
+        from root_causes import single_tap_style
+        if single_tap_style(evidence, question):
+            text = re.sub(r",?\s*пальцы не перегружены", "", text, count=1, flags=re.I)
     text = re.sub(r"\bmean_offset_ms\b", "среднее смещение по таймингу", text, flags=re.I)
     text = re.sub(
         r"\bbias\s+(early|late|balanced)\b",
