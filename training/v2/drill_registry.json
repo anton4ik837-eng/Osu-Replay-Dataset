@@ -35,10 +35,10 @@
     },
     {
       "id": "D-STD-RHY-01",
-      "name": "OD10 Metronome Lock-in",
+      "name": "High-OD Window Lock-in",
       "playmode": "standard",
       "tags": ["finger_lock", "stamina_drain"],
-      "method": "Калибровка раннего/позднего тэппинга под метроном/OD10-подобные окна; держать offset около 0.",
+      "method": "Калибровка раннего/позднего тэппинга на картах с высоким OD и ровным паттерном; держать offset около 0.",
       "metric": "mean_offset_ms ближе к 0, std_dev_ms/UR вниз."
     },
     {
