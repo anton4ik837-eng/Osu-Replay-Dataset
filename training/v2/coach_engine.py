@@ -981,11 +981,9 @@ def repair_b1_text(text: str, evidence: dict[str, Any], question: str | None, re
             text = re.sub(r"(Потренируй это)", "**Что делать:**\n" + plan + r"\n\n\1", text, count=1)
             if plan not in text:
                 text += "\n\n**Что делать:**\n" + plan
-    if "Потренируй это" not in text:
-        text += "\n\nПотренируй это пару подходов и сравни промахи на той же карте."
-    text = align_drills_to_question(text, evidence, question, registry)
     text = align_timing_direction(text, question, evidence)
     text = enrich_root_cause(text, evidence, question, registry)
+    text = align_drills_to_question(text, evidence, question, registry)
     return text.strip()
 
 
@@ -1095,9 +1093,9 @@ def analyze(
         if b1_generator is not None:
             try:
                 b1_text = b1_generator(evidence, question, registry, prompt_text)
-                b1_text = align_drills_to_question(b1_text, evidence, question, registry)
                 b1_text = align_timing_direction(b1_text, question, evidence)
                 b1_text = enrich_root_cause(b1_text, evidence, question, registry)
+                b1_text = align_drills_to_question(b1_text, evidence, question, registry)
                 ok, reason, b1_text = _validate_or_repair(b1_text, evidence, question, registry)
                 attempts.append({"engine": "b1", "ok": ok, "reason": reason})
                 if ok:
@@ -1119,9 +1117,9 @@ def analyze(
                     if remaining_time() <= 0:
                         raise TimeoutError("global B1 deadline exceeded")
                     b1_text = _call_b1_http(evidence, question, registry, prompt_text, timeout=remaining_time())
-                    b1_text = align_drills_to_question(b1_text, evidence, question, registry)
                     b1_text = align_timing_direction(b1_text, question, evidence)
                     b1_text = enrich_root_cause(b1_text, evidence, question, registry)
+                    b1_text = align_drills_to_question(b1_text, evidence, question, registry)
                     ok, reason, b1_text = _validate_or_repair(b1_text, evidence, question, registry)
                     attempts.append({"engine": "b1_http", "ok": ok, "reason": reason})
                     if ok:
@@ -1156,9 +1154,9 @@ def analyze(
                             temperature=temperature,
                             max_tokens=max_tokens,
                         )
-                        b1_text = align_drills_to_question(raw_text, evidence, question, registry)
-                        b1_text = align_timing_direction(b1_text, question, evidence)
+                        b1_text = align_timing_direction(raw_text, question, evidence)
                         b1_text = enrich_root_cause(b1_text, evidence, question, registry)
+                        b1_text = align_drills_to_question(b1_text, evidence, question, registry)
                         ok, reason, b1_text = _validate_or_repair(b1_text, evidence, question, registry)
                         attempts.append({"engine": attempt_name, "ok": ok, "reason": reason, "model": str(local.model_path)})
                         if ok:
@@ -1174,9 +1172,9 @@ def analyze(
                     if remaining <= 0:
                         raise TimeoutError("global B1 deadline exceeded")
                     b1_text = _call_b1_http(evidence, question, registry, prompt_text, timeout=remaining)
-                    b1_text = align_drills_to_question(b1_text, evidence, question, registry)
                     b1_text = align_timing_direction(b1_text, question, evidence)
                     b1_text = enrich_root_cause(b1_text, evidence, question, registry)
+                    b1_text = align_drills_to_question(b1_text, evidence, question, registry)
                     ok, reason, b1_text = _validate_or_repair(b1_text, evidence, question, registry)
                     attempts.append({"engine": "b1_http", "ok": ok, "reason": reason})
                     if ok:
