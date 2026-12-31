@@ -598,6 +598,7 @@ def _call_b1_http(
     registry: dict[str, Any],
     prompt_text: str,
     timeout: float | None = None,
+    temperature: float | None = None,
 ) -> str:
     url = os.environ.get("COACH_V2_B1_URL")
     if not url:
@@ -606,7 +607,7 @@ def _call_b1_http(
     payload = {
         "model": model,
         "messages": _build_compact_free_messages(evidence, question, registry),
-        "temperature": float(os.environ.get("COACH_V2_B1_TEMPERATURE", str(DEFAULT_TEMPERATURE))),
+        "temperature": temperature if temperature is not None else float(os.environ.get("COACH_V2_B1_TEMPERATURE", str(DEFAULT_TEMPERATURE))),
         "max_tokens": int(os.environ.get("COACH_V2_B1_MAX_TOKENS", str(DEFAULT_MAX_OUTPUT))),
     }
     data = json.dumps(payload).encode("utf-8")
@@ -1111,21 +1112,26 @@ def analyze(
                 return max(0.0, deadline - time.monotonic())
 
             if os.environ.get("COACH_V2_B1_URL"):
-                # Prefer the resident llama-server backend when configured: weights
-                # stay loaded in memory, avoiding per-request model startup latency.
-                try:
-                    if remaining_time() <= 0:
-                        raise TimeoutError("global B1 deadline exceeded")
-                    b1_text = _call_b1_http(evidence, question, registry, prompt_text, timeout=remaining_time())
-                    b1_text = align_timing_direction(b1_text, question, evidence)
-                    b1_text = enrich_root_cause(b1_text, evidence, question, registry)
-                    b1_text = align_drills_to_question(b1_text, evidence, question, registry)
-                    ok, reason, b1_text = _validate_or_repair(b1_text, evidence, question, registry)
-                    attempts.append({"engine": "b1_http", "ok": ok, "reason": reason})
-                    if ok:
-                        return {"engine": "b1_http", "ok": True, "text": b1_text, "validation": reason, "attempts": attempts}
-                except Exception as exc:  # noqa: BLE001
-                    attempts.append({"engine": "b1_http", "ok": False, "reason": f"error: {exc}"})
+                # Prefer the resident llama-server (4B + LoRA); give it one calm
+                # retry before falling back to the older local GGUF model.
+                for http_attempt in range(2):
+                    try:
+                        if remaining_time() <= 0:
+                            raise TimeoutError("global B1 deadline exceeded")
+                        temp = 0.55 if http_attempt == 0 else 0.25
+                        b1_text = _call_b1_http(
+                            evidence, question, registry, prompt_text,
+                            timeout=remaining_time(), temperature=temp,
+                        )
+                        b1_text = align_timing_direction(b1_text, question, evidence)
+                        b1_text = enrich_root_cause(b1_text, evidence, question, registry)
+                        b1_text = align_drills_to_question(b1_text, evidence, question, registry)
+                        ok, reason, b1_text = _validate_or_repair(b1_text, evidence, question, registry)
+                        attempts.append({"engine": "b1_http", "ok": ok, "reason": reason})
+                        if ok:
+                            return {"engine": "b1_http", "ok": True, "text": b1_text, "validation": reason, "attempts": attempts}
+                    except Exception as exc:  # noqa: BLE001
+                        attempts.append({"engine": "b1_http", "ok": False, "reason": f"error: {exc}"})
 
             if local.is_available():
                 local_attempts = (
