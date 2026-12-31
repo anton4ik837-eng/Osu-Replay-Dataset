@@ -183,7 +183,9 @@ FREE_SYSTEM = (
     "**Почему так происходит:** конкретный механизм ошибки\n\n"
     "**Что делать:**\n- **<DRILL_ID>**: конкретное действие одним предложением с точкой в конце\n"
     "Правила: для osu!standard не упоминай колонки, джеки, длинные ноты; "
-    "для osu!mania не упоминай курсор, мышь, сенс, аим."
+    "для osu!mania не упоминай курсор, мышь, сенс, аим. "
+    "Уважай стиль нажатий игрока: при сингл-тапе или если он не хочет альт, "
+    "не советуй чередование и смену схемы — работай с ровным счётом и комфортным темпом рабочего пальца."
 )
 
 
@@ -209,9 +211,15 @@ def _build_compact_free_messages(evidence, question, registry):
         "Цифры ниже посчитаны только по нужному фрагменту карты под вопрос, а не по всему плею.\n"
         if meta.get("focus_window_ms") else ""
     )
+    from root_causes import single_tap_style
+    style_note = (
+        "Игрок играет сингл-тапом или не хочет переходить на альт: "
+        "не предлагай чередование, дай совет по ровному счёту и темпу рабочего пальца.\n"
+        if single_tap_style(evidence, question) else ""
+    )
     user = (
         f"Вопрос: {question or 'Разбери этот скор и дай конкретный план.'}\n"
-        f"{focus_note}"
+        f"{focus_note}{style_note}"
         f"Разрешённые drill ID: {', '.join(allowed)}\n"
         f"evidence: {json.dumps({k: v for k, v in compact.items() if v is not None}, ensure_ascii=False)}"
     )
@@ -676,6 +684,7 @@ QUESTION_INTENT_RULES = (
     (r"джак|джек|jack|двойк|двойн|аккорд|chord", "mania_jack"),
     (r"\bln\b|лонг\s+нот|длинн\w*\s+нот", "mania_ln"),
     (r"трилл|trill|развязк|пальц", "mania_trill"),
+    (r"сингл\s*тап|single\s*tap|одн\w*\s+(?:пальц|кнопк|клавиш)|без\s+альт|не\s+хочу\s+(?:на\s+)?альт", "timing"),
     (r"тайминг|точност|аккурат|аккура|акура|аккур|accurac|\bur\b|оффсет|ранн\w*|поздн\w*", "timing"),
     (r"читалк|читан|чтени|ридинг|reading|плотност", "reading"),
     (r"техно|\btech\b", "streams"),
@@ -807,6 +816,11 @@ def align_drills_to_question(text: str, evidence: dict[str, Any], question: str 
             return match.group(0)
         changed = True
         replacement = DRILL_ACTION.get(canonical, action).strip()
+        from root_causes import select_root_cause, single_tap_style
+        if single_tap_style(evidence, question):
+            cause = select_root_cause(evidence, question)
+            if cause and cause.get("drill_id") == canonical:
+                replacement = str(cause["action"]).strip()
         if replacement and not replacement.endswith((".", "!", "?", ":", ")", '"')):
             replacement += "."
         return f"{match.group(1)}{canonical}{match.group(3)}{replacement}"

@@ -44,6 +44,8 @@ def question_intent(question: str | None, playmode: str | None = None) -> str:
         return "general"
     if playmode == "mania" and re.search(r"джак|джек|jack|двойк|двойн|аккорд|chord|трилл|trill|\bln\b|лонг\s*нот|long\s*note", q):
         return "mania_dense"
+    if re.search(r"сингл\s*тап|single\s*tap|одн\w*\s+(?:пальц|кнопк|клавиш)|без\s+альт|не\s+хочу\s+(?:на\s+)?альт", q):
+        return "timing"
     if re.search(r"жим|стрим|stream|поток", q):
         return "streams"
     if re.search(r"бёрст|бурст|burst|взрыв|спурт", q):

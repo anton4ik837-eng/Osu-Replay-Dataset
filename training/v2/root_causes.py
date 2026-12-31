@@ -134,6 +134,24 @@ def signal_score(cause: dict[str, Any], evidence: dict[str, Any], question: str 
     return score / max(1, total)
 
 
+SINGLE_TAP_Q = re.compile(
+    r"сингл\s*тап|single\s*tap|одн\w*\s+(?:пальц|кнопк|клавиш)|без\s+альт|не\s+хочу\s+(?:на\s+)?альт|без\s+чередован",
+    re.I,
+)
+
+
+def single_tap_requested(question: str | None) -> bool:
+    return bool(SINGLE_TAP_Q.search(str(question or "")))
+
+
+def single_tap_style(evidence: dict[str, Any], question: str | None = None) -> bool:
+    """Explicit single-tap preference, or a ratio so lopsided it is one-key play."""
+    if single_tap_requested(question):
+        return True
+    ratio = _num((evidence.get("tapping") or {}).get("finger_ratio_k1_k2"))
+    return ratio is not None and ratio > 0 and (ratio >= 15 or ratio <= 1 / 15)
+
+
 def aim_is_clean(evidence: dict[str, Any]) -> bool:
     """True when cursor control is demonstrably healthy and cannot explain lost accuracy."""
     aim = evidence.get("aim") or {}
