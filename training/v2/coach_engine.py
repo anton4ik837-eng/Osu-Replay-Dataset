@@ -1049,6 +1049,7 @@ def polish_b1_text(
         from root_causes import single_tap_style
         if single_tap_style(evidence, question):
             text = re.sub(r",?\s*пальцы не перегружены", "", text, count=1, flags=re.I)
+    text = re.sub(r"\btapping\.bias\b", "направление смещения", text, flags=re.I)
     text = re.sub(r"\bmean_offset_ms\b", "среднее смещение по таймингу", text, flags=re.I)
     text = re.sub(
         r"\bbias\s+(early|late|balanced)\b",
