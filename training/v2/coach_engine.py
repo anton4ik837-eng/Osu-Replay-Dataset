@@ -1010,6 +1010,8 @@ def polish_b1_text(
                  r"курсор\w*|мышь|сенс\w*|\bаим\b|наведени\w*")
     text = re.sub(r"(?m)^.*(?:" + forbidden + r").*$\n?", "", text, flags=re.I)
     text = re.sub(r"\*\*Про\s+(?:100/300/50|300/100/50|miss|50|100|300)\s*:\*\*", "**Про разбор:**", text, flags=re.I)
+    # Judge counts (300/100/50) are hits, not misses: repair the LLM's wording slip.
+    text = re.sub(r"\b(\d[\d.,]*)\s+промахов\s+по\s+(300|100|50)\b", r"\1 попаданий на \2", text, flags=re.I)
     if evidence and not re.search(r"\*\*Про\b", text):
         from human_answer import _facts
         facts = " ".join(_facts(evidence)[:2]) or "По цифрам данных недостаточно."
